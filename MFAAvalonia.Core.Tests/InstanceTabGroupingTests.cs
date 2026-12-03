@@ -302,6 +302,91 @@ namespace MFAAvalonia.Core.Tests
             Assert.Null(Pick("一组", null, null, c, x)); // 「一组」里一个打开的实例都没有
         }
 
+        // ---- 每个分组上次停在哪个实例（跨重启保存）
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("not json")]
+        [InlineData("[1,2]")]
+        [InlineData("{\"一组\":123}")]
+        public void ParseLastActive_OfUnusableInput_IsEmpty(string? json)
+        {
+            Assert.Empty(InstanceTabGrouping.ParseLastActive(json));
+        }
+
+        [Fact]
+        public void LastActive_RoundTripsThroughJson_IncludingUngrouped_AndDropsUnusableEntries()
+        {
+            var last = new Dictionary<string, string>
+            {
+                ["二组"] = "c",
+                [InstanceTabGrouping.UngroupedKey] = "x",
+                ["一组"] = "a",
+                [""] = "junk", // 键是空的
+                [InstanceTabGrouping.AllKey] = "junk", // 「全部」不是一个可以停留的分组
+                ["三组"] = "", // 值是空的
+            };
+
+            var back = InstanceTabGrouping.ParseLastActive(InstanceTabGrouping.SerializeLastActive(last));
+
+            Assert.Equal(new[] { "x", "a", "c" }, back.Values.ToList());
+            Assert.Equal("a", back["一组"]);
+            Assert.Equal("x", back[InstanceTabGrouping.UngroupedKey]);
+            Assert.False(back.ContainsKey(InstanceTabGrouping.AllKey));
+            Assert.False(back.ContainsKey("三组"));
+
+            // 再写出来的只剩有用的，键按先后排好，写进配置文件的内容才是稳定的
+            var json = InstanceTabGrouping.SerializeLastActive(back);
+            Assert.Equal("{\"\\u0001\":\"x\",\"一组\":\"a\",\"二组\":\"c\"}", json);
+
+            // 内容没变，写出来的也没变
+            Assert.Equal(json, InstanceTabGrouping.SerializeLastActive(InstanceTabGrouping.ParseLastActive(json)));
+        }
+
+        [Fact]
+        public void PruneLastActive_DropsAGroupThatIsGone_AndAnInstanceThatWasMovedToAnotherGroup()
+        {
+            var last = new Dictionary<string, string>
+            {
+                ["一组"] = "a", // 留着
+                ["二组"] = "d", // d 在「一组」：这条记录已经对不上了
+                ["三组"] = "a", // 分组被删了
+                [InstanceTabGrouping.UngroupedKey] = "x", // 留着（x 没分组）
+            };
+
+            var removed = InstanceTabGrouping.PruneLastActive(last, TwoGroups(), ["a", "c", "d", "e", "x"]);
+
+            Assert.Equal(2, removed);
+            Assert.Equal(new[] { InstanceTabGrouping.UngroupedKey, "一组" }, last.Keys.OrderBy(key => key, StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public void PruneLastActive_DropsAnInstanceThatIsNoLongerKnown()
+        {
+            var last = new Dictionary<string, string>
+            {
+                ["一组"] = "zz", // 实例没了
+                ["二组"] = "c", // 留着
+                [InstanceTabGrouping.UngroupedKey] = "gone", // 实例没了
+            };
+
+            var removed = InstanceTabGrouping.PruneLastActive(last, TwoGroups(), ["a", "c", "d", "e"]);
+
+            Assert.Equal(2, removed);
+            Assert.Equal("c", Assert.Single(last).Value);
+        }
+
+        [Fact]
+        public void PruneLastActive_KeepsEverythingThatStillAddsUp()
+        {
+            var last = new Dictionary<string, string> { ["一组"] = "a", ["二组"] = "e" };
+
+            Assert.Equal(0, InstanceTabGrouping.PruneLastActive(last, TwoGroups(), ["a", "e"]));
+            Assert.Equal(2, last.Count);
+        }
+
         [Fact]
         public void ApplyVisibleOrder_SwapsOnlyTheSlotsOfVisibleItems()
         {

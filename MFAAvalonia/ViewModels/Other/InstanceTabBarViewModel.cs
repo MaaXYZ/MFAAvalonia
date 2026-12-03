@@ -50,7 +50,13 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     private readonly HashSet<string> _closingInstanceIds = new(StringComparer.Ordinal);
     /// <summary>正在增删可见标签（>0 时 <see cref="OnActiveTabChanged"/> 先不处理，等增删完按净变化处理一次）。</summary>
     private int _batchingVisibleTabs;
-    private readonly Dictionary<string, InstanceTabViewModel> _lastActiveByGroup = new(StringComparer.Ordinal);
+    /// <summary>
+    /// 每个分组上次停留在哪个实例：分组名（或 <see cref="InstanceTabGrouping.UngroupedKey"/>）→ 实例 ID。
+    /// 要跨重启记住，所以记的是 ID 而不是标签对象（启动时多数标签还没加载出来）。
+    /// </summary>
+    private readonly Dictionary<string, string> _lastActiveByGroup = new(StringComparer.Ordinal);
+    /// <summary>上次写进配置的「每个分组上次停在哪个实例」；没变就不重复写。</summary>
+    private string _savedLastActive = InstanceTabGrouping.SerializeLastActive([]);
     private List<TabGroupDefinition> _groupDefinitions = new();
 
     [ObservableProperty] private InstanceTabViewModel? _activeTab;
@@ -284,6 +290,12 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             _groupDefinitions = InstanceTabGrouping.ParseGroups(savedGroups);
         }
 
+        // 每个分组上次停在哪个实例：读回来的时候就把已经没用的去掉（分组被删了、实例没了、实例被移去别的分组）
+        foreach (var pair in InstanceTabGrouping.ParseLastActive(
+                     GlobalConfiguration.GetValue(ConfigurationKeys.InstanceTabGroupLastActive)))
+            _lastActiveByGroup[pair.Key] = pair.Value;
+        InstanceTabGrouping.PruneLastActive(_lastActiveByGroup, _groupDefinitions, KnownInstanceIds());
+
         RefreshGroups();
         RefreshVisibleTabs();
 
@@ -293,6 +305,10 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         if (restored != ActiveGroupKey || restored != savedGroup)
             ActivateGroupCore(restored);
         EnsureActiveTabVisible();
+
+        // 当前标签所在的分组以上面的结果为准
+        if (ActiveTab is not null)
+            _lastActiveByGroup[GroupOf(ActiveTab)] = ActiveTab.InstanceId;
 
         Tabs.CollectionChanged += OnTabsCollectionChanged;
         foreach (var tab in Tabs)
@@ -456,7 +472,9 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
         // 当前标签在新分组里也看得见（比如从某个组切到「全部」）：保持选中不变；
         // 不然就用这个分组上次停留的标签，再不然是组里第一个
-        _lastActiveByGroup.TryGetValue(key, out var remembered);
+        InstanceTabViewModel? remembered = null;
+        if (_lastActiveByGroup.TryGetValue(key, out var rememberedId))
+            remembered = Tabs.FirstOrDefault(t => t.InstanceId == rememberedId);
         var target = InstanceTabGrouping.PickTabForGroup(key, _groupDefinitions, ActiveTab, remembered, Tabs, t => t.InstanceId);
 
         // 切换分组时可见标签先清空再填上，标签控件在这中间自己改的选中项不算数（见 RefreshVisibleTabs）；
@@ -498,10 +516,27 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     {
         // 配置里已经没有的实例（被删掉的）顺手从分组里去掉。刚关掉、还能从「最近关闭」里恢复的先留着：
         // 恢复用的是同一个实例 ID，回来时还在原来的分组里（「最近关闭」只留在本次运行期间，不会越积越多）
-        var keep = KnownInstanceIds().Concat(RecentClosedTabs.Select(item => item.InstanceId));
+        var keep = KnownInstanceIds().Concat(RecentClosedTabs.Select(item => item.InstanceId)).ToList();
         InstanceTabGrouping.ForgetInstances(_groupDefinitions, keep);
+        // 「每个分组上次停在哪个实例」也顺手清一清：分组被删了、实例没了、实例被移去别的分组的记录都去掉
+        InstanceTabGrouping.PruneLastActive(_lastActiveByGroup, _groupDefinitions, keep);
         GlobalConfiguration.SetValue(
             ConfigurationKeys.InstanceTabGroups, InstanceTabGrouping.SerializeGroups(_groupDefinitions));
+        SaveLastActive();
+    }
+
+    /// <summary>把「每个分组上次停在哪个实例」写进配置，重启后切回那个分组还能回到上次的标签。内容没变时不写。</summary>
+    private void SaveLastActive()
+    {
+        if (_groupDefinitions.Count == 0)
+            return; // 一个分组都没建：只有「全部」，记不记都一样
+
+        var json = InstanceTabGrouping.SerializeLastActive(_lastActiveByGroup);
+        if (json == _savedLastActive)
+            return;
+
+        GlobalConfiguration.SetValue(ConfigurationKeys.InstanceTabGroupLastActive, json);
+        _savedLastActive = json;
     }
 
     /// <summary>
@@ -584,6 +619,10 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     {
         if (!InstanceTabGrouping.Assign(_groupDefinitions, tab.InstanceId, groupKey))
             return;
+
+        // 移动的要是当前标签，它就成了新分组里最后停留的那一个（原来那个分组里的记录保存时会被清掉）
+        if (ReferenceEquals(ActiveTab, tab))
+            _lastActiveByGroup[GroupOf(tab)] = tab.InstanceId;
 
         SaveGroupDefinitions();
         RefreshGroups();
@@ -759,7 +798,8 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
         if (newValue is not null && !_isReloading && Tabs.Contains(newValue))
         {
-            _lastActiveByGroup[GroupOf(newValue)] = newValue;
+            _lastActiveByGroup[GroupOf(newValue)] = newValue.InstanceId;
+            SaveLastActive();
             EnsureActiveTabVisible();
             if (!ReferenceEquals(_activeTab, newValue))
             {

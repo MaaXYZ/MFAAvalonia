@@ -234,6 +234,76 @@ public static class InstanceTabGrouping
         return tabs.FirstOrDefault(t => IsVisible(groupKey, GroupOf(instanceIdOf(t), groups)));
     }
 
+    /// <summary>
+    /// 从配置里读出「每个分组上次停在哪个实例」（分组名或 <see cref="UngroupedKey"/> → 实例 ID）。
+    /// 读不出来（没配置过、内容坏了）就当没有；键是空的或是「全部」、值是空的条目丢掉。
+    /// </summary>
+    public static Dictionary<string, string> ParseLastActive(string? json)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(json))
+            return result;
+
+        try
+        {
+            var saved = JsonSerializer.Deserialize<Dictionary<string, string>>(json, JsonOptions);
+            if (saved is null)
+                return result;
+
+            foreach (var (group, instanceId) in saved)
+            {
+                if (string.IsNullOrEmpty(group) || group == AllKey || string.IsNullOrEmpty(instanceId))
+                    continue;
+
+                result[group] = instanceId;
+            }
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        return result;
+    }
+
+    /// <summary>把「每个分组上次停在哪个实例」写成 JSON 存进配置文件；键按先后排好，内容没变时写出来的也就没变。</summary>
+    public static string SerializeLastActive(IEnumerable<KeyValuePair<string, string>> lastActive)
+    {
+        ArgumentNullException.ThrowIfNull(lastActive);
+        var ordered = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (group, instanceId) in lastActive)
+            ordered[group] = instanceId;
+        return JsonSerializer.Serialize(ordered, JsonOptions);
+    }
+
+    /// <summary>
+    /// 去掉已经没用的「上次停留」记录：分组没了（被删掉）、实例没了、或者实例已经被移到别的分组。
+    /// 返回删掉的条数。
+    /// </summary>
+    public static int PruneLastActive(
+        IDictionary<string, string> lastActive,
+        IReadOnlyList<TabGroupDefinition> groups,
+        IEnumerable<string> knownInstanceIds)
+    {
+        ArgumentNullException.ThrowIfNull(lastActive);
+        ArgumentNullException.ThrowIfNull(groups);
+        ArgumentNullException.ThrowIfNull(knownInstanceIds);
+
+        var known = knownInstanceIds.ToHashSet(StringComparer.Ordinal);
+        var groupNames = groups.Select(g => g.Name).ToHashSet(StringComparer.Ordinal);
+        var stale = lastActive
+            .Where(pair => (pair.Key != UngroupedKey && !groupNames.Contains(pair.Key))
+                           || !known.Contains(pair.Value)
+                           || GroupOf(pair.Value, groups) != pair.Key)
+            .Select(pair => pair.Key)
+            .ToList();
+
+        foreach (var group in stale)
+            lastActive.Remove(group);
+
+        return stale.Count;
+    }
+
     /// <summary>上次记住的分组还在就沿用它，否则回到「全部」。</summary>
     public static string NormalizeActiveKey(string? saved, IEnumerable<string> existingKeys)
     {
