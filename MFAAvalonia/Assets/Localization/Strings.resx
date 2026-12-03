@@ -2213,6 +2213,9 @@
   <data name="TabGroupNameExists" xml:space="preserve">
     <value>已经有同名的分组了</value>
   </data>
+  <data name="TabGroupEmpty" xml:space="preserve">
+    <value>这个分组里还没有打开的实例</value>
+  </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>打开配置</value>
   </data>

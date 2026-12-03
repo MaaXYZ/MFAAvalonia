@@ -2203,6 +2203,9 @@ Please do not copy only the main executable by itself.</value>
   <data name="TabGroupNameExists" xml:space="preserve">
     <value>A group with this name already exists</value>
   </data>
+  <data name="TabGroupEmpty" xml:space="preserve">
+    <value>No open instances in this group yet</value>
+  </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>Open configs</value>
   </data>

@@ -209,6 +209,31 @@ public static class InstanceTabGrouping
                || (!string.IsNullOrEmpty(activeGroupKey) && activeGroupKey == groupKey);
     }
 
+    /// <summary>
+    /// 切到分组 <paramref name="groupKey"/> 时该选中哪个标签：当前标签在这个分组里看得见就保持不变；
+    /// 否则用这个分组上次停留的标签——它得还开着，而且还在这个分组里（被移到别的分组去之后就不算数了）；
+    /// 再不然就是这个分组里排在最前的标签。分组里一个打开的实例都没有时返回 null。
+    /// </summary>
+    public static T? PickTabForGroup<T>(
+        string groupKey,
+        IReadOnlyList<TabGroupDefinition> groups,
+        T? current,
+        T? remembered,
+        IReadOnlyList<T> tabs,
+        Func<T, string> instanceIdOf)
+        where T : class
+    {
+        if (current is not null && IsVisible(groupKey, GroupOf(instanceIdOf(current), groups)))
+            return current;
+
+        if (remembered is not null
+            && tabs.Contains(remembered)
+            && IsVisible(groupKey, GroupOf(instanceIdOf(remembered), groups)))
+            return remembered;
+
+        return tabs.FirstOrDefault(t => IsVisible(groupKey, GroupOf(instanceIdOf(t), groups)));
+    }
+
     /// <summary>上次记住的分组还在就沿用它，否则回到「全部」。</summary>
     public static string NormalizeActiveKey(string? saved, IEnumerable<string> existingKeys)
     {

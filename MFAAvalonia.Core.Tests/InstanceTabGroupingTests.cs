@@ -236,6 +236,72 @@ namespace MFAAvalonia.Core.Tests
             Assert.Equal(expected, InstanceTabGrouping.NormalizeActiveKey(saved, ["一组", "二组"]));
         }
 
+        // ---- 切到某个分组时该选中哪个标签
+
+        private sealed class FakeTab(string id)
+        {
+            public string Id { get; } = id;
+        }
+
+        private static FakeTab? Pick(string key, FakeTab? current, FakeTab? remembered, params FakeTab[] tabs)
+        {
+            return InstanceTabGrouping.PickTabForGroup(key, TwoGroups(), current, remembered, tabs, t => t.Id);
+        }
+
+        [Fact]
+        public void PickTabForGroup_KeepsTheCurrentTab_WhenItIsVisibleInTheGroup()
+        {
+            var a = new FakeTab("a");
+            var c = new FakeTab("c");
+
+            Assert.Same(a, Pick("一组", a, null, a, c)); // 当前标签就在这个分组里
+            Assert.Same(c, Pick(InstanceTabGrouping.AllKey, c, a, a, c)); // 切到「全部」：谁都看得见，保持不变
+        }
+
+        [Fact]
+        public void PickTabForGroup_UsesTheRememberedTab_IfItIsStillOpenAndInTheGroup()
+        {
+            var a = new FakeTab("a");
+            var d = new FakeTab("d");
+            var c = new FakeTab("c");
+
+            // 当前标签 c 在「二组」，切到「一组」：上次停在 d 就选 d，而不是组里排第一的 a
+            Assert.Same(d, Pick("一组", c, d, a, d, c));
+        }
+
+        [Fact]
+        public void PickTabForGroup_IgnoresARememberedTabThatWasMovedToAnotherGroup()
+        {
+            // 上次在「一组」停的是 d，后来 d 被移到了「二组」：再点「一组」不能跟着 d 跳到「二组」去
+            var groups = new List<TabGroupDefinition> { Group("一组", "a"), Group("二组", "c", "e", "d") };
+            var a = new FakeTab("a");
+            var d = new FakeTab("d");
+            var c = new FakeTab("c");
+
+            var picked = InstanceTabGrouping.PickTabForGroup("一组", groups, c, d, [a, d, c], t => t.Id);
+
+            Assert.Same(a, picked);
+        }
+
+        [Fact]
+        public void PickTabForGroup_IgnoesARememberedTabThatIsNoLongerOpen()
+        {
+            // 上次停在 d，d 已经关掉了：不能把一个不在标签栏里的标签选回来
+            var a = new FakeTab("a");
+
+            Assert.Same(a, Pick("一组", null, new FakeTab("d"), a));
+        }
+
+        [Fact]
+        public void PickTabForGroup_PicksTheFirstTabOfTheGroup_OrNothingWhenTheGroupIsEmpty()
+        {
+            var c = new FakeTab("c");
+            var x = new FakeTab("x");
+
+            Assert.Same(c, Pick("二组", null, null, x, c)); // 「二组」里排在最前的是 c（x 没分组）
+            Assert.Null(Pick("一组", null, null, c, x)); // 「一组」里一个打开的实例都没有
+        }
+
         [Fact]
         public void ApplyVisibleOrder_SwapsOnlyTheSlotsOfVisibleItems()
         {

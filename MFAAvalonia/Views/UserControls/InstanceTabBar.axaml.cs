@@ -105,12 +105,19 @@ public partial class InstanceTabBar : UserControl
     {
         if (e.Container is Control { DataContext: InstanceGroupViewModel group })
         {
-            e.Container.ContextMenu = CreateGroupContextMenu(group);
+            // 容器是复用的：从用户建的分组换成「全部」「未分组」时要把菜单清掉
+            e.Container.ContextMenu = IsBuiltInGroup(group) ? null : CreateGroupContextMenu(group);
         }
     }
 
+    /// <summary>「全部」「未分组」不是用户建的分组：不能重命名，也不能删除。</summary>
+    private static bool IsBuiltInGroup(InstanceGroupViewModel group)
+    {
+        return group.Key == InstanceTabGrouping.AllKey || group.Key == InstanceTabGrouping.UngroupedKey;
+    }
+
     /// <summary>
-    /// 分组按钮上的右键菜单：重命名、删除。「全部」「未分组」不是用户建的分组，不给菜单。
+    /// 用户建的分组上面的右键菜单：重命名、删除。
     /// </summary>
     private ContextMenu CreateGroupContextMenu(InstanceGroupViewModel group)
     {
@@ -389,7 +396,7 @@ public partial class InstanceTabBar : UserControl
     }
 
     /// <summary>
-    /// 「移动到分组」子菜单：每个用户建的分组一项（这个实例现在所在的分组前面打勾），然后是「新建分组…」。
+    /// 「移动到分组」子菜单：每个用户建的分组一项（这个实例现在所在的分组前面打勾），然后是「未分组」，最后是「新建分组…」。
     /// </summary>
     private void FillMoveToGroupMenu(MenuItem moveToGroupItem, DragTabItem container)
     {
@@ -405,17 +412,22 @@ public partial class InstanceTabBar : UserControl
         var current = vm.GroupOfTab(tab);
         foreach (var group in vm.Groups)
         {
-            if (group.Key == InstanceTabGrouping.AllKey)
-                continue;
-
-            // 没放进任何分组的实例，再列一个「未分组」没有意义
-            if (group.Key == InstanceTabGrouping.UngroupedKey && current == InstanceTabGrouping.UngroupedKey)
+            if (IsBuiltInGroup(group))
                 continue;
 
             var target = group.Key;
             var item = new MenuItem { Header = (target == current ? "✓ " : "") + group.DisplayName };
             item.Click += (_, _) => vm.MoveTabToGroup(tab, target);
             moveToGroupItem.Items.Add(item);
+        }
+
+        // 「未分组」要单独加：分组条上没有落单的实例时不显示这一格，但要把实例拿出分组时总得有地方放。
+        // 这个实例本来就在「未分组」里时不列，再列一项没有意义。
+        if (current != InstanceTabGrouping.UngroupedKey)
+        {
+            var ungrouped = new MenuItem { Header = "TabGroupUngrouped".ToLocalization() };
+            ungrouped.Click += (_, _) => vm.MoveTabToGroup(tab, InstanceTabGrouping.UngroupedKey);
+            moveToGroupItem.Items.Add(ungrouped);
         }
 
         moveToGroupItem.Items.Add(new Separator());

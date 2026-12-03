@@ -276,8 +276,8 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         {
             _groupDefinitions = InstanceTabGrouping.SeedFromNames(
                 KnownInstanceIds().Select(id => (id, MaaProcessorManager.Instance.GetInstanceName(id))));
-            if (_groupDefinitions.Count > 0)
-                SaveGroupDefinitions();
+            // 一个名字带前缀的实例都没有也存一份（空的）：记下「已经自动分过组了」，之后实例改了名也不会再自动建组
+            SaveGroupDefinitions();
         }
         else
         {
@@ -434,8 +434,19 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     [RelayCommand]
     private void SelectGroup(InstanceGroupViewModel? group)
     {
-        if (group is not null)
-            ActivateGroup(group.Key);
+        if (group is null)
+            return;
+
+        // 分组里一个打开的实例都没有时切不过去：标签栏上必须是当前实例所在的那一组，切过去也会立刻被弹回来。
+        // 所以干脆不切，提示一句。空分组的重命名、删除还是走它上面的右键菜单。
+        var hasOpenInstance = Tabs.Any(t => InstanceTabGrouping.IsVisible(group.Key, GroupOf(t)));
+        if (!hasOpenInstance && group.Key != InstanceTabGrouping.AllKey)
+        {
+            ToastHelper.Info("TabGroupEmpty".ToLocalization());
+            return;
+        }
+
+        ActivateGroup(group.Key);
     }
 
     private void ActivateGroup(string key)
@@ -443,13 +454,10 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         if (key == ActiveGroupKey)
             return;
 
-        // 当前标签在新分组里也看得见（比如从某个组切到「全部」）：保持选中不变
-        var current = ActiveTab;
-        var target = current is not null && InstanceTabGrouping.IsVisible(key, GroupOf(current))
-            ? current
-            : Tabs.FirstOrDefault(t => InstanceTabGrouping.IsVisible(key, GroupOf(t)));
-        if (!ReferenceEquals(target, current) && _lastActiveByGroup.TryGetValue(key, out var last) && Tabs.Contains(last))
-            target = last;
+        // 当前标签在新分组里也看得见（比如从某个组切到「全部」）：保持选中不变；
+        // 不然就用这个分组上次停留的标签，再不然是组里第一个
+        _lastActiveByGroup.TryGetValue(key, out var remembered);
+        var target = InstanceTabGrouping.PickTabForGroup(key, _groupDefinitions, ActiveTab, remembered, Tabs, t => t.InstanceId);
 
         // 切换分组时可见标签先清空再填上，标签控件在这中间自己改的选中项不算数（见 RefreshVisibleTabs）；
         // 这里只认最后的 target：像用户亲手点了它一样，停用上一个、启用这一个、把当前实例切过去
@@ -488,8 +496,10 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
     private void SaveGroupDefinitions()
     {
-        // 配置里已经没有的实例（被删掉的），顺手从分组里去掉
-        InstanceTabGrouping.ForgetInstances(_groupDefinitions, KnownInstanceIds());
+        // 配置里已经没有的实例（被删掉的）顺手从分组里去掉。刚关掉、还能从「最近关闭」里恢复的先留着：
+        // 恢复用的是同一个实例 ID，回来时还在原来的分组里（「最近关闭」只留在本次运行期间，不会越积越多）
+        var keep = KnownInstanceIds().Concat(RecentClosedTabs.Select(item => item.InstanceId));
+        InstanceTabGrouping.ForgetInstances(_groupDefinitions, keep);
         GlobalConfiguration.SetValue(
             ConfigurationKeys.InstanceTabGroups, InstanceTabGrouping.SerializeGroups(_groupDefinitions));
     }
@@ -560,7 +570,8 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         RefreshGroups();
         if (tab is not null)
         {
-            // 刚放进新分组的如果是当前标签，就跟着它切到新分组去
+            // 刚放进新分组的是当前标签、而它在选中的分组里看不见了（比如停在上面那个分组里），才跟着它切到新分组；
+            // 选的是「全部」时它仍然看得见，不用动
             RefreshVisibleTabs();
             EnsureActiveTabVisible();
         }
@@ -589,13 +600,15 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         if (_lastActiveByGroup.Remove(oldName, out var lastActive))
             _lastActiveByGroup[newName] = lastActive;
 
-        if (ActiveGroupKey == oldName)
+        // 先存分组、再改「当前分组」：两步之间万一断了，存下来的也是改过名的新分组，不会白改
+        var wasActive = ActiveGroupKey == oldName;
+        SaveGroupDefinitions();
+        if (wasActive)
         {
             ActiveGroupKey = newName;
             GlobalConfiguration.SetValue(ConfigurationKeys.InstanceTabGroup, newName);
         }
 
-        SaveGroupDefinitions();
         RefreshGroups();
         return true;
     }
@@ -717,13 +730,12 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 分组状态下拖动标签，拖动发生在可见标签上；把可见标签的先后写回 <see cref="Tabs"/> 里它们原来占的位置，
-    /// 其它分组的标签一律不动。
+    /// 拖动标签发生在可见标签上，拖完把可见标签的先后写回 <see cref="Tabs"/>，保存下来的才是拖完的顺序。
+    /// 选的是「全部」时就是整个顺序；选了某个分组时，只把它们原来占的位置按新顺序重新填入，其它分组的标签一律不动。
     /// </summary>
     public void ApplyVisibleOrderToTabs()
     {
-        if (ActiveGroupKey != InstanceTabGrouping.AllKey)
-            InstanceTabGrouping.ApplyVisibleOrder(Tabs, VisibleTabs.ToList());
+        InstanceTabGrouping.ApplyVisibleOrder(Tabs, VisibleTabs.ToList());
     }
 
     /// <summary>
