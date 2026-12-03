@@ -2186,6 +2186,33 @@
   <data name="InstanceDropdownSearch" xml:space="preserve">
     <value>搜索配置</value>
   </data>
+  <data name="TabGroupAll" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="TabGroupUngrouped" xml:space="preserve">
+    <value>未分组</value>
+  </data>
+  <data name="TabGroupAdd" xml:space="preserve">
+    <value>新建分组</value>
+  </data>
+  <data name="TabGroupRename" xml:space="preserve">
+    <value>重命名分组</value>
+  </data>
+  <data name="TabGroupRemove" xml:space="preserve">
+    <value>删除分组</value>
+  </data>
+  <data name="TabGroupRemoveMessage" xml:space="preserve">
+    <value>删除分组「{0}」？里面的实例会回到「未分组」。</value>
+  </data>
+  <data name="TabGroupMoveTo" xml:space="preserve">
+    <value>移动到分组</value>
+  </data>
+  <data name="TabGroupNameRequired" xml:space="preserve">
+    <value>请输入分组名称</value>
+  </data>
+  <data name="TabGroupNameExists" xml:space="preserve">
+    <value>已经有同名的分组了</value>
+  </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>打开配置</value>
   </data>

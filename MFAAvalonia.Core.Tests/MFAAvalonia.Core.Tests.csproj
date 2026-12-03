@@ -19,5 +19,6 @@
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/QueueHold.cs" Link="QueueHold.cs" />
     <Compile Include="../MFAAvalonia/Helper/DownloadStreamCopier.cs" Link="DownloadStreamCopier.cs" />
     <Compile Include="../MFAAvalonia/Helper/TaskManager.cs" Link="TaskManager.cs" />
+    <Compile Include="../MFAAvalonia/ViewModels/Other/InstanceTabGrouping.cs" Link="InstanceTabGrouping.cs" />
   </ItemGroup>
 </Project>

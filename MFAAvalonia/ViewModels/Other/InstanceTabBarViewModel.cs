@@ -13,6 +13,7 @@ using SukiUI.MessageBox;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -23,6 +24,19 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 {
     public ObservableCollection<InstanceTabViewModel> Tabs { get; } = new();
     public ObservableCollection<RecentClosedInstanceItem> RecentClosedTabs { get; } = new();
+
+    /// <summary>
+    /// 标签栏上实际显示的标签：当前分组里的实例，顺序与 <see cref="Tabs"/> 一致；选「全部」时就是全部实例。
+    /// <see cref="ActiveTab"/> 一定在里面。
+    /// </summary>
+    public ObservableCollection<InstanceTabViewModel> VisibleTabs { get; } = new();
+
+    /// <summary>
+    /// 分组条：「全部」在第一个，中间是用户自己建的分组（按保存下来的顺序），最后是「未分组」（没有落单的实例时不显示）。
+    /// </summary>
+    public ObservableCollection<InstanceGroupViewModel> Groups { get; } = new();
+
+    public string AddGroupToolTip => "TabGroupAdd".ToLocalization();
     public string DropdownSearchWatermark => "InstanceDropdownSearch".ToLocalization();
     public string OpenConfigsHeaderText => "InstanceDropdownOpenConfigs".ToLocalization();
     public string RecentClosedHeaderText => "InstanceDropdownRecentClosed".ToLocalization();
@@ -34,8 +48,13 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
     private bool _isReloading;
     private readonly HashSet<string> _closingInstanceIds = new(StringComparer.Ordinal);
+    /// <summary>正在增删可见标签（>0 时 <see cref="OnActiveTabChanged"/> 先不处理，等增删完按净变化处理一次）。</summary>
+    private int _batchingVisibleTabs;
+    private readonly Dictionary<string, InstanceTabViewModel> _lastActiveByGroup = new(StringComparer.Ordinal);
+    private List<TabGroupDefinition> _groupDefinitions = new();
 
     [ObservableProperty] private InstanceTabViewModel? _activeTab;
+    [ObservableProperty] private string _activeGroupKey = InstanceTabGrouping.AllKey;
     [ObservableProperty] private bool _isDropdownOpen;
     [ObservableProperty] private bool _hasInstancePresets;
     [ObservableProperty] private List<MaaInterface.MaaInterfacePreset>? _instancePresets;
@@ -249,11 +268,71 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     public InstanceTabBarViewModel()
     {
         ReloadTabs();
+
+        // 配置里还没有分组（第一次运行）时，按实例名前缀自动分一遍组；之后分组完全由用户自己增删。
+        // 这时多数实例还没加载出来（它们是启动后陆续加载的），所以要按配置里的实例名单来分，不能按已有的标签。
+        var savedGroups = GlobalConfiguration.GetValue(ConfigurationKeys.InstanceTabGroups);
+        if (string.IsNullOrWhiteSpace(savedGroups))
+        {
+            _groupDefinitions = InstanceTabGrouping.SeedFromNames(
+                KnownInstanceIds().Select(id => (id, MaaProcessorManager.Instance.GetInstanceName(id))));
+            if (_groupDefinitions.Count > 0)
+                SaveGroupDefinitions();
+        }
+        else
+        {
+            _groupDefinitions = InstanceTabGrouping.ParseGroups(savedGroups);
+        }
+
+        RefreshGroups();
+        RefreshVisibleTabs();
+
+        // 上次选的分组还在就沿用；已经被删掉或改名了就回到「全部」，并把配置里那个过时的名字改掉
+        var savedGroup = GlobalConfiguration.GetValue(ConfigurationKeys.InstanceTabGroup);
+        var restored = InstanceTabGrouping.NormalizeActiveKey(savedGroup, Groups.Select(g => g.Key));
+        if (restored != ActiveGroupKey || restored != savedGroup)
+            ActivateGroupCore(restored);
+        EnsureActiveTabVisible();
+
+        Tabs.CollectionChanged += OnTabsCollectionChanged;
+        foreach (var tab in Tabs)
+            tab.PropertyChanged += OnTabPropertyChanged;
+
         LanguageHelper.LanguageChanged += OnLanguageChanged;
         MaaProcessor.Processors.CollectionChanged += (_, _) =>
         {
             DispatcherHelper.PostOnMainThread(ReloadTabs);
         };
+    }
+
+    private void OnTabsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems != null)
+        {
+            foreach (InstanceTabViewModel tab in e.OldItems)
+                tab.PropertyChanged -= OnTabPropertyChanged;
+        }
+
+        if (e.NewItems != null)
+        {
+            foreach (InstanceTabViewModel tab in e.NewItems)
+                tab.PropertyChanged += OnTabPropertyChanged;
+        }
+
+        DispatcherHelper.RunOnMainThread(() =>
+        {
+            RefreshGroups();
+            RefreshVisibleTabs();
+        });
+    }
+
+    private void OnTabPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        // 实例是否在跑任务只影响分组名后面的小圆点；实例改名不影响它属于哪个组
+        if (e.PropertyName != nameof(InstanceTabViewModel.IsRunning))
+            return;
+
+        DispatcherHelper.RunOnMainThread(RefreshGroups);
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -266,6 +345,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             OnPropertyChanged(nameof(NoOpenConfigsText));
             OnPropertyChanged(nameof(NoRecentClosedText));
             OnPropertyChanged(nameof(CloseConfigTooltipText));
+            OnPropertyChanged(nameof(AddGroupToolTip));
 
             foreach (var item in RecentClosedTabs)
             {
@@ -273,6 +353,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             }
 
             RefreshFilteredRecentClosedTabs();
+            RefreshGroups();
         });
     }
 
@@ -316,7 +397,11 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             _isReloading = false;
         }
 
+        RefreshGroups();
+        RefreshVisibleTabs();
+
         EnsureValidActiveTab();
+        EnsureActiveTabVisible();
     }
 
     private void EnsureValidActiveTab()
@@ -340,7 +425,305 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         }
 
         if (ActiveTab == null || !Tabs.Contains(ActiveTab))
-            ActiveTab = Tabs.First();
+            ActiveTab = VisibleTabs.FirstOrDefault() ?? Tabs.First();
+    }
+
+    /// <summary>
+    /// 分组条上点了一个分组：切换过去，并选中这个分组上次停留的实例（没有就选组里第一个）。
+    /// </summary>
+    [RelayCommand]
+    private void SelectGroup(InstanceGroupViewModel? group)
+    {
+        if (group is not null)
+            ActivateGroup(group.Key);
+    }
+
+    private void ActivateGroup(string key)
+    {
+        if (key == ActiveGroupKey)
+            return;
+
+        // 当前标签在新分组里也看得见（比如从某个组切到「全部」）：保持选中不变
+        var current = ActiveTab;
+        var target = current is not null && InstanceTabGrouping.IsVisible(key, GroupOf(current))
+            ? current
+            : Tabs.FirstOrDefault(t => InstanceTabGrouping.IsVisible(key, GroupOf(t)));
+        if (!ReferenceEquals(target, current) && _lastActiveByGroup.TryGetValue(key, out var last) && Tabs.Contains(last))
+            target = last;
+
+        // 切换分组时可见标签先清空再填上，标签控件在这中间自己改的选中项不算数（见 RefreshVisibleTabs）；
+        // 这里只认最后的 target：像用户亲手点了它一样，停用上一个、启用这一个、把当前实例切过去
+        ActivateGroupCore(key);
+        if (target is not null && !ReferenceEquals(ActiveTab, target))
+            ActiveTab = target;
+
+        if (ActiveTab is null)
+            EnsureValidActiveTab();
+    }
+
+    private void ActivateGroupCore(string key)
+    {
+        ActiveGroupKey = key;
+        GlobalConfiguration.SetValue(ConfigurationKeys.InstanceTabGroup, key);
+        RefreshGroups();
+        RefreshVisibleTabs();
+    }
+
+    /// <summary>这个实例所在的分组（名字，或者 <see cref="InstanceTabGrouping.UngroupedKey"/>）。</summary>
+    private string GroupOf(InstanceTabViewModel tab)
+    {
+        return InstanceTabGrouping.GroupOf(tab.InstanceId, _groupDefinitions);
+    }
+
+    /// <summary>给右键菜单用：这个实例现在在哪个分组。</summary>
+    public string GroupOfTab(InstanceTabViewModel tab) => GroupOf(tab);
+
+    /// <summary>配置里登记的全部实例 ID（实例是启动后陆续加载的，这里拿得到还没加载的那些）。</summary>
+    private static List<string> KnownInstanceIds()
+    {
+        return GlobalConfiguration.GetValue(ConfigurationKeys.InstanceList, "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+    }
+
+    private void SaveGroupDefinitions()
+    {
+        // 配置里已经没有的实例（被删掉的），顺手从分组里去掉
+        InstanceTabGrouping.ForgetInstances(_groupDefinitions, KnownInstanceIds());
+        GlobalConfiguration.SetValue(
+            ConfigurationKeys.InstanceTabGroups, InstanceTabGrouping.SerializeGroups(_groupDefinitions));
+    }
+
+    /// <summary>
+    /// 当前标签必须始终在可见标签里。从别处（下拉列表、监视页、定时器）切到一个不在当前分组里的实例时，
+    /// 把分组切到它所在的组，而不是把它藏起来。
+    /// </summary>
+    private void EnsureActiveTabVisible()
+    {
+        var tab = ActiveTab;
+        if (tab is null || VisibleTabs.Contains(tab))
+            return;
+
+        var key = GroupOf(tab);
+        if (key != ActiveGroupKey)
+            ActivateGroupCore(key);
+        else
+            RefreshVisibleTabs();
+    }
+
+    // ---------------------------------------------------------------- 用户自己管理分组
+
+    /// <summary>分组条末尾的「＋」：新建一个空分组。</summary>
+    [RelayCommand]
+    private void AddGroup()
+    {
+        AskForGroupName("TabGroupAdd".ToLocalization(), string.Empty, name => AddGroupAndAssign(name, null));
+    }
+
+    /// <summary>标签右键菜单里的「移动到分组 → 新建分组…」：建好分组并把这个实例放进去。</summary>
+    public void PromptNewGroupForTab(InstanceTabViewModel tab)
+    {
+        AskForGroupName("TabGroupAdd".ToLocalization(), string.Empty, name => AddGroupAndAssign(name, tab));
+    }
+
+    /// <summary>分组上右键菜单里的「重命名分组」。</summary>
+    public void PromptRenameGroup(InstanceGroupViewModel group)
+    {
+        if (IsBuiltInGroup(group.Key))
+            return;
+
+        AskForGroupName("TabGroupRename".ToLocalization(), group.Key, name => RenameGroup(group.Key, name));
+    }
+
+    private static bool IsBuiltInGroup(string key)
+    {
+        return key == InstanceTabGrouping.AllKey || key == InstanceTabGrouping.UngroupedKey;
+    }
+
+    private static void AskForGroupName(string title, string initialName, Func<string, bool> onConfirm)
+    {
+        Instances.DialogManager.CreateDialog()
+            .WithTitle(title)
+            .WithViewModel(dialog => new TabGroupNameDialogViewModel(dialog, title, initialName, onConfirm))
+            .TryShow();
+    }
+
+    private bool AddGroupAndAssign(string name, InstanceTabViewModel? tab)
+    {
+        if (!InstanceTabGrouping.AddGroup(_groupDefinitions, name))
+            return false;
+
+        if (tab is not null)
+            InstanceTabGrouping.Assign(_groupDefinitions, tab.InstanceId, name);
+
+        SaveGroupDefinitions();
+        RefreshGroups();
+        if (tab is not null)
+        {
+            // 刚放进新分组的如果是当前标签，就跟着它切到新分组去
+            RefreshVisibleTabs();
+            EnsureActiveTabVisible();
+        }
+
+        return true;
+    }
+
+    /// <summary>把一个实例放进某个分组；<paramref name="groupKey"/> 是「未分组」时把它拿出所有分组。</summary>
+    public void MoveTabToGroup(InstanceTabViewModel tab, string groupKey)
+    {
+        if (!InstanceTabGrouping.Assign(_groupDefinitions, tab.InstanceId, groupKey))
+            return;
+
+        SaveGroupDefinitions();
+        RefreshGroups();
+        RefreshVisibleTabs();
+        EnsureActiveTabVisible();
+    }
+
+    private bool RenameGroup(string oldName, string newName)
+    {
+        if (!InstanceTabGrouping.RenameGroup(_groupDefinitions, oldName, newName))
+            return false;
+
+        // 这个分组上次停在哪个标签，改名后还是要记得
+        if (_lastActiveByGroup.Remove(oldName, out var lastActive))
+            _lastActiveByGroup[newName] = lastActive;
+
+        if (ActiveGroupKey == oldName)
+        {
+            ActiveGroupKey = newName;
+            GlobalConfiguration.SetValue(ConfigurationKeys.InstanceTabGroup, newName);
+        }
+
+        SaveGroupDefinitions();
+        RefreshGroups();
+        return true;
+    }
+
+    /// <summary>删除分组，里面的实例回到「未分组」。</summary>
+    public void RemoveGroup(InstanceGroupViewModel group)
+    {
+        if (IsBuiltInGroup(group.Key) || !InstanceTabGrouping.RemoveGroup(_groupDefinitions, group.Key))
+            return;
+
+        if (ActiveGroupKey == group.Key)
+            ActivateGroupCore(InstanceTabGrouping.AllKey);
+
+        SaveGroupDefinitions();
+        RefreshGroups();
+        RefreshVisibleTabs();
+    }
+
+    private void RefreshGroups()
+    {
+        // 每个分组有几个实例、其中几个在跑任务
+        var stats = new Dictionary<string, (int Count, int Running)>(StringComparer.Ordinal);
+        foreach (var tab in Tabs)
+        {
+            var key = GroupOf(tab);
+            var soFar = stats.TryGetValue(key, out var found) ? found : (Count: 0, Running: 0);
+            stats[key] = (soFar.Count + 1, soFar.Running + (tab.IsRunning ? 1 : 0));
+        }
+
+        // 想显示的分组依次是：「全部」、用户建的分组（按保存下来的顺序）、「未分组」（没有落单的实例时不显示）
+        var wanted = new List<string> { InstanceTabGrouping.AllKey };
+        wanted.AddRange(_groupDefinitions.Select(g => g.Name));
+        if (stats.ContainsKey(InstanceTabGrouping.UngroupedKey))
+            wanted.Add(InstanceTabGrouping.UngroupedKey);
+
+        // 逐项增删和移动，不整体重建：分组按钮是右键菜单挂载的地方
+        for (var i = Groups.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(Groups[i].Key))
+                Groups.RemoveAt(i);
+        }
+
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var at = -1;
+            for (var j = i; j < Groups.Count; j++)
+            {
+                if (Groups[j].Key == wanted[i])
+                {
+                    at = j;
+                    break;
+                }
+            }
+
+            if (at < 0)
+                Groups.Insert(i, new InstanceGroupViewModel(wanted[i]));
+            else if (at != i)
+                Groups.Move(at, i);
+        }
+
+        foreach (var group in Groups)
+        {
+            var stat = group.Key == InstanceTabGrouping.AllKey
+                ? (Tabs.Count, Tabs.Count(t => t.IsRunning))
+                : stats.TryGetValue(group.Key, out var found)
+                    ? found
+                    : (0, 0);
+            group.Count = stat.Item1;
+            group.RunningCount = stat.Item2;
+            group.IsActive = group.Key == ActiveGroupKey;
+            // 名字每次都重算：切换语言后，「全部」「未分组」会跟着变
+            group.DisplayName = group.Key switch
+            {
+                InstanceTabGrouping.AllKey => "TabGroupAll".ToLocalization(),
+                InstanceTabGrouping.UngroupedKey => "TabGroupUngrouped".ToLocalization(),
+                _ => group.Key,
+            };
+        }
+    }
+
+    private void RefreshVisibleTabs()
+    {
+        var desired = new List<InstanceTabViewModel>();
+        foreach (var tab in Tabs)
+        {
+            if (InstanceTabGrouping.IsVisible(ActiveGroupKey, GroupOf(tab)))
+                desired.Add(tab);
+        }
+
+        // 逐项增删和移动，不整体 Clear：还在显示的标签容器得以保留，选中状态不会闪。
+        // 增删的过程中标签控件会自己改选中项（先选到别的标签，再变成 null），这些都是中间状态：
+        // 这段时间 OnActiveTabChanged 什么都不做，增删完只按前后的净变化处理一次。
+        var previous = ActiveTab;
+        _batchingVisibleTabs++;
+        try
+        {
+            for (var i = VisibleTabs.Count - 1; i >= 0; i--)
+            {
+                if (!desired.Contains(VisibleTabs[i]))
+                    VisibleTabs.RemoveAt(i);
+            }
+
+            for (var i = 0; i < desired.Count; i++)
+            {
+                var at = VisibleTabs.IndexOf(desired[i]);
+                if (at < 0)
+                    VisibleTabs.Insert(i, desired[i]);
+                else if (at != i)
+                    VisibleTabs.Move(at, i);
+            }
+        }
+        finally
+        {
+            _batchingVisibleTabs--;
+        }
+
+        if (_batchingVisibleTabs == 0 && !ReferenceEquals(previous, ActiveTab))
+            OnActiveTabChanged(previous, ActiveTab);
+    }
+
+    /// <summary>
+    /// 分组状态下拖动标签，拖动发生在可见标签上；把可见标签的先后写回 <see cref="Tabs"/> 里它们原来占的位置，
+    /// 其它分组的标签一律不动。
+    /// </summary>
+    public void ApplyVisibleOrderToTabs()
+    {
+        if (ActiveGroupKey != InstanceTabGrouping.AllKey)
+            InstanceTabGrouping.ApplyVisibleOrder(Tabs, VisibleTabs.ToList());
     }
 
     /// <summary>
@@ -348,15 +731,30 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     /// </summary>
     public void SaveTabOrder()
     {
+        ApplyVisibleOrderToTabs();
         var orderedIds = Tabs.Select(t => t.InstanceId);
         MaaProcessorManager.Instance.UpdateInstanceOrder(orderedIds);
     }
 
     partial void OnActiveTabChanged(InstanceTabViewModel? oldValue, InstanceTabViewModel? newValue)
     {
+        if (_batchingVisibleTabs > 0)
+            return;
+
         var monitorLiveViewOverrideActive =
             Instances.TryGetResolved<MonitorViewModel>(out var monitorViewModel)
             && monitorViewModel.IsLiveViewOverrideActive;
+
+        if (newValue is not null && !_isReloading && Tabs.Contains(newValue))
+        {
+            _lastActiveByGroup[GroupOf(newValue)] = newValue;
+            EnsureActiveTabVisible();
+            if (!ReferenceEquals(_activeTab, newValue))
+            {
+                // 换分组时可见标签先删后加，标签控件会把选中项清空并把 ActiveTab 写成 null；这次清空不算数
+                _activeTab = newValue;
+            }
+        }
 
         if (oldValue != null)
         {

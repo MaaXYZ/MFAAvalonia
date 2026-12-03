@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace MFAAvalonia.ViewModels.Other;
+
+/// <summary>一个用户自己建的标签分组：名字，加上属于它的实例 ID。</summary>
+public sealed class TabGroupDefinition
+{
+    public string Name { get; set; } = string.Empty;
+
+    public List<string> InstanceIds { get; set; } = new();
+}
+
+/// <summary>
+/// 实例标签的分组、过滤和顺序映射。纯逻辑，不依赖界面，方便单元测试。
+/// 分组由用户新建，实例由用户放进分组；名字前缀（第一个 '-' 之前的部分）只在第一次运行、
+/// 还没有任何分组配置时用来替现有的实例自动分一遍组。
+/// </summary>
+public static class InstanceTabGrouping
+{
+    /// <summary>「全部」：不按分组过滤。</summary>
+    public const string AllKey = "*";
+
+    /// <summary>没有放进任何分组的实例所在的「组」。</summary>
+    public const string UngroupedKey = "\u0001";
+
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>实例名里第一个 '-' 之前的部分（去掉首尾空白）；没有或者为空时是 <see cref="UngroupedKey"/>。</summary>
+    public static string GetGroupKey(string? instanceName)
+    {
+        var name = instanceName?.Trim();
+        if (string.IsNullOrEmpty(name))
+            return UngroupedKey;
+
+        var index = name.IndexOf('-');
+        if (index <= 0)
+            return UngroupedKey;
+
+        var prefix = name[..index].Trim();
+        // 名字恰好以 "*-" 开头时不能和「全部」撞在一起
+        return IsReserved(prefix) ? UngroupedKey : prefix;
+    }
+
+    private static bool IsReserved(string? name)
+    {
+        return string.IsNullOrEmpty(name) || name == AllKey || name == UngroupedKey;
+    }
+
+    /// <summary>
+    /// 按实例名的前缀自动分组：每个前缀一个组，按首次出现的顺序；名字里没有 '-' 的实例不放进任何组。
+    /// </summary>
+    public static List<TabGroupDefinition> SeedFromNames(IEnumerable<(string Id, string? Name)> instances)
+    {
+        var groups = new List<TabGroupDefinition>();
+        foreach (var (id, name) in instances)
+        {
+            var prefix = GetGroupKey(name);
+            if (prefix == UngroupedKey)
+                continue;
+
+            var group = groups.FirstOrDefault(g => g.Name == prefix);
+            if (group is null)
+                groups.Add(group = new TabGroupDefinition { Name = prefix });
+
+            if (!group.InstanceIds.Contains(id))
+                group.InstanceIds.Add(id);
+        }
+
+        return groups;
+    }
+
+    /// <summary>实例所在的分组名；不在任何分组里时是 <see cref="UngroupedKey"/>。</summary>
+    public static string GroupOf(string? instanceId, IReadOnlyList<TabGroupDefinition> groups)
+    {
+        if (!string.IsNullOrEmpty(instanceId))
+        {
+            foreach (var group in groups)
+            {
+                if (group.InstanceIds.Contains(instanceId))
+                    return group.Name;
+            }
+        }
+
+        return UngroupedKey;
+    }
+
+    /// <summary>新建一个空分组，排在最后。名字为空、是保留字或者已经有同名的分组时不建。</summary>
+    public static bool AddGroup(IList<TabGroupDefinition> groups, string? name)
+    {
+        var trimmed = name?.Trim();
+        if (IsReserved(trimmed) || groups.Any(g => g.Name == trimmed))
+            return false;
+
+        groups.Add(new TabGroupDefinition { Name = trimmed! });
+        return true;
+    }
+
+    /// <summary>给分组改名，位置和成员都不变。新名字为空、是保留字或者和别的分组重名时不改。</summary>
+    public static bool RenameGroup(IList<TabGroupDefinition> groups, string oldName, string? newName)
+    {
+        var trimmed = newName?.Trim();
+        if (IsReserved(trimmed))
+            return false;
+
+        var group = groups.FirstOrDefault(g => g.Name == oldName);
+        if (group is null || groups.Any(g => g != group && g.Name == trimmed))
+            return false;
+
+        group.Name = trimmed!;
+        return true;
+    }
+
+    /// <summary>删除分组，里面的实例回到「未分组」。</summary>
+    public static bool RemoveGroup(IList<TabGroupDefinition> groups, string name)
+    {
+        var group = groups.FirstOrDefault(g => g.Name == name);
+        return group is not null && groups.Remove(group);
+    }
+
+    /// <summary>
+    /// 把实例放进某个分组（同时从别的分组里拿出来）。
+    /// <paramref name="targetGroup"/> 是 <see cref="UngroupedKey"/>、<see cref="AllKey"/> 或 null 时只是把它拿出所有分组。
+    /// 目标分组不存在时什么都不改。
+    /// </summary>
+    public static bool Assign(IList<TabGroupDefinition> groups, string instanceId, string? targetGroup)
+    {
+        TabGroupDefinition? target = null;
+        if (!IsReserved(targetGroup))
+        {
+            target = groups.FirstOrDefault(g => g.Name == targetGroup);
+            if (target is null)
+                return false;
+        }
+
+        var changed = false;
+        foreach (var group in groups)
+        {
+            if (group != target)
+                changed |= group.InstanceIds.Remove(instanceId);
+        }
+
+        if (target is null)
+            return changed;
+
+        if (target.InstanceIds.Contains(instanceId))
+            return changed;
+
+        target.InstanceIds.Add(instanceId);
+        return true;
+    }
+
+    /// <summary>忘掉已经不存在的实例（配置被删除的实例），免得分组里越积越多。</summary>
+    public static void ForgetInstances(IList<TabGroupDefinition> groups, IEnumerable<string> knownInstanceIds)
+    {
+        var known = knownInstanceIds.ToHashSet(StringComparer.Ordinal);
+        foreach (var group in groups)
+            group.InstanceIds.RemoveAll(id => !known.Contains(id));
+    }
+
+    /// <summary>从配置文件里读出分组；读不出来（没配置过、内容坏了）就当没有分组。</summary>
+    public static List<TabGroupDefinition> ParseGroups(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            return new List<TabGroupDefinition>();
+
+        try
+        {
+            var groups = JsonSerializer.Deserialize<List<TabGroupDefinition>>(json, JsonOptions);
+            var result = new List<TabGroupDefinition>();
+            if (groups is null)
+                return result;
+
+            foreach (var group in groups)
+            {
+                if (group is null || IsReserved(group.Name) || result.Any(g => g.Name == group.Name))
+                    continue;
+
+                group.InstanceIds ??= new List<string>();
+                group.InstanceIds = group.InstanceIds.Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+                result.Add(group);
+            }
+
+            return result;
+        }
+        catch (JsonException)
+        {
+            return new List<TabGroupDefinition>();
+        }
+    }
+
+    /// <summary>把分组写成 JSON 存进配置文件。</summary>
+    public static string SerializeGroups(IReadOnlyList<TabGroupDefinition> groups)
+    {
+        return JsonSerializer.Serialize(groups, JsonOptions);
+    }
+
+    /// <summary>当前选中的是「全部」，或者正好是这个分组时，该分组的标签可见。</summary>
+    public static bool IsVisible(string? activeGroupKey, string groupKey)
+    {
+        return activeGroupKey == AllKey
+               || (!string.IsNullOrEmpty(activeGroupKey) && activeGroupKey == groupKey);
+    }
+
+    /// <summary>上次记住的分组还在就沿用它，否则回到「全部」。</summary>
+    public static string NormalizeActiveKey(string? saved, IEnumerable<string> existingKeys)
+    {
+        return !string.IsNullOrEmpty(saved) && saved != AllKey && existingKeys.Contains(saved)
+            ? saved
+            : AllKey;
+    }
+
+    /// <summary>
+    /// 把 <paramref name="visibleOrder"/> 里的先后顺序写回 <paramref name="master"/>：
+    /// 这些项在 master 里原来占的位置不变，只是按新的先后重新填入；其它项一律不动。
+    /// </summary>
+    public static void ApplyVisibleOrder<T>(IList<T> master, IReadOnlyList<T> visibleOrder)
+    {
+        ArgumentNullException.ThrowIfNull(master);
+        ArgumentNullException.ThrowIfNull(visibleOrder);
+        if (visibleOrder.Count == 0)
+            return;
+
+        var visible = new HashSet<T>(visibleOrder);
+        var slots = new List<int>();
+        for (var i = 0; i < master.Count; i++)
+        {
+            if (visible.Contains(master[i]))
+                slots.Add(i);
+        }
+
+        if (slots.Count != visibleOrder.Count)
+        {
+            throw new ArgumentException("visibleOrder 里有 master 中不存在的项，或者有重复项。", nameof(visibleOrder));
+        }
+
+        for (var k = 0; k < slots.Count; k++)
+            master[slots[k]] = visibleOrder[k];
+    }
+}
