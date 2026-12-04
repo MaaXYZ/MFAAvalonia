@@ -50,6 +50,8 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     private readonly HashSet<string> _closingInstanceIds = new(StringComparer.Ordinal);
     /// <summary>正在增删可见标签（>0 时 <see cref="OnActiveTabChanged"/> 先不处理，等增删完按净变化处理一次）。</summary>
     private int _batchingVisibleTabs;
+    /// <summary>正在把拖动后的顺序写回 <see cref="Tabs"/>（这期间 <see cref="OnTabsCollectionChanged"/> 不刷新，写完统一刷新一次）。</summary>
+    private bool _syncingTabsOrder;
     /// <summary>
     /// 每个分组上次停留在哪个实例：分组名（或 <see cref="InstanceTabGrouping.UngroupedKey"/>）→ 实例 ID。
     /// 要跨重启记住，所以记的是 ID 而不是标签对象（启动时多数标签还没加载出来）。
@@ -335,6 +337,9 @@ public partial class InstanceTabBarViewModel : ViewModelBase
                 tab.PropertyChanged += OnTabPropertyChanged;
         }
 
+        if (_syncingTabsOrder)
+            return; // 正在把拖动后的顺序写回 Tabs：写完会统一刷新一次
+
         DispatcherHelper.RunOnMainThread(() =>
         {
             RefreshGroups();
@@ -384,6 +389,13 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             var toRemove = Tabs.Where(t => !processors.Contains(t.Processor)).ToList();
             foreach (var t in toRemove)
                 Tabs.Remove(t);
+
+            // 同一个标签出现两次的话只留第一个（正常不会发生，防的是列表被改坏之后一直坏下去）
+            for (var i = Tabs.Count - 1; i > 0; i--)
+            {
+                if (Tabs.IndexOf(Tabs[i]) < i)
+                    Tabs.Remove(Tabs[i]);
+            }
 
             // 添加新的
             foreach (var processor in processors)
@@ -744,20 +756,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         _batchingVisibleTabs++;
         try
         {
-            for (var i = VisibleTabs.Count - 1; i >= 0; i--)
-            {
-                if (!desired.Contains(VisibleTabs[i]))
-                    VisibleTabs.RemoveAt(i);
-            }
-
-            for (var i = 0; i < desired.Count; i++)
-            {
-                var at = VisibleTabs.IndexOf(desired[i]);
-                if (at < 0)
-                    VisibleTabs.Insert(i, desired[i]);
-                else if (at != i)
-                    VisibleTabs.Move(at, i);
-            }
+            InstanceTabGrouping.SyncVisible(VisibleTabs, desired);
         }
         finally
         {
@@ -774,7 +773,24 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     /// </summary>
     public void ApplyVisibleOrderToTabs()
     {
-        InstanceTabGrouping.ApplyVisibleOrder(Tabs, VisibleTabs.ToList());
+        try
+        {
+            // 写回的过程中 Tabs 每变一下都会触发刷新；这期间先不刷新，写完统一刷新一次
+            _syncingTabsOrder = true;
+            InstanceTabGrouping.ApplyVisibleOrder(Tabs, VisibleTabs.ToList());
+        }
+        catch (ArgumentException)
+        {
+            // 可见标签和 Tabs 对不上（比如里面还留着一个已经关掉的标签）：这次不写回，保存的还是 Tabs 现在的顺序
+            LoggerHelper.Warning("拖动后的标签顺序和标签列表对不上，这次不保存新的顺序。");
+        }
+        finally
+        {
+            _syncingTabsOrder = false;
+        }
+
+        RefreshGroups();
+        RefreshVisibleTabs();
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -315,6 +316,8 @@ public static class InstanceTabGrouping
     /// <summary>
     /// 把 <paramref name="visibleOrder"/> 里的先后顺序写回 <paramref name="master"/>：
     /// 这些项在 master 里原来占的位置不变，只是按新的先后重新填入；其它项一律不动。
+    /// <paramref name="master"/> 是 <see cref="ObservableCollection{T}"/> 时是一步一步挪过去的：
+    /// 每挪一步，整个列表都还是原来那些项（只是顺序不同），监听它的人不会看到「有一项重复了、另一项不见了」的中间状态。
     /// </summary>
     public static void ApplyVisibleOrder<T>(IList<T> master, IReadOnlyList<T> visibleOrder)
     {
@@ -336,7 +339,82 @@ public static class InstanceTabGrouping
             throw new ArgumentException("visibleOrder 里有 master 中不存在的项，或者有重复项。", nameof(visibleOrder));
         }
 
+        if (master is ObservableCollection<T> observable)
+        {
+            var target = new List<T>(master);
+            for (var k = 0; k < slots.Count; k++)
+                target[slots[k]] = visibleOrder[k];
+
+            // 前面的位置排好之后就不再动；该到位的项在它后面，挪过来时只会把中间的项往后推一格
+            for (var i = 0; i < target.Count; i++)
+            {
+                if (EqualityComparer<T>.Default.Equals(observable[i], target[i]))
+                    continue;
+
+                observable.Move(IndexOf(observable, target[i]), i);
+            }
+
+            return;
+        }
+
         for (var k = 0; k < slots.Count; k++)
-            master[slots[k]] = visibleOrder[k];
+        {
+            if (!EqualityComparer<T>.Default.Equals(master[slots[k]], visibleOrder[k]))
+                master[slots[k]] = visibleOrder[k];
+        }
+    }
+
+    private static int IndexOf<T>(IList<T> list, T item)
+    {
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (EqualityComparer<T>.Default.Equals(list[i], item))
+                return i;
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// 让 <paramref name="visible"/> 逐项变成 <paramref name="desired"/>：不在其中的删掉，缺的插进来，位置不对的挪过去。
+    /// 不整体重建，还在显示的项得以保留。<paramref name="visible"/> 里有重复项或多余的项、
+    /// <paramref name="desired"/> 里有重复项，都不会出错（各只留第一个）。
+    /// </summary>
+    public static void SyncVisible<T>(IList<T> visible, IReadOnlyList<T> desired)
+    {
+        ArgumentNullException.ThrowIfNull(visible);
+        ArgumentNullException.ThrowIfNull(desired);
+
+        var wanted = new HashSet<T>();
+        var target = new List<T>();
+        foreach (var item in desired)
+        {
+            if (wanted.Add(item))
+                target.Add(item);
+        }
+
+        // 从后往前删：不在目标里的，以及前面已经出现过一次的
+        for (var i = visible.Count - 1; i >= 0; i--)
+        {
+            var item = visible[i];
+            if (!wanted.Contains(item) || IndexOf(visible, item) < i)
+                visible.RemoveAt(i);
+        }
+
+        // 从前往后补、挪。到第 i 项时，前面的位置已经是目标的前 i 项，所以挪动的下标一定有效
+        var observable = visible as ObservableCollection<T>;
+        for (var i = 0; i < target.Count; i++)
+        {
+            var at = IndexOf(visible, target[i]);
+            if (at < 0)
+                visible.Insert(i, target[i]);
+            else if (at > i && observable is not null)
+                observable.Move(at, i);
+            else if (at > i)
+            {
+                visible.RemoveAt(at);
+                visible.Insert(i, target[i]);
+            }
+        }
     }
 }

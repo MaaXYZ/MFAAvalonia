@@ -1,6 +1,8 @@
 using MFAAvalonia.ViewModels.Other;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Linq;
 using Xunit;
 
@@ -435,6 +437,84 @@ namespace MFAAvalonia.Core.Tests
             Assert.Throws<ArgumentException>(
                 () => InstanceTabGrouping.ApplyVisibleOrder(master, new[] { "X", "Z" }));
             Assert.Equal(new[] { "A", "X" }, master);
+        }
+
+        [Theory]
+        [InlineData(new[] { 5, 0, 1, 2, 3, 4 })] // 把最后一个拖到最前面（出过问题的就是这种拖法）
+        [InlineData(new[] { 1, 2, 3, 4, 5, 0 })] // 把第一个拖到最后面
+        [InlineData(new[] { 0, 3, 1, 2, 4, 5 })] // 从中间往前挪
+        [InlineData(new[] { 0, 1, 2, 3, 4, 5 })] // 没动
+        public void ApplyVisibleOrder_OnAnObservableCollection_EveryStepKeepsTheSameItems(int[] dragged)
+        {
+            var master = new ObservableCollection<string>(Enumerable.Range(0, 6).Select(i => "t" + i));
+            var expected = dragged.Select(i => "t" + i).ToList();
+            var visible = new ObservableCollection<string>(master);
+            var consistent = true;
+            var steps = 0;
+            master.CollectionChanged += (_, _) =>
+            {
+                steps++;
+                // 每一步之后都还是原来那 6 项，不多不少
+                consistent &= master.Distinct().Count() == 6;
+                // 模拟「Tabs 一变就刷新可见标签」：照着中间状态也得能算得下去
+                InstanceTabGrouping.SyncVisible(visible, master.ToList());
+            };
+
+            InstanceTabGrouping.ApplyVisibleOrder(master, expected);
+
+            Assert.Equal(expected, master);
+            Assert.True(consistent, "写回顺序的过程中 Tabs 不能出现重复或缺项");
+            Assert.Equal(expected, visible);
+            var moved = !dragged.SequenceEqual(Enumerable.Range(0, 6));
+            Assert.True(moved ? steps > 0 : steps == 0, moved ? "顺序变了就该有变化通知" : "顺序没变就不该有任何变化通知");
+        }
+
+        [Fact]
+        public void SyncVisible_BringsTheVisibleListToTheDesiredOne()
+        {
+            var plain = new List<string> { "A", "B", "C" };
+            InstanceTabGrouping.SyncVisible(plain, new[] { "C", "D", "A" });
+            Assert.Equal(new[] { "C", "D", "A" }, plain);
+
+            var observable = new ObservableCollection<string> { "A", "B", "C" };
+            InstanceTabGrouping.SyncVisible(observable, new[] { "C", "D", "A" });
+            Assert.Equal(new[] { "C", "D", "A" }, observable);
+        }
+
+        [Fact]
+        public void SyncVisible_WhenOnlyTheOrderChanged_RaisesMoveEventsOnly()
+        {
+            // 还在显示的标签只挪位置：标签容器得以保留，不会先删掉再建一个
+            var visible = new ObservableCollection<string> { "A", "B", "C", "D" };
+            var actions = new List<NotifyCollectionChangedAction>();
+            visible.CollectionChanged += (_, e) => actions.Add(e.Action);
+
+            InstanceTabGrouping.SyncVisible(visible, new[] { "D", "B", "A", "C" });
+
+            Assert.Equal(new[] { "D", "B", "A", "C" }, visible);
+            Assert.NotEmpty(actions);
+            Assert.All(actions, action => Assert.Equal(NotifyCollectionChangedAction.Move, action));
+        }
+
+        [Fact]
+        public void SyncVisible_ToleratesDuplicatesAndLeftoversInTheVisibleList()
+        {
+            // A、B 各多了一份，C 是已经不在目标里的
+            var visible = new ObservableCollection<string> { "A", "B", "A", "C", "B" };
+
+            InstanceTabGrouping.SyncVisible(visible, new[] { "B", "A", "D" });
+
+            Assert.Equal(new[] { "B", "A", "D" }, visible);
+        }
+
+        [Fact]
+        public void SyncVisible_ToleratesDuplicatesInTheDesiredList()
+        {
+            var visible = new ObservableCollection<string> { "A", "B" };
+
+            InstanceTabGrouping.SyncVisible(visible, new[] { "B", "A", "B", "A" });
+
+            Assert.Equal(new[] { "B", "A" }, visible);
         }
     }
 }
