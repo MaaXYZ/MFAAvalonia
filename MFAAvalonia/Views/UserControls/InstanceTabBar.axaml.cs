@@ -13,6 +13,8 @@ using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Helper;
+using SukiUI.Controls;
+using SukiUI.MessageBox;
 using MFAAvalonia.ViewModels.Other;
 using System;
 using System.Collections.Generic;
@@ -36,6 +38,13 @@ public partial class InstanceTabBar : UserControl
         var tabsControl = this.FindControl<InstanceTabsControl>("TabsControl");
         var instanceDropdown = this.FindControl<Popup>("InstanceDropdown");
         var dropdownButton = this.FindControl<Button>("DropdownButton");
+        var groupItems = this.FindControl<ItemsControl>("GroupItems");
+        if (groupItems != null)
+        {
+            // 分组按钮做好后给它挂右键菜单（重命名、删除）
+            groupItems.ContainerPrepared += OnGroupContainerPrepared;
+        }
+
         if (tabsControl != null)
         {
             tabsControl.ContainerPrepared += OnContainerPrepared;
@@ -90,6 +99,61 @@ public partial class InstanceTabBar : UserControl
         {
             dragTabItem.ContextMenu = CreateTabContextMenu(dragTabItem);
         }
+    }
+
+    private void OnGroupContainerPrepared(object? sender, ContainerPreparedEventArgs e)
+    {
+        if (e.Container is Control { DataContext: InstanceGroupViewModel group })
+        {
+            // 容器是复用的：从用户建的分组换成「全部」「未分组」时要把菜单清掉
+            e.Container.ContextMenu = IsBuiltInGroup(group) ? null : CreateGroupContextMenu(group);
+        }
+    }
+
+    /// <summary>「全部」「未分组」不是用户建的分组：不能重命名，也不能删除。</summary>
+    private static bool IsBuiltInGroup(InstanceGroupViewModel group)
+    {
+        return group.Key == InstanceTabGrouping.AllKey || group.Key == InstanceTabGrouping.UngroupedKey;
+    }
+
+    /// <summary>
+    /// 用户建的分组上面的右键菜单：重命名、删除。
+    /// </summary>
+    private ContextMenu CreateGroupContextMenu(InstanceGroupViewModel group)
+    {
+        var renameItem = new MenuItem
+        {
+            Header = "TabGroupRename".ToLocalization(),
+            Icon = CreateMenuIcon(FluentIcons.Common.Icon.Edit)
+        };
+        renameItem.Click += (_, _) => (DataContext as InstanceTabBarViewModel)?.PromptRenameGroup(group);
+
+        var removeItem = new MenuItem
+        {
+            Header = "TabGroupRemove".ToLocalization(),
+            Icon = CreateMenuIcon(FluentIcons.Common.Icon.Dismiss)
+        };
+        removeItem.Click += async (_, _) =>
+        {
+            if (DataContext is not InstanceTabBarViewModel vm) return;
+
+            var answer = await SukiMessageBox.ShowDialog(new SukiMessageBoxHost
+            {
+                Content = "TabGroupRemoveMessage".ToLocalizationFormatted(false, group.DisplayName),
+                ActionButtonsPreset = SukiMessageBoxButtons.YesNo,
+                IconPreset = SukiMessageBoxIcons.Warning
+            }, new SukiMessageBoxOptions
+            {
+                Title = "TabGroupRemove".ToLocalization()
+            });
+            if (answer.Equals(SukiMessageBoxResult.Yes))
+                vm.RemoveGroup(group);
+        };
+
+        return new ContextMenu
+        {
+            Items = { renameItem, removeItem }
+        };
     }
 
     private ContextMenu CreateTabContextMenu(DragTabItem container)
@@ -219,6 +283,13 @@ public partial class InstanceTabBar : UserControl
             }
         };
 
+        // 移动到分组：子菜单在每次打开时按当前的分组重新填
+        var moveToGroupItem = new MenuItem
+        {
+            Header = "TabGroupMoveTo".ToLocalization(),
+            Icon = CreateMenuIcon(FluentIcons.Common.Icon.FolderArrowRight)
+        };
+
         var closeItem = new MenuItem();
         closeItem.Header = "关闭标签页";
         closeItem.Icon = new FluentIcons.Avalonia.Fluent.FluentIcon
@@ -269,10 +340,11 @@ public partial class InstanceTabBar : UserControl
             if (DataContext is not InstanceTabBarViewModel vm) return;
             if (container.DataContext is not InstanceTabViewModel currentTab) return;
 
-            var currentIndex = vm.Tabs.IndexOf(currentTab);
+            // 「右侧」按标签栏上看得见的标签算：选了某个分组时，别的分组不在屏幕上
+            var currentIndex = vm.VisibleTabs.IndexOf(currentTab);
             if (currentIndex < 0) return;
 
-            var toClose = vm.Tabs.Skip(currentIndex + 1).ToList();
+            var toClose = vm.VisibleTabs.Skip(currentIndex + 1).ToList();
             foreach (var tab in toClose)
                 await vm.CloseInstanceCommand.ExecuteAsync(tab);
         };
@@ -287,12 +359,15 @@ public partial class InstanceTabBar : UserControl
                 exportItem,
                 importItem,
                 renameItem,
+                moveToGroupItem,
                 new Separator(),
                 closeItem,
                 closeOthersItem,
                 closeRightItem
             }
         };
+
+        menu.Opening += (_, _) => FillMoveToGroupMenu(moveToGroupItem, container);
 
         menu.Opening += (_, _) =>
         {
@@ -310,14 +385,55 @@ public partial class InstanceTabBar : UserControl
                 return;
             }
 
-            var currentIndex = vm.Tabs.IndexOf(currentTab);
-            var hasRight = currentIndex >= 0 && currentIndex < vm.Tabs.Count - 1;
+            var currentIndex = vm.VisibleTabs.IndexOf(currentTab);
+            var hasRight = currentIndex >= 0 && currentIndex < vm.VisibleTabs.Count - 1;
 
             closeOthersItem.IsEnabled = vm.Tabs.Count > 1;
             closeRightItem.IsEnabled = hasRight;
         };
 
         return menu;
+    }
+
+    /// <summary>
+    /// 「移动到分组」子菜单：每个用户建的分组一项（这个实例现在所在的分组前面打勾），然后是「未分组」，最后是「新建分组…」。
+    /// </summary>
+    private void FillMoveToGroupMenu(MenuItem moveToGroupItem, DragTabItem container)
+    {
+        moveToGroupItem.Items.Clear();
+        if (DataContext is not InstanceTabBarViewModel vm
+            || container.DataContext is not InstanceTabViewModel tab)
+        {
+            moveToGroupItem.IsEnabled = false;
+            return;
+        }
+
+        moveToGroupItem.IsEnabled = true;
+        var current = vm.GroupOfTab(tab);
+        foreach (var group in vm.Groups)
+        {
+            if (IsBuiltInGroup(group))
+                continue;
+
+            var target = group.Key;
+            var item = new MenuItem { Header = (target == current ? "✓ " : "") + group.DisplayName };
+            item.Click += (_, _) => vm.MoveTabToGroup(tab, target);
+            moveToGroupItem.Items.Add(item);
+        }
+
+        // 「未分组」要单独加：分组条上没有落单的实例时不显示这一格，但要把实例拿出分组时总得有地方放。
+        // 这个实例本来就在「未分组」里时不列，再列一项没有意义。
+        if (current != InstanceTabGrouping.UngroupedKey)
+        {
+            var ungrouped = new MenuItem { Header = "TabGroupUngrouped".ToLocalization() };
+            ungrouped.Click += (_, _) => vm.MoveTabToGroup(tab, InstanceTabGrouping.UngroupedKey);
+            moveToGroupItem.Items.Add(ungrouped);
+        }
+
+        moveToGroupItem.Items.Add(new Separator());
+        var newItem = new MenuItem { Header = "TabGroupAdd".ToLocalization() + "…" };
+        newItem.Click += (_, _) => vm.PromptNewGroupForTab(tab);
+        moveToGroupItem.Items.Add(newItem);
     }
 
     private static FluentIcons.Avalonia.Fluent.FluentIcon CreateMenuIcon(FluentIcons.Common.Icon icon) => new()

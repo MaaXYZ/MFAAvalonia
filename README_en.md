@@ -35,6 +35,7 @@ MFAAvalonia does not include application-specific resources. It is normally inte
 ### Instances and automation
 
 - Manages independent instances in tabs, with search, rename, instance ID copy, and instance configuration import/export.
+- Supports instance groups: create, rename, and delete groups from the group bar above the tabs, and move instances into groups from the tab context menu. Selecting a group shows only its instances in the tab bar.
 - Supports schedules, batch actions at application startup, global hotkeys, and command-line automation.
 - A running MFAAvalonia process from the same executable path can receive new command-line requests without starting a duplicate process.
 

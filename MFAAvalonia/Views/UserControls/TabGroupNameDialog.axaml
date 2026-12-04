@@ -1,0 +1,79 @@
+<UserControl
+    MinWidth="380"
+    MinHeight="220"
+    d:DesignHeight="220"
+    d:DesignWidth="500"
+    mc:Ignorable="d"
+    x:Class="MFAAvalonia.Views.UserControls.TabGroupNameDialog"
+    x:DataType="vm:TabGroupNameDialogViewModel"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:vm="clr-namespace:MFAAvalonia.ViewModels.Other"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.group-name-title">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+        </Style>
+
+        <Style Selector="TextBox.group-name-input">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="BorderThickness" Value="1.2" />
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="CornerRadius" Value="{DynamicResource SmallCornerRadius}" />
+        </Style>
+
+        <Style Selector="TextBlock.group-name-error">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource SukiDangerColor}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <Style Selector="Button.group-name-action">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinHeight" Value="36" />
+            <Setter Property="MinWidth" Value="108" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid Margin="14,8,14,8" RowDefinitions="Auto,Auto,Auto" RowSpacing="0">
+        <TextBlock
+            Grid.Row="0"
+            Classes="group-name-title"
+            Text="{Binding Title}" />
+
+        <StackPanel Grid.Row="1" Margin="0,16,0,0" Spacing="8">
+            <TextBox
+                Name="NameInput"
+                Classes="group-name-input"
+                Text="{Binding Name, Mode=TwoWay}"
+                Watermark="{Binding PlaceholderText}" />
+            <TextBlock
+                Classes="group-name-error"
+                IsVisible="{Binding HasError}"
+                Text="{Binding Error}" />
+        </StackPanel>
+
+        <StackPanel
+            Grid.Row="2"
+            HorizontalAlignment="Right"
+            Margin="0,22,0,0"
+            Orientation="Horizontal"
+            Spacing="10">
+            <Button
+                Classes="Outlined group-name-action"
+                Command="{Binding CancelCommand}"
+                Content="{Binding CancelText}"
+                IsCancel="True" />
+            <Button
+                Classes="Flat group-name-action"
+                BorderThickness="0"
+                Command="{Binding ConfirmCommand}"
+                Content="{Binding ConfirmText}"
+                IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</UserControl>
