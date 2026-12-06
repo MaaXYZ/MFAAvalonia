@@ -2956,8 +2956,8 @@ public static class VersionChecker
             }
         }
 
-        // 文件名包含 "MFA" 时，额外加最高档分数（100）
-        if (fileName.Contains("MFA"))
+        // 文件名包含 "-mfa" 时，额外加最高档分数（100）
+        if (fileName.Contains("-mfa", StringComparison.OrdinalIgnoreCase))
         {
             basePriority += 100;
         }
