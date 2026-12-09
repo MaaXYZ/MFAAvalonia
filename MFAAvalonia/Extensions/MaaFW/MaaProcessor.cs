@@ -521,6 +521,7 @@ public class MaaProcessor
     public void Dispose()
     {
         _isClosed = true;
+        SetTasker();
         DetachScreenshotTasker(requireStopped: true);
         _detachedScreenshotCleanupCancellationTokenSource?.Cancel();
         _detachedScreenshotCleanupCancellationTokenSource?.Dispose();
@@ -719,6 +720,10 @@ public class MaaProcessor
         }
         else if (maaTasker != null)
         {
+            if (MaaTasker != null && !ReferenceEquals(MaaTasker, maaTasker))
+            {
+                SetTasker();
+            }
             MaaTasker = maaTasker;
             DetachScreenshotTasker();
             ResetScreencapFailureLogFlags();
@@ -924,7 +929,8 @@ public class MaaProcessor
 
             if (screenshotTasker.IsRunning)
             {
-                LoggerHelper.Info("延迟回收旧截图任务执行器：检测到仍在运行，稍后重试。");
+                LoggerHelper.Info("延迟回收旧截图任务执行器：检测到仍在运行，尝试停止后稍后重试。");
+                screenshotTasker.Stop();
                 return false;
             }
         }
@@ -1549,6 +1555,55 @@ public class MaaProcessor
         }
     }
 
+    private static void DisposeUninitializedHandles(MaaTasker? tasker, MaaController? controller, MaaResource? resource)
+    {
+        if (tasker != null)
+        {
+            try
+            {
+                tasker.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"释放未完成初始化的 MaaTasker 失败：{ex.Message}");
+            }
+            return;
+        }
+
+        if (controller != null)
+        {
+            try
+            {
+                controller.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"释放未完成初始化的 MaaController 失败：{ex.Message}");
+            }
+        }
+
+        if (resource != null)
+        {
+            try
+            {
+                resource.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"释放未完成初始化的 MaaResource 失败：{ex.Message}");
+            }
+        }
+    }
+
     private async Task<MaaTasker?> InitializeScreenshotTaskerAsync(CancellationToken token)
     {
         if (!UseSeparateScreenshotTasker)
@@ -1558,96 +1613,112 @@ public class MaaProcessor
             return null;
 
         MaaResource? maaResource = null;
+        MaaController? controller = null;
+        MaaTasker? tasker = null;
+        var succeeded = false;
         try
         {
-            // var currentResource = ViewModel?.CurrentResources
-            //     .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
-            // var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
-            // resources = resources.Select(Path.GetFullPath).ToList();
-
-            var resources = new List<string>();
-            var controllerConfig = GetCurrentInterfaceController();
-
-            if (controllerConfig?.AttachResourcePath != null)
+            try
             {
-                var attachedPaths = MaaInterface.ReplacePlaceholder(controllerConfig.AttachResourcePath, AppPaths.DataRoot);
-                if (attachedPaths != null)
+                // var currentResource = ViewModel?.CurrentResources
+                //     .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
+                // var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
+                // resources = resources.Select(Path.GetFullPath).ToList();
+
+                var resources = new List<string>();
+                var controllerConfig = GetCurrentInterfaceController();
+
+                if (controllerConfig?.AttachResourcePath != null)
                 {
-                    resources.AddRange(attachedPaths.Select(Path.GetFullPath));
+                    var attachedPaths = MaaInterface.ReplacePlaceholder(controllerConfig.AttachResourcePath, AppPaths.DataRoot);
+                    if (attachedPaths != null)
+                    {
+                        resources.AddRange(attachedPaths.Select(Path.GetFullPath));
+                    }
                 }
+
+                maaResource = await TaskManager.RunTaskAsync(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (resources.Count > 0)
+                    {
+                        return new MaaResource(resources);
+                    }
+                    return new MaaResource();
+                }, token: token, name: "截图资源检测", catchException: true, shouldLog: false, noMessage: true);
             }
-
-            maaResource = await TaskManager.RunTaskAsync(() =>
+            catch (Exception ex)
             {
-                token.ThrowIfCancellationRequested();
-                if (resources.Count > 0)
-                {
-                    return new MaaResource(resources);
-                }
-                return new MaaResource();
-            }, token: token, name: "截图资源检测", catchException: true, shouldLog: false, noMessage: true);
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"截图任务资源初始化失败：{ex.Message}");
-            return null;
-        }
-
-        MaaController controller = null;
-        try
-        {
-            controller = await TaskManager.RunTaskAsync(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: false);
-            }, token: token, name: "截图控制器检测", catchException: true, shouldLog: false, noMessage: true);
-
-            var controllerConfig = GetCurrentInterfaceController();
-            var displayShortSide = controllerConfig?.DisplayShortSide;
-            var displayLongSide = controllerConfig?.DisplayLongSide;
-            var displayRaw = controllerConfig?.DisplayRaw;
-
-            if (displayLongSide != null && displayShortSide == null && displayRaw == null)
-                controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
-            if (displayShortSide != null && displayLongSide == null && displayRaw == null)
-                controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
-            if (displayRaw != null && displayShortSide == null && displayLongSide == null)
-                controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"截图任务控制器初始化失败：{ex.Message}");
-            return null;
-        }
-
-        try
-        {
-            token.ThrowIfCancellationRequested();
-
-            var tasker = new MaaTasker
-            {
-                Controller = controller,
-                Resource = maaResource,
-                Toolkit = MaaProcessor.Toolkit,
-                Global = MaaProcessor.Global,
-                DisposeOptions = DisposeOptions.All,
-            };
-
-            // ConfigureScreenshotTasker(tasker);
-
-            var linkStatus = tasker.Controller?.LinkStart().Wait();
-            if (linkStatus != MaaJobStatus.Succeeded)
-            {
-                tasker.Dispose();
+                LoggerHelper.Warning($"截图任务资源初始化失败：{ex.Message}");
                 return null;
             }
 
-            return tasker;
+            try
+            {
+                controller = await TaskManager.RunTaskAsync(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: false);
+                }, token: token, name: "截图控制器检测", catchException: true, shouldLog: false, noMessage: true);
+
+                if (controller == null)
+                {
+                    LoggerHelper.Warning("截图任务控制器初始化结果为空。");
+                    return null;
+                }
+
+                var controllerConfig = GetCurrentInterfaceController();
+                var displayShortSide = controllerConfig?.DisplayShortSide;
+                var displayLongSide = controllerConfig?.DisplayLongSide;
+                var displayRaw = controllerConfig?.DisplayRaw;
+
+                if (displayLongSide != null && displayShortSide == null && displayRaw == null)
+                    controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
+                if (displayShortSide != null && displayLongSide == null && displayRaw == null)
+                    controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
+                if (displayRaw != null && displayShortSide == null && displayLongSide == null)
+                    controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"截图任务控制器初始化失败：{ex.Message}");
+                return null;
+            }
+
+            try
+            {
+                token.ThrowIfCancellationRequested();
+
+                tasker = new MaaTasker
+                {
+                    Controller = controller,
+                    Resource = maaResource,
+                    Toolkit = MaaProcessor.Toolkit,
+                    Global = MaaProcessor.Global,
+                    DisposeOptions = DisposeOptions.All,
+                };
+
+                // ConfigureScreenshotTasker(tasker);
+
+                var linkStatus = tasker.Controller?.LinkStart().Wait();
+                if (linkStatus != MaaJobStatus.Succeeded)
+                {
+                    return null;
+                }
+
+                succeeded = true;
+                return tasker;
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"截图任务执行器初始化失败：{ex.Message}");
+                return null;
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            LoggerHelper.Warning($"截图任务执行器初始化失败：{ex.Message}");
-            return null;
+            if (!succeeded)
+                DisposeUninitializedHandles(tasker, controller, maaResource);
         }
     }
 
@@ -1689,267 +1760,277 @@ public class MaaProcessor
             AddLog($"pretask failed: {ex.Message}", Brushes.OrangeRed, changeColor: false);
             return (null, true, false);
         }
-        MaaResource maaResource = null;
+        MaaResource? maaResource = null;
+        MaaController? controller = null;
+        MaaTasker? tasker = null;
+        var succeeded = false;
         try
         {
-            var currentResource = ViewModel?.CurrentResources
-                .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
-            // 优先使用 ResolvedPath（运行时路径），如果没有则使用 Path
-            var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
-            resources = resources.Select(Path.GetFullPath).ToList();
-
-            // PI v2.6.0 要求 hash 只基于 resource.path，必须在 attach_resource_path 之前校验。
-            if (!string.IsNullOrWhiteSpace(currentResource?.Hash))
-            {
-                using var hashResource = new MaaResource(resources);
-                var actualHash = hashResource.Hash;
-                if (!string.Equals(actualHash, currentResource.Hash, StringComparison.OrdinalIgnoreCase))
-                {
-                    var message = $"资源完整性校验不匹配：expected={currentResource.Hash}, actual={actualHash}";
-                    LoggerHelper.Warning(message);
-                    AddLog(message, Brushes.OrangeRed, changeColor: false);
-                    ToastHelper.Warn(message);
-                }
-            }
-
-            var controllerConfig = GetCurrentInterfaceController();
-
-            if (controllerConfig?.AttachResourcePath != null)
-            {
-                var attachedPaths = MaaInterface.ReplacePlaceholder(controllerConfig.AttachResourcePath, AppPaths.DataRoot);
-                if (attachedPaths != null)
-                {
-                    resources.AddRange(attachedPaths.Select(Path.GetFullPath));
-                }
-            }
-
-            LoggerHelper.Info($"资源路径：{string.Join(",", resources)}");
-
-
-            maaResource = await TaskManager.RunTaskAsync(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return new MaaResource(resources);
-            }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
-            {
-                HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
-                AddLog(LangKeys.LoadResourcesFailed.ToLocalization(), Brushes.OrangeRed, changeColor: false);
-                InvalidResource = true;
-                throw exception;
-            });
-
-            Instances.PerformanceUserControlModel.ChangeGpuOption(maaResource, Instances.PerformanceUserControlModel.GpuOption);
-
-            LoggerHelper.Info(
-                $"GPU acceleration: {(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterName : Instances.PerformanceUserControlModel.GpuOption.Device.ToString())}{(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? $",Adapter Id: {Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterId}" : "")}");
-
-        }
-        catch (OperationCanceledException)
-        {
-            ShouldRetry = false;
-            LoggerHelper.Warning("资源加载已取消。");
-            return (null, InvalidResource, ShouldRetry);
-        }
-        catch (MaaJobStatusException ex)
-        {
-            ShouldRetry = false;
-            TelemetryService.RecordTaskFailure(InstanceId, "resource_initialization_failed", "resource_load", ex);
-            return (null, InvalidResource, ShouldRetry);
-        }
-        catch (Exception e)
-        {
-            ShouldRetry = false;
-            LoggerHelper.Error("资源初始化失败", e);
-            TelemetryService.RecordTaskFailure(InstanceId, "resource_initialization_failed", "resource_load", e);
-            return (null, InvalidResource, ShouldRetry);
-        }
-
-        // 初始化控制器部分同理
-        MaaController controller = null;
-        try
-        {
-            controller = await TaskManager.RunTaskAsync(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: true);
-            }, token: token, name: "控制器检测", catchException: true, shouldLog: false, handleError: exception => HandleInitializationError(exception,
-                LangKeys.ConnectingEmulatorOrWindow.ToLocalization()
-                    .FormatWith((ViewModel?.CurrentController ?? MaaControllerTypes.Adb) == MaaControllerTypes.Adb
-                        ? LangKeys.Emulator.ToLocalization()
-                        : LangKeys.Window.ToLocalization()), true,
-                LangKeys.InitControllerFailed.ToLocalization(),
-                showToast: !_suppressConnectionAttemptErrorToast));
-
-            if (controller == null)
-            {
-                LoggerHelper.Warning("控制器初始化结果为空，已中止本次连接尝试。");
-                TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", "null_result");
-                return (null, InvalidResource, ShouldRetry);
-            }
-
-            var controllerConfig = GetCurrentInterfaceController();
-            var displayShortSide = controllerConfig?.DisplayShortSide;
-            var displayLongSide = controllerConfig?.DisplayLongSide;
-            var displayRaw = controllerConfig?.DisplayRaw;
-            if (displayLongSide != null && displayShortSide == null && displayRaw == null)
-                controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
-            if (displayShortSide != null && displayLongSide == null && displayRaw == null)
-                controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
-            if (displayRaw != null && displayShortSide == null && displayLongSide == null)
-                controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
-        }
-        catch (OperationCanceledException)
-        {
-            LoggerHelper.Warning("控制器初始化已取消。");
-            return (null, InvalidResource, ShouldRetry);
-        }
-        catch (MaaException ex)
-        {
-            TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", ex);
-            return (null, InvalidResource, ShouldRetry); // 控制器异常可以重试
-        }
-        catch (Exception e)
-        {
-            LoggerHelper.Error("控制器初始化失败", e);
-            TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", e);
-            return (null, InvalidResource, ShouldRetry); // 控制器错误可以重试
-        }
-
-        try
-        {
-            token.ThrowIfCancellationRequested();
-
-
-            var tasker = new MaaTasker
-            {
-                Controller = controller,
-                Resource = maaResource,
-                Toolkit = Toolkit,
-                Global = Global,
-                DisposeOptions = DisposeOptions.All,
-            };
-
-            // 尝试连接控制器，验证连接是否成功
-            // 这对于 Win32 控制器特别重要，因为当 HWnd 为 IntPtr.Zero 时，
-            // MaaWin32Controller 创建成功但LinkStart 会失败
-            MaaJobStatus? linkStatus;
             try
             {
-                linkStatus = tasker.Controller?.LinkStart().Wait();
+                var currentResource = ViewModel?.CurrentResources
+                    .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
+                // 优先使用 ResolvedPath（运行时路径），如果没有则使用 Path
+                var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
+                resources = resources.Select(Path.GetFullPath).ToList();
+
+                // PI v2.6.0 要求 hash 只基于 resource.path，必须在 attach_resource_path 之前校验。
+                if (!string.IsNullOrWhiteSpace(currentResource?.Hash))
+                {
+                    using var hashResource = new MaaResource(resources);
+                    var actualHash = hashResource.Hash;
+                    if (!string.Equals(actualHash, currentResource.Hash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var message = $"资源完整性校验不匹配：expected={currentResource.Hash}, actual={actualHash}";
+                        LoggerHelper.Warning(message);
+                        AddLog(message, Brushes.OrangeRed, changeColor: false);
+                        ToastHelper.Warn(message);
+                    }
+                }
+
+                var controllerConfig = GetCurrentInterfaceController();
+
+                if (controllerConfig?.AttachResourcePath != null)
+                {
+                    var attachedPaths = MaaInterface.ReplacePlaceholder(controllerConfig.AttachResourcePath, AppPaths.DataRoot);
+                    if (attachedPaths != null)
+                    {
+                        resources.AddRange(attachedPaths.Select(Path.GetFullPath));
+                    }
+                }
+
+                LoggerHelper.Info($"资源路径：{string.Join(",", resources)}");
+
+
+                maaResource = await TaskManager.RunTaskAsync(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return new MaaResource(resources);
+                }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
+                {
+                    HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
+                    AddLog(LangKeys.LoadResourcesFailed.ToLocalization(), Brushes.OrangeRed, changeColor: false);
+                    InvalidResource = true;
+                    throw exception;
+                });
+
+                Instances.PerformanceUserControlModel.ChangeGpuOption(maaResource, Instances.PerformanceUserControlModel.GpuOption);
+
+                LoggerHelper.Info(
+                    $"GPU acceleration: {(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterName : Instances.PerformanceUserControlModel.GpuOption.Device.ToString())}{(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? $",Adapter Id: {Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterId}" : "")}");
+
             }
             catch (OperationCanceledException)
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                TelemetryService.RecordTaskFailure(InstanceId, "controller_link_start_failed", "controller", ex);
-                throw;
-            }
-            if (linkStatus != MaaJobStatus.Succeeded)
-            {
-                LoggerHelper.Warning($"控制器 LinkStart 失败：状态={linkStatus}");
-                tasker.Dispose();
-                TelemetryService.RecordTaskFailure(InstanceId, "controller_link_start_failed", "controller", linkStatus.ToString());
+                ShouldRetry = false;
+                LoggerHelper.Warning("资源加载已取消。");
                 return (null, InvalidResource, ShouldRetry);
             }
-
-            tasker.Releasing += (_, _) =>
+            catch (MaaJobStatusException ex)
             {
-                tasker.Callback -= HandleCallBack;
-            };
-
-            try
-            {
-                var tempMFADir = AppPaths.TempMfaDirectory;
-                if (Directory.Exists(tempMFADir))
-                    Directory.Delete(tempMFADir, true);
-
-                var tempMaaDir = AppPaths.TempMaaFwDirectory;
-                if (Directory.Exists(tempMaaDir))
-                    Directory.Delete(tempMaaDir, true);
-
-                var tempResDir = AppPaths.TempResourceDirectory;
-                if (Directory.Exists(tempResDir))
-                    Directory.Delete(tempResDir, true);
+                ShouldRetry = false;
+                TelemetryService.RecordTaskFailure(InstanceId, "resource_initialization_failed", "resource_load", ex);
+                return (null, InvalidResource, ShouldRetry);
             }
             catch (Exception e)
             {
-                LoggerHelper.Error($"清理临时目录失败：reason={e.Message}", e);
+                ShouldRetry = false;
+                LoggerHelper.Error("资源初始化失败", e);
+                TelemetryService.RecordTaskFailure(InstanceId, "resource_initialization_failed", "resource_load", e);
+                return (null, InvalidResource, ShouldRetry);
             }
 
-            // 获取代理配置并启动 Agent（支持多 Agent）
-            var agentConfigs = Interface?.Agent;
-            if (AgentHelper.HasAgentConfigs(agentConfigs) && !_agentStarted)
+            // 初始化控制器部分同理
+            try
             {
+                controller = await TaskManager.RunTaskAsync(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: true);
+                }, token: token, name: "控制器检测", catchException: true, shouldLog: false, handleError: exception => HandleInitializationError(exception,
+                    LangKeys.ConnectingEmulatorOrWindow.ToLocalization()
+                        .FormatWith((ViewModel?.CurrentController ?? MaaControllerTypes.Adb) == MaaControllerTypes.Adb
+                            ? LangKeys.Emulator.ToLocalization()
+                            : LangKeys.Window.ToLocalization()), true,
+                    LangKeys.InitControllerFailed.ToLocalization(),
+                    showToast: !_suppressConnectionAttemptErrorToast));
+
+                if (controller == null)
+                {
+                    LoggerHelper.Warning("控制器初始化结果为空，已中止本次连接尝试。");
+                    TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", "null_result");
+                    return (null, InvalidResource, ShouldRetry);
+                }
+
+                var controllerConfig = GetCurrentInterfaceController();
+                var displayShortSide = controllerConfig?.DisplayShortSide;
+                var displayLongSide = controllerConfig?.DisplayLongSide;
+                var displayRaw = controllerConfig?.DisplayRaw;
+                if (displayLongSide != null && displayShortSide == null && displayRaw == null)
+                    controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
+                if (displayShortSide != null && displayLongSide == null && displayRaw == null)
+                    controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
+                if (displayRaw != null && displayShortSide == null && displayLongSide == null)
+                    controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
+            }
+            catch (OperationCanceledException)
+            {
+                LoggerHelper.Warning("控制器初始化已取消。");
+                return (null, InvalidResource, ShouldRetry);
+            }
+            catch (MaaException ex)
+            {
+                TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", ex);
+                return (null, InvalidResource, ShouldRetry); // 控制器异常可以重试
+            }
+            catch (Exception e)
+            {
+                LoggerHelper.Error("控制器初始化失败", e);
+                TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", e);
+                return (null, InvalidResource, ShouldRetry); // 控制器错误可以重试
+            }
+
+            try
+            {
+                token.ThrowIfCancellationRequested();
+
+
+                tasker = new MaaTasker
+                {
+                    Controller = controller,
+                    Resource = maaResource,
+                    Toolkit = Toolkit,
+                    Global = Global,
+                    DisposeOptions = DisposeOptions.All,
+                };
+
+                // 尝试连接控制器，验证连接是否成功
+                // 这对于 Win32 控制器特别重要，因为当 HWnd 为 IntPtr.Zero 时，
+                // MaaWin32Controller 创建成功但LinkStart 会失败
+                MaaJobStatus? linkStatus;
                 try
                 {
-                    AgentHelper.KillAllAgents(_agentContexts);
-                    _agentContexts = await AgentHelper.StartAgentsAsync(tasker, agentConfigs!, InstanceConfiguration, this, token);
-                    if (_agentContexts.Count == 0 && agentConfigs!.Any(a => a.ChildExec != null))
-                    {
-                        // A configured Agent that produces no context is a failure even without an exception.
-                        ShouldRetry = false;
-                        TelemetryService.RecordTaskFailure(InstanceId, "agent_start_failed", "agent", "no_agent_context");
-                        return (null, InvalidResource, ShouldRetry);
-                    }
-                    _agentStarted = true;
+                    linkStatus = tasker.Controller?.LinkStart().Wait();
                 }
                 catch (OperationCanceledException)
                 {
-                    LoggerHelper.Info("用户已取消 Agent 初始化。");
-                    AgentHelper.KillAllAgents(_agentContexts);
                     throw;
                 }
                 catch (Exception ex)
                 {
-                    AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
-                    LoggerHelper.Error($"启动 Agent 失败：reason={ex.Message}", ex);
-                    var isNullReference = ex is NullReferenceException
-                        || ex.Message.Contains("Object reference not set to an instance of an object.", StringComparison.OrdinalIgnoreCase);
-                    if (isNullReference)
-                        ToastHelper.Error(LangKeys.AgentStartFailed.ToLocalization());
-                    else
-                        ToastHelper.Error(LangKeys.AgentStartFailed.ToLocalization(), ex.Message);
-                    AgentHelper.KillAllAgents(_agentContexts);
-                    ShouldRetry = false;
-                    TelemetryService.RecordTaskFailure(InstanceId, "agent_start_failed", "agent", ex);
+                    TelemetryService.RecordTaskFailure(InstanceId, "controller_link_start_failed", "controller", ex);
+                    throw;
+                }
+                if (linkStatus != MaaJobStatus.Succeeded)
+                {
+                    LoggerHelper.Warning($"控制器 LinkStart 失败：状态={linkStatus}");
+                    TelemetryService.RecordTaskFailure(InstanceId, "controller_link_start_failed", "controller", linkStatus.ToString());
                     return (null, InvalidResource, ShouldRetry);
                 }
+
+                tasker.Releasing += (_, _) =>
+                {
+                    tasker.Callback -= HandleCallBack;
+                };
+
+                try
+                {
+                    var tempMFADir = AppPaths.TempMfaDirectory;
+                    if (Directory.Exists(tempMFADir))
+                        Directory.Delete(tempMFADir, true);
+
+                    var tempMaaDir = AppPaths.TempMaaFwDirectory;
+                    if (Directory.Exists(tempMaaDir))
+                        Directory.Delete(tempMaaDir, true);
+
+                    var tempResDir = AppPaths.TempResourceDirectory;
+                    if (Directory.Exists(tempResDir))
+                        Directory.Delete(tempResDir, true);
+                }
+                catch (Exception e)
+                {
+                    LoggerHelper.Error($"清理临时目录失败：reason={e.Message}", e);
+                }
+
+                // 获取代理配置并启动 Agent（支持多 Agent）
+                var agentConfigs = Interface?.Agent;
+                if (AgentHelper.HasAgentConfigs(agentConfigs) && !_agentStarted)
+                {
+                    try
+                    {
+                        AgentHelper.KillAllAgents(_agentContexts);
+                        _agentContexts = await AgentHelper.StartAgentsAsync(tasker, agentConfigs!, InstanceConfiguration, this, token);
+                        if (_agentContexts.Count == 0 && agentConfigs!.Any(a => a.ChildExec != null))
+                        {
+                            // A configured Agent that produces no context is a failure even without an exception.
+                            ShouldRetry = false;
+                            TelemetryService.RecordTaskFailure(InstanceId, "agent_start_failed", "agent", "no_agent_context");
+                            return (null, InvalidResource, ShouldRetry);
+                        }
+                        _agentStarted = true;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        LoggerHelper.Info("用户已取消 Agent 初始化。");
+                        AgentHelper.KillAllAgents(_agentContexts);
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+                        LoggerHelper.Error($"启动 Agent 失败：reason={ex.Message}", ex);
+                        var isNullReference = ex is NullReferenceException
+                            || ex.Message.Contains("Object reference not set to an instance of an object.", StringComparison.OrdinalIgnoreCase);
+                        if (isNullReference)
+                            ToastHelper.Error(LangKeys.AgentStartFailed.ToLocalization());
+                        else
+                            ToastHelper.Error(LangKeys.AgentStartFailed.ToLocalization(), ex.Message);
+                        AgentHelper.KillAllAgents(_agentContexts);
+                        ShouldRetry = false;
+                        TelemetryService.RecordTaskFailure(InstanceId, "agent_start_failed", "agent", ex);
+                        return (null, InvalidResource, ShouldRetry);
+                    }
+                }
+                RegisterCustomRecognitionsAndActions(tasker);
+                ViewModel?.SetConnected(true);
+                //  tasker.Utility.SetOption_Recording(ConfigurationManager.Maa.GetValue(ConfigurationKeys.Recording, false));
+                tasker.Global.SetOption_SaveDraw(ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveDraw, false));
+                tasker.Global.SetOption(GlobalOption.SaveOnError, ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveOnError, true));
+                tasker.Global.SetOption_DebugMode(ConfigurationManager.Maa.GetValue(ConfigurationKeys.ShowHitDraw, false));
+                LoggerHelper.Info("MaaFW 调试模式：" + ConfigurationManager.Maa.GetValue(ConfigurationKeys.ShowHitDraw, false));
+                // The Android native task runner invokes node callbacks while its action
+                // lock is held. Crossing that callback into Mono can suspend the Avalonia
+                // process before StartApp/touch reaches the controller, even when the
+                // managed handler immediately queues its work. Android gets task state
+                // from the queued MaaJob and video from the Shizuku display backend, so it
+                // must not subscribe to this synchronous native callback stream.
+                if (!OperatingSystem.IsAndroid())
+                    tasker.Callback += HandleCallBack;
+                ResetScreencapFailureLogFlags();
+                succeeded = true;
+                return (tasker, InvalidResource, ShouldRetry);
             }
-            RegisterCustomRecognitionsAndActions(tasker);
-            ViewModel?.SetConnected(true);
-            //  tasker.Utility.SetOption_Recording(ConfigurationManager.Maa.GetValue(ConfigurationKeys.Recording, false));
-            tasker.Global.SetOption_SaveDraw(ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveDraw, false));
-            tasker.Global.SetOption(GlobalOption.SaveOnError, ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveOnError, true));
-            tasker.Global.SetOption_DebugMode(ConfigurationManager.Maa.GetValue(ConfigurationKeys.ShowHitDraw, false));
-            LoggerHelper.Info("MaaFW 调试模式：" + ConfigurationManager.Maa.GetValue(ConfigurationKeys.ShowHitDraw, false));
-            // The Android native task runner invokes node callbacks while its action
-            // lock is held. Crossing that callback into Mono can suspend the Avalonia
-            // process before StartApp/touch reaches the controller, even when the
-            // managed handler immediately queues its work. Android gets task state
-            // from the queued MaaJob and video from the Shizuku display backend, so it
-            // must not subscribe to this synchronous native callback stream.
-            if (!OperatingSystem.IsAndroid())
-                tasker.Callback += HandleCallBack;
-            ResetScreencapFailureLogFlags();
-            return (tasker, InvalidResource, ShouldRetry);
+            catch (OperationCanceledException)
+            {
+                LoggerHelper.Warning("任务执行器初始化已取消。");
+                return (null, InvalidResource, ShouldRetry);
+            }
+            catch (MaaException ex)
+            {
+                TelemetryService.RecordTaskFailure(InstanceId, "tasker_initialization_failed", "tasker", ex);
+                return (null, InvalidResource, ShouldRetry);
+            }
+            catch (Exception e)
+            {
+                LoggerHelper.Error("任务执行器初始化失败", e);
+                TelemetryService.RecordTaskFailure(InstanceId, "tasker_initialization_failed", "tasker", e);
+                return (null, InvalidResource, ShouldRetry);
+            }
         }
-        catch (OperationCanceledException)
+        finally
         {
-            LoggerHelper.Warning("任务执行器初始化已取消。");
-            return (null, InvalidResource, ShouldRetry);
-        }
-        catch (MaaException ex)
-        {
-            TelemetryService.RecordTaskFailure(InstanceId, "tasker_initialization_failed", "tasker", ex);
-            return (null, InvalidResource, ShouldRetry);
-        }
-        catch (Exception e)
-        {
-            LoggerHelper.Error("任务执行器初始化失败", e);
-            TelemetryService.RecordTaskFailure(InstanceId, "tasker_initialization_failed", "tasker", e);
-            return (null, InvalidResource, ShouldRetry);
+            if (!succeeded)
+                DisposeUninitializedHandles(tasker, controller, maaResource);
         }
 
     }
