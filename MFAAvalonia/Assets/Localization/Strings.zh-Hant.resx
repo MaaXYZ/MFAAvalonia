@@ -73,10 +73,10 @@
         <value>連接失敗後嘗試重開 ADB 伺服器</value>
     </data>
     <data name="AnimatedBackgroundDescription" xml:space="preserve">
-        <value>啟用/停用背景動畫，動畫由當前活動效果驅動。</value>
+        <value>讓支援動畫的內建底紋隨時間變化；不會播放所選圖片。</value>
     </data>
     <data name="AnimatedBackgroundTitle" xml:space="preserve">
-        <value>動態背景動畫</value>
+        <value>內建背景動畫</value>
     </data>
     <data name="Announcement" xml:space="preserve">
         <value>公告</value>
@@ -112,10 +112,10 @@
         <value>啟動後操作</value>
     </data>
     <data name="BackgroundStyleDescription" xml:space="preserve">
-        <value>從內建背景樣式中選擇。</value>
+        <value>選擇用戶端繪製的漸層或氣泡底紋，不改變所選圖片的構圖。</value>
     </data>
     <data name="BackgroundStyleTitle" xml:space="preserve">
-        <value>背景樣式</value>
+        <value>內建背景樣式</value>
     </data>
     <data name="BackgroundTransitionsDescription" xml:space="preserve">
         <value>啟用/停用背景過渡效果，切換效果時會有漸變過渡。</value>
@@ -149,6 +149,9 @@
     </data>
     <data name="CannotStart" xml:space="preserve">
         <value>無法啟動任務</value>
+    </data>
+    <data name="TaskStartValidationFailure" xml:space="preserve">
+        <value>無法啟動任務「{0}」:請查看任務配置:{1}</value>
     </data>
     <data name="CaptureModeOption" xml:space="preserve">
         <value>捕獲方式</value>
@@ -439,10 +442,10 @@
         <value>Webhook 名稱</value>
     </data>
     <data name="ExternalNotificationEmailAccount" xml:space="preserve">
-        <value>電郵 帳戶</value>
+        <value>電郵地址</value>
     </data>
     <data name="ExternalNotificationEmailSecret" xml:space="preserve">
-        <value>電郵 Secret</value>
+        <value>SMTP 授權碼 / 應用程式密碼</value>
     </data>
     <data name="ExternalNotificationEnabled" xml:space="preserve">
         <value>啟用的通知配置</value>
@@ -1512,20 +1515,77 @@
     <data name="Reset" xml:space="preserve">
         <value>重置</value>
      </data>
+    <data name="RestoreDefaultBackground" xml:space="preserve">
+        <value>還原預設背景</value>
+    </data>
     <data name="BackgroundImageTitle" xml:space="preserve">
         <value>背景圖片</value>
     </data>
     <data name="BackgroundImageDescription" xml:space="preserve">
-        <value>選擇一張圖片作為視窗背景，將覆蓋在預設背景效果之上。</value>
+        <value>選擇背景圖片。預設僅顯示於內容區域。</value>
+    </data>
+    <data name="BackgroundImageExtendToTitleBarTitle" xml:space="preserve">
+        <value>背景延伸至標題列</value>
+    </data>
+    <data name="BackgroundImageExtendToTitleBarDescription" xml:space="preserve">
+        <value>開啟後圖片覆蓋整個視窗；關閉時僅顯示於內容區。預設關閉，變更會自動儲存。</value>
     </data>
     <data name="SelectBackgroundImage" xml:space="preserve">
         <value>選擇背景圖片</value>
     </data>
     <data name="BackgroundImageOpacityTitle" xml:space="preserve">
-        <value>背景圖片不透明度</value>
+        <value>背景圖片亮度</value>
     </data>
     <data name="BackgroundImageOpacityDescription" xml:space="preserve">
-        <value>調整背景圖片的不透明度，值越小圖片越透明。</value>
+        <value>調整圖片亮度，數值越小越暗；不隨介面主題改變。</value>
+    </data>
+    <data name="BackgroundImagePlacementTitle" xml:space="preserve">
+        <value>原畫靠邊方向</value>
+    </data>
+    <data name="BackgroundImagePlacementDescription" xml:space="preserve">
+        <value>完整原畫靠邊顯示，其他區域以同圖虛化補滿。</value>
+    </data>
+    <data name="BackgroundImagePlacementDisabledDescription" xml:space="preserve">
+        <value>僅適用於「單邊融景」，切換後可調整方向。</value>
+    </data>
+    <data name="BackgroundImageLeft" xml:space="preserve">
+        <value>左側</value>
+    </data>
+    <data name="BackgroundImageRight" xml:space="preserve">
+        <value>右側</value>
+    </data>
+    <data name="BackgroundImageTop" xml:space="preserve">
+        <value>上方</value>
+    </data>
+    <data name="BackgroundImageBottom" xml:space="preserve">
+        <value>下方</value>
+    </data>
+    <data name="BackgroundImageBlurTitle" xml:space="preserve">
+        <value>背景虛化程度</value>
+    </data>
+    <data name="BackgroundImageBlurDescription" xml:space="preserve">
+        <value>調整延展背景的虛化程度，不影響原畫清晰度。</value>
+    </data>
+    <data name="BackgroundImageModeTitle" xml:space="preserve">
+        <value>原畫呈現方式</value>
+    </data>
+    <data name="BackgroundImageModeDescription" xml:space="preserve">
+        <value>為目前明暗主題分別儲存呈現方式與圖片強度。</value>
+    </data>
+    <data name="BackgroundImageSideBlend" xml:space="preserve">
+        <value>單邊融景</value>
+    </data>
+    <data name="BackgroundImageCenteredBlend" xml:space="preserve">
+        <value>完整置中</value>
+    </data>
+    <data name="BackgroundImageBlurred" xml:space="preserve">
+        <value>柔焦滿屏</value>
+    </data>
+    <data name="BackgroundImageLightOpacityTitle" xml:space="preserve">
+        <value>背景圖片不透明度</value>
+    </data>
+    <data name="BackgroundImageLightOpacityDescription" xml:space="preserve">
+        <value>降低數值，讓圖片融入淺色底面，不壓暗圖片。</value>
     </data>
     <data name="AgentConnectionRetry" xml:space="preserve">
         <value>Agent 連線重試 ({0})...</value>    
@@ -2231,6 +2291,31 @@
   <data name="AndroidVirtualDisplayMode" xml:space="preserve"><value>背景模式 · 虛擬螢幕</value></data>
   <data name="AndroidCurrentScreenMode" xml:space="preserve"><value>前景模式 · 目前螢幕</value></data>
   <data name="CurrentScreen" xml:space="preserve"><value>目前螢幕</value></data>
+  <data name="RestoreInputResourceDefault" xml:space="preserve"><value>還原此項預設值</value></data>
+  <data name="RestoreGroupResourceDefaults" xml:space="preserve"><value>還原本組預設值</value></data>
+  <data name="RestoreResourceDefaultsConfirmation" xml:space="preserve"><value>將「{0}」中 {1} 項還原為預設值，之後隨資源的預設設定變化。預設值不是預設方案中的值；子選項的設定會保留。</value></data>
+  <data name="RestoreResourceDefaultsConfirm" xml:space="preserve"><value>還原本組</value></data>
+  <data name="ResetTasksToPreset" xml:space="preserve"><value>重置為預設「{0}」</value></data>
+  <data name="ResumeInterruptedQueue" xml:space="preserve"><value>重新啟動任務清單時，從上次未完成的任務繼續（自動跳過已成功的任務）</value></data>
+  <data name="TaskConfigurationTitle" xml:space="preserve"><value>任務配置</value></data>
+  <data name="TaskCleanupPaused" xml:space="preserve"><value>資源中找不到多個任務，已暫停自動清理，請檢查資源包。</value></data>
+  <data name="TaskMissingFromResource" xml:space="preserve"><value>資源中已沒有這個任務；下次啟動軟體時若仍缺少，將自動移除。</value></data>
+  <data name="TaskConfigurationReadFailed" xml:space="preserve"><value>讀取任務配置失敗，已保留原配置。詳細資訊請查看日誌。</value></data>
+  <data name="TaskConfigurationDefinitionsNotLoaded" xml:space="preserve"><value>資源任務定義尚未完整載入，已保留原任務配置。詳細資訊請查看日誌。</value></data>
+  <data name="TaskConfigurationDefinitionsInvalid" xml:space="preserve"><value>資源任務定義無效，已保留原任務配置。請檢查資源包，詳細資訊請查看日誌。</value></data>
+  <data name="TaskConfigurationSaveFailed" xml:space="preserve"><value>儲存任務配置失敗，已保留原配置。詳細資訊請查看日誌。</value></data>
+  <data name="TaskConfigurationInstanceDeleted" xml:space="preserve"><value>實例已刪除，無法儲存任務配置。詳細資訊請查看日誌。</value></data>
+  <data name="TaskConfigurationSyncFailed" xml:space="preserve"><value>同步任務配置失敗，已阻止任務執行。詳細資訊請查看日誌。</value></data>
+  <data name="OptionCaseDefinitionInvalid" xml:space="preserve"><value>此選項的可選項目定義缺漏或名稱重複，請檢查資源包。</value></data>
+  <data name="OptionSavedSelectionInvalid" xml:space="preserve"><value>先前儲存的選擇已失效，請重新選擇。</value></data>
+  <data name="OptionDefaultCaseUnavailable" xml:space="preserve"><value>資源指定的預設選項不存在，請檢查資源包或重新選擇。</value></data>
+  <data name="TaskExecutionBlockedByOptions" xml:space="preserve"><value>全域、資源或控制器選項無效，已阻止執行任務：{0}。請在選項面板重新選擇或修正輸入。</value></data>
+  <data name="TaskSkippedInvalidOptions" xml:space="preserve"><value>任務選項無效，已略過：{0}。請在選項面板重新選擇或修正輸入。</value></data>
+
+  <data name="ExportLogSplitArchive" xml:space="preserve">
+      <value>日誌導出分卷</value>
+  </data>
+ 
 </root>
 
 

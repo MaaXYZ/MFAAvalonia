@@ -67,6 +67,8 @@ public static class VersionChecker
     private static readonly object StartupCheckLock = new();
     private static Task? _startupCheckTask;
     private static int _restartPending;
+    private static int _restartStarted;
+    private static ISukiToast? _activeResourceUpdateToast;
 
     public static bool IsRestartPending => Volatile.Read(ref _restartPending) != 0;
 
@@ -303,7 +305,7 @@ public static class VersionChecker
         var normalizedPackagePath = Path.GetFullPath(localPackagePath);
         var pathHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPackagePath)))[..12]
             .ToLowerInvariant();
-        return Path.Combine(AppPaths.TempResourceDirectory, $"local_package_{pathHash}_extracted");
+        return Path.Combine(AppPaths.TempResourceUpdateDirectory, $"local_package_{pathHash}_extracted");
     }
 
     private static async Task UpdateResourceFromLocalPackageCoreAsync(string packagePath, string currentVersion)
@@ -675,6 +677,28 @@ public static class VersionChecker
 
     public async static Task UpdateResource(bool isGithub = true, bool closeDialog = false, bool noDialog = false, Action action = null, string currentVersion = "", string? localPackagePath = null)
     {
+        try
+        {
+            await UpdateResourceCore(isGithub, closeDialog, noDialog, action, currentVersion, localPackagePath);
+        }
+        catch (Exception ex)
+        {
+            Dismiss(_activeResourceUpdateToast);
+            _activeResourceUpdateToast = null;
+            Instances.RootViewModel.SetUpdating(false);
+            Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel.ClearDownloadProgress();
+            ToastHelper.Error(LangKeys.Warning.ToLocalization(), $"资源更新失败：{ex.Message}", -1);
+            LoggerHelper.Error($"资源更新失败：{ex.Message}", ex);
+            throw;
+        }
+        finally
+        {
+            _activeResourceUpdateToast = null;
+        }
+    }
+
+    private async static Task UpdateResourceCore(bool isGithub, bool closeDialog, bool noDialog, Action? action, string currentVersion, string? localPackagePath)
+    {
         shouldShowToast = false;
         Instances.RootViewModel.SetUpdating(true);
         var debugEnabled = IsEnvEnabled(ResourceUpdateDebugEnv);
@@ -722,6 +746,7 @@ public static class VersionChecker
                 .WithTitle(LangKeys.UpdateResource.ToLocalization())
                 .WithContent(stackPanel).Queue()
         );
+        _activeResourceUpdateToast = sukiToast;
         var localVersion = string.IsNullOrWhiteSpace(currentVersion) ? MaaProcessor.Interface?.Version ?? string.Empty : currentVersion;
 
         if (string.IsNullOrWhiteSpace(localVersion))
@@ -839,7 +864,7 @@ public static class VersionChecker
                 }
             }
         });
-        var tempPath = AppPaths.TempResourceDirectory;
+        var tempPath = AppPaths.TempResourceUpdateDirectory;
         Directory.CreateDirectory(tempPath);
         var debugSessionId = DateTime.Now.ToString("yyyyMMddHHmmss");
         string fileExtension = OperatingSystem.IsAndroid() ? ".apk" : GetFileExtensionFromUrl(downloadUrl);
@@ -858,14 +883,15 @@ public static class VersionChecker
             SetStatusText(textBlock, downloadSpeedTextBlock, LangKeys.Downloading.ToLocalization());
             SetProgress(progress, 0);
             (var downloadStatus, tempZipFilePath) = await DownloadWithRetry(downloadUrl, tempZipFilePath, progress, 3, textBlock, downloadSpeedTextBlock);
-            LoggerHelper.Info($"已下载更新包到临时文件：文件={tempZipFilePath}");
             if (!downloadStatus)
             {
+                LoggerHelper.Warning($"资源包下载失败：文件={tempZipFilePath}");
                 Dismiss(sukiToast);
                 ToastHelper.Warn(LangKeys.Warning.ToLocalization(), LangKeys.DownloadFailed.ToLocalization());
                 Instances.RootViewModel.SetUpdating(false);
-                return;
+                throw new IOException($"资源包下载失败：{tempZipFilePath}");
             }
+            LoggerHelper.Info($"已下载更新包到临时文件：文件={tempZipFilePath}");
         }
         else
         {
@@ -1190,6 +1216,20 @@ public static class VersionChecker
 
         if (isLocalPackage)
             CleanupLocalPackageExtractDirectory(tempExtractDir);
+        else if (!keepArtifacts)
+        {
+            try
+            {
+                if (File.Exists(tempZipFilePath))
+                    File.Delete(tempZipFilePath);
+                if (Directory.Exists(tempExtractDir))
+                    Directory.Delete(tempExtractDir, true);
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"清理资源更新暂存文件失败：{ex.Message}");
+            }
+        }
 
         // 重启前执行清理（保存配置、释放资源等）
         Interlocked.Exchange(ref _restartPending, 1);
@@ -1297,17 +1337,27 @@ public static class VersionChecker
     /// <param name="exeName">应用可执行文件路径</param>
     public async static Task RestartApplicationAsync(string exeName)
     {
+        // 本方法有两处调用点，若被重复触发，第二次会在锁已释放的情况下再拉起一个进程，
+        // 那个进程必然拿不到单实例锁而弹窗。这里做一次单次化保护。
+        if (Interlocked.Exchange(ref _restartStarted, 1) != 0)
+        {
+            LoggerHelper.Info("已存在重启请求，忽略本次重复调用");
+            return;
+        }
+
         LoggerHelper.Info($"准备重新启动应用：可执行文件={exeName}");
         LoggerHelper.Info("当前 MFA 进程即将退出。");
-        LoggerHelper.DisposeLogger();
+        // 日志句柄在各分支真正启动/退出前才释放，避免释放单实例锁阶段的告警写不进日志
         if (OperatingSystem.IsAndroid())
         {
             if (PlatformApplicationRestart.RestartAsync != null)
             {
+                LoggerHelper.DisposeLogger();
                 await PlatformApplicationRestart.RestartAsync();
             }
             else
             {
+                LoggerHelper.DisposeLogger();
                 Instances.ShutdownApplication(forceStop: true);
             }
             return;
@@ -1322,6 +1372,7 @@ public static class VersionChecker
                 await GrantMacOSExecutePermissionAsync(exeName);
 
                 // 2. macOS 专属启动方式
+                LoggerHelper.DisposeLogger();
                 StartMacOSApplication(exeName);
                 // 3. 短暂延迟确保新进程启动，再关闭当前应用
                 await Task.Delay(1000);
@@ -1330,13 +1381,41 @@ public static class VersionChecker
             catch (Exception ex)
             {
                 Console.WriteLine($"macOS 启动应用失败：{ex.Message}");
+                LoggerHelper.DisposeLogger();
                 throw;
             }
         }
         else
         {
-            // ==== Windows/Linux 完全保留原有逻辑 ====
-            Process.Start(exeName);
+            // ==== Windows/Linux ====
+            // 先在本进程侧释放单实例锁，再拉起新进程；否则新进程启动时本进程尚未退出，
+            // 会拿到 isNewInstance=false 并弹出「同一路径下只能启动一个实例！」后自我关闭。
+            // 顺序与 Instances.RestartApplication 的既有实现保持一致。
+            if (!await AppRuntime.ReleaseMutexAsync())
+            {
+                // 锁没真正释放时继续启动，替代进程必然被判为第二实例，最终弹窗并自我关闭。
+                // 直接强制退出，由操作系统在进程结束时回收互斥量，用户手动重开即可。
+                LoggerHelper.Error("重启前释放单实例锁超时，改为强制退出，请手动重新启动应用");
+                LoggerHelper.DisposeLogger();
+                Instances.ShutdownApplication(forceStop: true);
+                return;
+            }
+
+            try
+            {
+                Process.Start(exeName);
+            }
+            catch (Exception ex)
+            {
+                // 锁已释放但替代进程没能启动：不能继续留着，否则本进程会变成一个
+                // 不持有单实例锁的实例，用户再次启动时就会出现双开。
+                LoggerHelper.Error($"启动替代进程失败，准备关闭当前实例：{ex.Message}", ex);
+                LoggerHelper.DisposeLogger();
+                Instances.ShutdownApplication();
+                return;
+            }
+
+            LoggerHelper.DisposeLogger();
             Instances.ShutdownApplication();
         }
     }
@@ -2266,11 +2345,21 @@ public static class VersionChecker
         {
             try
             {
-                return await DownloadFileAsync(url, savePath, progress, downloadSizeTextBlock, downloadSpeedTextBlock);
+                var result = await DownloadFileAsync(url, savePath, progress, downloadSizeTextBlock, downloadSpeedTextBlock);
+                if (result.Item1)
+                    return result;
+
+                if (File.Exists(result.Item2))
+                    File.Delete(result.Item2);
+                if (i < retries - 1)
+                {
+                    LoggerHelper.Warning($"下载失败，准备重试：第 {i + 1}/{retries} 次");
+                    await Task.Delay(2000 * (i + 1));
+                }
             }
-            catch (WebException ex) when (i < retries - 1)
+            catch (Exception ex) when (i < retries - 1)
             {
-                LoggerHelper.Warning($"下载失败，准备重试：第 {i + 1}/{retries} 次，状态={ex.Status}");
+                LoggerHelper.Warning($"下载失败，准备重试：第 {i + 1}/{retries} 次，原因={ex.Message}");
                 await Task.Delay(2000 * (i + 1));
             }
         }
@@ -3231,7 +3320,7 @@ public static class VersionChecker
         var targetFilePath = filePath;
         try
         {
-            using var httpClient = CreateHttpClientWithProxy();
+            using var httpClient = CreateHttpClientWithProxy(TimeSpan.FromMinutes(20));
             httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("request");
             httpClient.DefaultRequestHeaders.Accept.Clear();
             httpClient.DefaultRequestHeaders.Accept.ParseAdd("*/*");
@@ -3273,19 +3362,13 @@ public static class VersionChecker
             await using var contentStream = await response.Content.ReadAsStreamAsync();
             await using var fileStream = new FileStream(targetFilePath, FileMode.Create, FileAccess.Write);
 
-            var buffer = new byte[8192];
             var stopwatch = Stopwatch.StartNew();
             var lastSpeedUpdateTime = startTime;
             long lastTotalBytesRead = 0;
 
-            while (true)
+            await DownloadStreamCopier.CopyAsync(contentStream, fileStream, totalBytes, TimeSpan.FromMinutes(2), downloaded =>
             {
-                var bytesRead = await contentStream.ReadAsync(buffer);
-                if (bytesRead == 0) break;
-
-                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-
-                totalBytesRead += bytesRead;
+                totalBytesRead = downloaded;
                 var currentTime = DateTime.Now;
 
 
@@ -3301,7 +3384,7 @@ public static class VersionChecker
                 double progressPercentage;
                 if (totalBytes.HasValue && totalBytes.Value > 0)
                 {
-                    progressPercentage = Math.Min((double)totalBytesRead / totalBytes.Value * 100, 100);
+                    progressPercentage = Math.Min((double)totalBytesRead / totalBytes.Value * 100, 99);
                 }
                 else
                 {
@@ -3322,7 +3405,7 @@ public static class VersionChecker
                     SetDownloadInfo(downloadSizeTextBlock, downloadSpeedTextBlock, totalBytesRead, totalBytes ?? totalBytesRead, bytesPerSecond);
                     stopwatch.Restart();
                 }
-            }
+            });
 
             SetProgress(progressBar, 100);
             SetDownloadInfo(downloadSizeTextBlock, downloadSpeedTextBlock, totalBytesRead, totalBytes ?? totalBytesRead, bytesPerSecond);
@@ -3335,6 +3418,11 @@ public static class VersionChecker
                 ));
 
             return (true, targetFilePath);
+        }
+        catch (TimeoutException timeoutEx)
+        {
+            LoggerHelper.Error($"下载超时：原因={timeoutEx.Message}", timeoutEx);
+            return (false, targetFilePath);
         }
         catch (HttpRequestException httpEx)
         {
@@ -4083,7 +4171,7 @@ public static class VersionChecker
     }
 
 
-    public static HttpClient CreateHttpClientWithProxy()
+    public static HttpClient CreateHttpClientWithProxy(TimeSpan? timeout = null)
     {
         bool disableSSL = File.Exists(Path.Combine(AppContext.BaseDirectory, "NO_SSL"));
 
@@ -4139,7 +4227,7 @@ public static class VersionChecker
         {
             return new HttpClient(handler)
             {
-                Timeout = TimeSpan.FromSeconds(60),
+                Timeout = timeout ?? TimeSpan.FromSeconds(60),
                 DefaultRequestVersion = HttpVersion.Version11
             };
         }
@@ -4176,7 +4264,7 @@ public static class VersionChecker
                     handler.UseProxy = true;
                     return new HttpClient(handler)
                     {
-                        Timeout = TimeSpan.FromSeconds(60),
+                        Timeout = timeout ?? TimeSpan.FromSeconds(60),
                         DefaultRequestVersion = HttpVersion.Version11
                     };
                 default:
@@ -4184,7 +4272,7 @@ public static class VersionChecker
                     handler.UseProxy = true;
                     return new HttpClient(handler)
                     {
-                        Timeout = TimeSpan.FromSeconds(60),
+                        Timeout = timeout ?? TimeSpan.FromSeconds(60),
                         DefaultRequestVersion = HttpVersion.Version11
                     };
             }
@@ -4194,7 +4282,7 @@ public static class VersionChecker
             LoggerHelper.Error($"初始化网络代理失败：原因={ex.Message}", ex);
             return new HttpClient(handler)
             {
-                Timeout = TimeSpan.FromSeconds(60),
+                Timeout = timeout ?? TimeSpan.FromSeconds(60),
                 DefaultRequestVersion = HttpVersion.Version11
             };
         }

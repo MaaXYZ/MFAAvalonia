@@ -43,11 +43,19 @@ public class FocusHandler
 
     private AutoInitDictionary autoInitDictionary;
     private readonly TaskQueueViewModel _viewModel;
+    private readonly Action<object?, object?> _showNotification;
 
     public FocusHandler(AutoInitDictionary autoInitDictionary, TaskQueueViewModel viewModel)
+        : this(autoInitDictionary, viewModel, (title, content) => ToastNotification.Show(title, content))
+    {
+    }
+
+    internal FocusHandler(AutoInitDictionary autoInitDictionary, TaskQueueViewModel viewModel,
+        Action<object?, object?> showNotification)
     {
         this.autoInitDictionary = autoInitDictionary;
         _viewModel = viewModel;
+        _showNotification = showNotification;
     }
 
     public void UpdateDictionary(AutoInitDictionary dictionary)
@@ -234,9 +242,9 @@ public class FocusHandler
                             .Queue());
                     break;
                 case "notification":
-                    ToastNotification.Show(
+                    DispatcherHelper.RunOnMainThread(() => _showNotification(
                         LangKeys.Tip.ToLocalization(),
-                        CreateFocusMarkdownContent(displayText, NotificationMarkdownMaxHeight));
+                        CreateFocusMarkdownContent(displayText, NotificationMarkdownMaxHeight)));
                     break;
                 case "dialog":
                     // 非阻塞式弹窗：fire-and-forget，任务继续执行
@@ -323,9 +331,9 @@ public class FocusHandler
                 {
                     var title = ResolveLegacyFocusText(focus.Toast[0]);
                     var content = focus.Toast.Count >= 2 ? ResolveLegacyFocusText(focus.Toast[1]) : "";
-                    ToastNotification.Show(
+                    DispatcherHelper.RunOnMainThread(() => _showNotification(
                         CreateFocusMarkdownContent(title, NotificationTitleMarkdownMaxHeight),
-                        CreateFocusMarkdownContent(content, NotificationMarkdownMaxHeight));
+                        CreateFocusMarkdownContent(content, NotificationMarkdownMaxHeight)));
                 }
                 if (focus.Start != null)
                 {
@@ -374,8 +382,8 @@ public class FocusHandler
             return string.Empty;
 
         var contentBaseDir = GetFocusContentBaseDir();
-        var resolved = template.ResolveContentAsync(contentBaseDir).GetAwaiter().GetResult();
-        LogUnresolvedFocusPath(template, resolved, contentBaseDir);
+        var resolved = template.ResolveContentAsync(contentBaseDir,
+            onMissingFile: path => LogMissingFocusFile(template, path, contentBaseDir)).GetAwaiter().GetResult();
         return ReplacePlaceholders(resolved, detailsObj, imageBuffer);
     }
 
@@ -386,8 +394,8 @@ public class FocusHandler
 
         var value = HandleStringsWithVariables(template);
         var contentBaseDir = GetFocusContentBaseDir();
-        var resolved = value.ResolveContentAsync(contentBaseDir).GetAwaiter().GetResult();
-        LogUnresolvedFocusPath(value, resolved, contentBaseDir);
+        var resolved = value.ResolveContentAsync(contentBaseDir,
+            onMissingFile: path => LogMissingFocusFile(value, path, contentBaseDir)).GetAwaiter().GetResult();
 
         // 兼容 focus 老协议里直接使用普通 i18n key 的情况。
         if (resolved == value)
@@ -413,34 +421,10 @@ public class FocusHandler
         return AppPaths.DataRoot;
     }
 
-    private static void LogUnresolvedFocusPath(string original, string resolved, string baseDir)
+    private static void LogMissingFocusFile(string original, string candidatePath, string baseDir)
     {
-        if (!LooksLikeFilePath(original))
-            return;
-
-        if (resolved != original)
-            return;
-
-        var candidatePath = MaaInterface.ReplacePlaceholder(original, baseDir, true);
         LoggerHelper.Warning(
-            $"Focus 内容文件解析失败：input={original}, baseDir={baseDir}, candidate={candidatePath}, exists={File.Exists(candidatePath)}");
-    }
-
-    private static bool LooksLikeFilePath(string input)
-    {
-        if (string.IsNullOrWhiteSpace(input))
-            return false;
-
-        if (input.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || input.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            || input.StartsWith("$", StringComparison.Ordinal))
-            return false;
-
-        return input.Contains(Path.DirectorySeparatorChar)
-               || input.Contains(Path.AltDirectorySeparatorChar)
-               || input.StartsWith("./", StringComparison.Ordinal)
-               || input.StartsWith("../", StringComparison.Ordinal)
-               || Path.HasExtension(input);
+            $"Focus 内容文件不存在：input={original}, baseDir={baseDir}, candidate={candidatePath}");
     }
 
     private static Control CreateFocusMarkdownContent(string markdown, double maxHeight, double? maxWidth = null)

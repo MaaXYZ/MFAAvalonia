@@ -1,5 +1,6 @@
 ﻿using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Automation;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -25,6 +26,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using Lang.Avalonia.MarkupExtensions;
 using SukiUI.Extensions;
+using SukiUI.Dialogs;
 using Action = System.Action;
 
 namespace MFAAvalonia.Helper;
@@ -34,6 +36,42 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     private static readonly Thickness OptionRowMargin = new(10, 3, 10, 3);
     private static readonly Thickness NestedOptionMargin = new(14, 2, 4, 4);
     private static readonly Thickness NestedOptionPadding = new(8, 4, 6, 4);
+    private readonly Func<bool> _isTaskRunActive = () => viewModel.Processor?.IsTaskRunActive == true;
+
+    internal TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfigurationAction,
+        Func<bool> isTaskRunActive) : this(viewModel, saveConfigurationAction)
+    {
+        _isTaskRunActive = isTaskRunActive ?? throw new ArgumentNullException(nameof(isTaskRunActive));
+    }
+
+    private sealed class DefaultResetContext
+    {
+        public bool Restoring { get; set; }
+        public bool Confirming { get; set; }
+        public List<Action> RefreshControls { get; } = [];
+        public List<Action> RefreshButtons { get; } = [];
+
+        public void RefreshResetStates()
+        {
+            foreach (var refresh in RefreshButtons) refresh();
+        }
+    }
+
+    private sealed class DefaultResetButtonState : AvaloniaObject
+    {
+        public static readonly StyledProperty<bool> CanRestoreProperty =
+            AvaloniaProperty.Register<DefaultResetButtonState, bool>(nameof(CanRestore));
+
+        public bool CanRestore
+        {
+            get => GetValue(CanRestoreProperty);
+            set => SetValue(CanRestoreProperty, value);
+        }
+    }
+
+    // The processor marks a run active before its queued UI notification updates Idle.
+    private bool CanEditOptions => viewModel.Idle && Instances.RootViewModel.Idle
+        && !_isTaskRunActive();
     
     public void GeneratePanelContent(StackPanel panel, DragItemViewModel dragItem)
     {
@@ -209,9 +247,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     /// </summary>
     private bool IsOptionApplicable(MaaInterface.MaaInterfaceOption interfaceOption)
     {
-        var currentControllerName = MaaInterfaceActivationHelper.ResolveControllerName(
-            MaaProcessor.Interface,
-            viewModel.CurrentController) ?? viewModel.CurrentController.ToJsonKey();
+        var currentControllerName = viewModel.GetCurrentControllerName();
 
         return MaaInterfaceActivationHelper.IsOptionApplicable(
             MaaProcessor.Interface,
@@ -226,6 +262,8 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     private Control CreateCheckboxControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, DragItemViewModel source)
     {
         var container = new StackPanel { Margin = new Thickness(10, 10, 10, 6), Spacing = 4 };
+        var resetContext = new DefaultResetContext();
+        var caseButtons = new List<(string Name, ToggleButton Button)>();
 
         interfaceOption.InitializeIcon();
 
@@ -234,9 +272,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         header.Margin = new Thickness(0); // 外层 container 已提供垂直间距，去掉 header 内部多余的上下 margin
         container.Children.Add(header);
 
-        // 初始化 SelectedCases（任务 9）
-        option.SelectedCases ??= new List<string>(interfaceOption.DefaultCases ?? new List<string>());
-
+        // 没有用户值时按当前默认显示，不写回；用户点选时才保存选择（任务 9）
         // WrapPanel of ToggleButtons（等宽按钮，自然换行）
         var wrapPanel = new WrapPanel
         {
@@ -254,7 +290,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             if (interfaceOption.Cases == null) return;
 
             option.SubOptions ??= new List<MaaInterface.MaaInterfaceSelectOption>();
-            var selectedCases = option.SelectedCases ?? new List<string>();
+            var selectedCases = OptionValues.GetSelectedCases(interfaceOption, option);
 
             foreach (var caseItem in interfaceOption.Cases)
             {
@@ -280,7 +316,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             {
                 caseOption.InitializeDisplayName();
                 var caseName = caseOption.Name ?? string.Empty;
-                var isChecked = option.SelectedCases.Contains(caseName);
+                var isChecked = OptionValues.GetSelectedCases(interfaceOption, option).Contains(caseName);
 
                 var toggleBtn = new ToggleButton
                 {
@@ -329,6 +365,9 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 var capturedCaseName = caseName;
                 toggleBtn.IsCheckedChanged += (_, _) =>
                 {
+                    if (resetContext.Restoring) return;
+                    // 第一次改动前，用户值从当前有效选择开始。
+                    option.SelectedCases ??= new List<string>(OptionValues.GetSelectedCases(interfaceOption, option));
                     if (toggleBtn.IsChecked == true)
                     {
                         if (!option.SelectedCases.Contains(capturedCaseName))
@@ -340,7 +379,9 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                     }
                     UpdateSubOptions();
                     saveConfigurationAction();
+                    resetContext.RefreshResetStates();
                 };
+                caseButtons.Add((caseName, toggleBtn));
 
                 // TooltipBlock 放在 ToggleButton 内部（btnContent 末尾），
                 // TooltipBlock 会自动检测父级 Button 并通过 PointerMoved 坐标追踪来显示 Flyout，
@@ -402,13 +443,57 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         // Initialize sub-options for default checked cases
         UpdateSubOptions();
 
+        if (interfaceOption.Cases is { Count: > 0 })
+        {
+            var resetButton = CreateDefaultResetButton(
+                LangKeys.RestoreGroupResourceDefaults,
+                $"RestoreResourceDefaults:{option.Name}",
+                LanguageHelper.GetLocalizedDisplayName(interfaceOption.DisplayName, interfaceOption.Name), resetContext,
+                () => OptionDefaultReset.CanRestoreCheckbox(option, interfaceOption),
+                () => ConfirmDefaultReset(interfaceOption,
+                    OptionDefaultReset.CountChangedCheckboxCases(option, interfaceOption), resetContext, () =>
+                    {
+                        var changed = OptionDefaultReset.CountChangedCheckboxCases(option, interfaceOption);
+                        if (changed == 0) return;
+                        var previousCases = option.SelectedCases?.ToList();
+                        var previousPipeline = option.PipelineOverride;
+                        resetContext.Restoring = true;
+                        resetContext.RefreshResetStates();
+                        try
+                        {
+                            OptionDefaultReset.RestoreCheckbox(option, interfaceOption);
+                            foreach (var (name, button) in caseButtons)
+                                button.IsChecked = OptionValues.GetSelectedCases(interfaceOption, option).Contains(name);
+                            UpdateSubOptions();
+                            saveConfigurationAction();
+                            LogDefaultReset(option, "checkbox-group", changed);
+                        }
+                        catch
+                        {
+                            option.SelectedCases = previousCases;
+                            option.PipelineOverride = previousPipeline;
+                            foreach (var (name, button) in caseButtons)
+                                button.IsChecked = OptionValues.GetSelectedCases(interfaceOption, option).Contains(name);
+                            UpdateSubOptions();
+                            throw;
+                        }
+                        finally
+                        {
+                            resetContext.Restoring = false;
+                            resetContext.RefreshResetStates();
+                        }
+                    }));
+            AddHeaderAction(header, resetButton);
+        }
+
         // Enhanced Sub-option visualization
         container.Children.Add(CreateNestedOptionsBorder(subOptionsContainer));
         return container;
     }
 
-    private Control CreateInputControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption)
+    internal Control CreateInputControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, bool allowReset = true)
     {
+        var resetContext = new DefaultResetContext();
         var hasOptionDescription = !string.IsNullOrWhiteSpace(GetTooltipText(interfaceOption.Description, interfaceOption.Document));
         var isSingleInput = interfaceOption.Inputs?.Count == 1;
         
@@ -421,39 +506,51 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Spacing = 4
         };
 
-        option.Data ??= new Dictionary<string, string?>();
         if (interfaceOption.Inputs == null || interfaceOption.Inputs.Count == 0) return container;
+
+        // 只登记密码字段；没有用户值的字段按当前默认显示，用户输入时才写入。
+        option.MarkPasswordFields(interfaceOption);
 
         interfaceOption.InitializeIcon();
 
         // Header for multi-input options OR single input with option description
         if (needsHeader)
         {
-            container.Children.Add(CreateOptionHeader(interfaceOption));
+            var header = CreateOptionHeader(interfaceOption);
+            if (allowReset && OptionDefaultReset.CountRestorableInputs(interfaceOption) >= 2)
+            {
+                AddHeaderAction(header, CreateDefaultResetButton(
+                    LangKeys.RestoreGroupResourceDefaults,
+                    $"RestoreResourceDefaults:{option.Name}",
+                    LanguageHelper.GetLocalizedDisplayName(interfaceOption.DisplayName, interfaceOption.Name), resetContext,
+                    () => OptionDefaultReset.CountChangedInputs(option, interfaceOption) > 0,
+                    () => ConfirmDefaultReset(interfaceOption,
+                        OptionDefaultReset.CountChangedInputs(option, interfaceOption), resetContext,
+                        () => RestoreInputDefaults(option, interfaceOption, resetContext))));
+            }
+            container.Children.Add(header);
         }
 
+        var currentValues = OptionValues.GetFieldValues(interfaceOption, option);
         foreach (var input in interfaceOption.Inputs)
         {
             if (string.IsNullOrEmpty(input.Name)) continue;
 
-            if (!option.Data.TryGetValue(input.Name, out var currentValue) || currentValue == null)
-            {
-                currentValue = input.Default ?? string.Empty;
-                option.Data[input.Name] = currentValue;
-            }
+            var currentValue = currentValues[input.Name];
 
-            var pipelineType = input.PipelineType?.ToLower() ?? "string";
-
-            if (pipelineType == "bool")
+            if (input.UseBooleanSwitch)
             {
-                container.Children.Add(CreateBoolInputControl(input, currentValue, option, interfaceOption));
+                container.Children.Add(CreateBoolInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset));
             }
             else
             {
-                container.Children.Add(CreateStringInputControl(input, currentValue, option, interfaceOption));
+                container.Children.Add(CreateStringInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset));
             }
         }
 
+        // Rebuild the cached pipeline from loaded values before any caller can run the task.
+        UpdatePipeline(option, interfaceOption);
+        resetContext.RefreshResetStates();
         return container;
     }
 
@@ -476,14 +573,16 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 PipelineType = "string"
             }).ToList()
         };
-        return CreateInputControl(option, inputDefinition);
+        return CreateInputControl(option, inputDefinition, allowReset: false);
     }
 
     private Control CreateStringInputControl(
         MaaInterface.MaaInterfaceOptionInput input, 
         string currentValue, 
         MaaInterface.MaaInterfaceSelectOption option, 
-        MaaInterface.MaaInterfaceOption interfaceOption)
+        MaaInterface.MaaInterfaceOption interfaceOption,
+        DefaultResetContext resetContext,
+        bool allowReset)
     {
         var grid = CreateBaseGrid();
         
@@ -509,6 +608,8 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             MinWidth = 120,
             Margin = new Thickness(0, 2, 0, 2),
             BorderThickness = new Thickness(1),
+            PasswordChar = input.IsPassword ? '\u25cf' : '\0',
+            RevealPassword = false,
             Text = displayValue,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -518,12 +619,35 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             textBox.Bind(TextBox.WatermarkProperty, new ResourceBinding(input.PatternMsg));
         
         BindIdleEnabled(textBox);
+        OptionInputPicker.Attach(textBox, input, () => CanEditOptions);
 
         // Events
-        textBox.TextChanged += (_, _) => HandleStringInputChange(textBox, input, option, interfaceOption);
+        var handlingInput = false;
+        // TextChanged is queued. TextChanging is synchronous, so a batch refresh cannot
+        // escape the restoring guard and write resource defaults through the manual-input path.
+        textBox.TextChanging += (_, _) =>
+        {
+            if (resetContext.Restoring || handlingInput) return;
+            handlingInput = true;
+            try
+            {
+                HandleStringInputChange(textBox, input, option, interfaceOption);
+                resetContext.RefreshResetStates();
+            }
+            finally
+            {
+                handlingInput = false;
+            }
+        };
         
         // Initial setup
-        HandleStringInputChange(textBox, input, option, interfaceOption, true); 
+        UpdateInputValidation(textBox, input, interfaceOption);
+        resetContext.RefreshControls.Add(() =>
+        {
+            var value = OptionValues.GetFieldValues(interfaceOption, option)[input.Name!];
+            textBox.Text = value == MaaInterface.MaaInterfaceOption.ExplicitNullMarker ? "null" : value;
+            UpdateInputValidation(textBox, input, interfaceOption);
+        });
 
         // Label Panel
         var labelPanel = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
@@ -537,12 +661,13 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         }
 
         Grid.SetColumn(labelPanel, 0);
-        Grid.SetColumn(textBox, 1);
+        var inputControl = AddInputDefaultReset(textBox, input, option, interfaceOption, resetContext, allowReset);
+        Grid.SetColumn(inputControl, 1);
         
-        AddResponsiveBehavior(grid, labelPanel, textBox);
+        AddResponsiveBehavior(grid, labelPanel, inputControl);
         
         grid.Children.Add(labelPanel);
-        grid.Children.Add(textBox);
+        grid.Children.Add(inputControl);
 
         return grid;
     }
@@ -551,22 +676,16 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         MaaInterface.MaaInterfaceOptionInput input,
         string currentValue,
         MaaInterface.MaaInterfaceSelectOption option,
-        MaaInterface.MaaInterfaceOption interfaceOption)
+        MaaInterface.MaaInterfaceOption interfaceOption,
+        DefaultResetContext resetContext,
+        bool allowReset)
     {
         // Adjust margin based on whether header is shown
         var hasOptionDescription = !string.IsNullOrWhiteSpace(GetTooltipText(interfaceOption.Description, interfaceOption.Document));
         var needsHeader = interfaceOption.Inputs.Count > 1 || hasOptionDescription;
         
-        var grid = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto }
-            },
-            Margin = needsHeader ? new Thickness(0, 3, 0, 3) : new Thickness(10, 6, 10, 6)
-        };
+        var grid = CreateBaseGrid();
+        grid.Margin = needsHeader ? new Thickness(0, 3, 0, 3) : new Thickness(10, 6, 10, 6);
 
         bool isChecked = currentValue.Equals("true", StringComparison.OrdinalIgnoreCase) || currentValue == "1";
 
@@ -587,20 +706,29 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         var fieldName = input.Name;
         toggleSwitch.IsCheckedChanged += (_, _) =>
         {
+            if (resetContext.Restoring) return;
             var boolValue = toggleSwitch.IsChecked == true;
-            option.Data[fieldName] = boolValue.ToString().ToLower();
+            (option.Data ??= new Dictionary<string, string?>())[fieldName!] = boolValue.ToString().ToLower();
             UpdatePipeline(option, interfaceOption);
             saveConfigurationAction();
+            resetContext.RefreshResetStates();
         };
+        resetContext.RefreshControls.Add(() =>
+        {
+            var value = OptionValues.GetFieldValues(interfaceOption, option)[fieldName!];
+            toggleSwitch.IsChecked = value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "1";
+        });
 
         var labelPanel = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
         labelPanel.Margin = new Thickness(0, 0, 5, 0);
 
         Grid.SetColumn(labelPanel, 0);
-        Grid.SetColumn(toggleSwitch, 2);
+        var inputControl = AddInputDefaultReset(toggleSwitch, input, option, interfaceOption, resetContext, allowReset);
+        Grid.SetColumn(inputControl, 1);
+        AddResponsiveBehavior(grid, labelPanel, inputControl);
         
         grid.Children.Add(labelPanel);
-        grid.Children.Add(toggleSwitch);
+        grid.Children.Add(inputControl);
 
         return grid;
     }
@@ -613,6 +741,10 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         DragItemViewModel source)
     {
         var wrapper = new StackPanel();
+        var resetContext = new DefaultResetContext();
+        // 只算当前取值用于显示，不写回；用户切换时才保存选择。
+        var selectionValid = OptionSelection.Evaluate(interfaceOption, option, out var selectedIndex);
+        var selectionStatus = CreateSelectionStatus(option);
 
         var grid = new Grid
         {
@@ -629,7 +761,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
         var toggleSwitch = new ToggleSwitch
         {
-            IsChecked = option.Index == yesValue,
+            IsChecked = selectionValid ? selectedIndex == yesValue : null,
             Classes = { "Switch" },
             MaxHeight = 60,
             MaxWidth = 100,
@@ -640,7 +772,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         };
 
         BindIdleEnabled(toggleSwitch);
-        toggleSwitch.Bind(ToolTip.TipProperty, new ResourceBindingWithFallback(option.DisplayName, option.Name));
+        toggleSwitch.Bind(ToolTip.TipProperty, new ResourceBindingWithFallback(interfaceOption.DisplayName, option.Name));
         
         // Sub-options container
         var subOptionsContainer = new StackPanel();
@@ -670,26 +802,49 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
         toggleSwitch.IsCheckedChanged += (_, _) =>
         {
-            option.Index = toggleSwitch.IsChecked == true ? yesValue : noValue;
-            UpdateSubOptions(option.Index ?? 0);
+            if (resetContext.Restoring) return;
+            if (!CanEditOptions || !OptionSelection.SelectIndex(interfaceOption, option,
+                    toggleSwitch.IsChecked == true ? yesValue : noValue)) return;
+            selectionStatus.IsVisible = false;
+            UpdateSubOptions(option.Index ?? -1);
             saveConfigurationAction();
+            resetContext.RefreshResetStates();
         };
 
         // Initialize sub-options
-        UpdateSubOptions(option.Index ?? 0);
+        UpdateSubOptions(selectionValid ? selectedIndex : -1);
 
         // Label with Icon
-        var labelPanel = CreateLabelPanel(option.DisplayName, option.Name, interfaceOption.Description, interfaceOption.Document);
+        var labelPanel = CreateLabelPanel(interfaceOption.DisplayName, option.Name, interfaceOption.Description, interfaceOption.Document);
         var icon = CreateIcon(interfaceOption);
         icon.Margin = new Thickness(0, 0, 6, 0);
         labelPanel.Children.Insert(0, icon);
 
+        var resetButton = CreateDefaultResetButton(LangKeys.RestoreInputResourceDefault,
+            $"RestoreResourceDefault:{option.Name}",
+            LanguageHelper.GetLocalizedDisplayName(interfaceOption.DisplayName, interfaceOption.Name), resetContext,
+            () => OptionDefaultReset.CanRestoreSelection(option, interfaceOption),
+            () => RestoreSelectionDefault(option, interfaceOption, resetContext, selectionStatus, index =>
+            {
+                toggleSwitch.IsChecked = index < 0 ? null : index == yesValue;
+                UpdateSubOptions(index);
+            }), toggleSwitch);
+        var valueGroup = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { toggleSwitch, resetButton }
+        };
+
         Grid.SetColumn(labelPanel, 0);
-        Grid.SetColumn(toggleSwitch, 2);
-        
+        Grid.SetColumn(valueGroup, 2);
+        AddToggleResponsiveBehavior(grid, labelPanel, valueGroup);
+
         grid.Children.Add(labelPanel);
-        grid.Children.Add(toggleSwitch);
+        grid.Children.Add(valueGroup);
         wrapper.Children.Add(grid);
+        wrapper.Children.Add(selectionStatus);
 
         // Enhanced Sub-option visualization
         wrapper.Children.Add(CreateNestedOptionsBorder(subOptionsContainer));
@@ -703,6 +858,10 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         DragItemViewModel source)
     {
         var wrapper = new StackPanel();
+        var resetContext = new DefaultResetContext();
+        // 只算当前取值用于显示，不写回；用户选择时才保存。
+        var selectionValid = OptionSelection.Evaluate(interfaceOption, option, out var selectedIndex);
+        var selectionStatus = CreateSelectionStatus(option);
         var grid = CreateBaseGrid();
 
         interfaceOption.Cases?.ForEach(c => c.InitializeDisplayName());
@@ -714,7 +873,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Classes = { "LimitWidth" },
             Margin = new Thickness(0, 2, 0, 2),
             ItemsSource = interfaceOption.Cases,
-            SelectedIndex = option.Index ?? 0,
+            SelectedIndex = selectionValid ? selectedIndex : -1,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         
@@ -748,41 +907,70 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
         comboBox.SelectionChanged += (_, _) =>
         {
+            if (resetContext.Restoring) return;
             var selectedCase = comboBox.SelectedItem as MaaInterface.MaaInterfaceOptionCase;
             var resolvedIndex = selectedCase != null && interfaceOption.Cases != null
                 ? interfaceOption.Cases.FindIndex(c => c.Name == selectedCase.Name)
                 : comboBox.SelectedIndex;
 
-            option.Index = resolvedIndex;
+            if (!CanEditOptions || !OptionSelection.SelectIndex(interfaceOption, option, resolvedIndex)) return;
+            selectionStatus.IsVisible = false;
             UpdateSubOptions(resolvedIndex);
             saveConfigurationAction();
+            resetContext.RefreshResetStates();
         };
         
-        UpdateSubOptions(option.Index ?? 0);
+        UpdateSubOptions(selectionValid ? selectedIndex : -1);
         ComboBoxExtensions.SetDisableNavigationOnLostFocus(comboBox, true);
         ComboBoxExtensions.SetCanSearch(comboBox, true);
         ComboBoxExtensions.SetSearchMemberPath(comboBox, "DisplayName");
         comboBox.Bind(ComboBoxExtensions.SearchWatermarkProperty, new I18nBinding(LangKeys.Search));
         // Header
-        var labelPanel = CreateLabelPanel(option.DisplayName, option.Name, interfaceOption.Description, interfaceOption.Document);
+        var labelPanel = CreateLabelPanel(interfaceOption.DisplayName, option.Name, interfaceOption.Description, interfaceOption.Document);
         var icon = CreateIcon(interfaceOption);
         icon.Margin = new Thickness(0, 0, 6, 0);
         labelPanel.Children.Insert(0, icon);
 
+        var resetButton = CreateDefaultResetButton(LangKeys.RestoreInputResourceDefault,
+            $"RestoreResourceDefault:{option.Name}",
+            LanguageHelper.GetLocalizedDisplayName(interfaceOption.DisplayName, interfaceOption.Name), resetContext,
+            () => OptionDefaultReset.CanRestoreSelection(option, interfaceOption),
+            () => RestoreSelectionDefault(option, interfaceOption, resetContext, selectionStatus, index =>
+            {
+                comboBox.SelectedIndex = index;
+                UpdateSubOptions(index);
+            }), comboBox);
+        var valueGroup = WrapWithResetButton(comboBox, resetButton);
+
         Grid.SetColumn(labelPanel, 0);
-        Grid.SetColumn(comboBox, 1);
-        
-        AddResponsiveBehavior(grid, labelPanel, comboBox);
-        
+        Grid.SetColumn(valueGroup, 1);
+
+        AddResponsiveBehavior(grid, labelPanel, valueGroup);
+
         grid.Children.Add(labelPanel);
-        grid.Children.Add(comboBox);
+        grid.Children.Add(valueGroup);
 
         wrapper.Children.Add(grid);
+        wrapper.Children.Add(selectionStatus);
         
         // Sub-options border
         wrapper.Children.Add(CreateNestedOptionsBorder(subOptionsContainer));
 
         return wrapper;
+    }
+
+    private static TextBlock CreateSelectionStatus(MaaInterface.MaaInterfaceSelectOption option)
+    {
+        var status = new TextBlock
+        {
+            IsVisible = option.SelectionError != null,
+            Foreground = Brushes.OrangeRed,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = OptionRowMargin
+        };
+        if (option.SelectionError != null)
+            status.Bind(TextBlock.TextProperty, new I18nBinding(option.SelectionError));
+        return status;
     }
     
     // ... Methods for Advanced Options, Helper methods below ...
@@ -888,6 +1076,217 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     }
 
     // Helper Creation Methods
+
+    /// <param name="targetName">Field or group name, so screen readers can tell the buttons apart.</param>
+    /// <param name="focusTarget">Receives focus after a restore disables the button.</param>
+    private Button CreateDefaultResetButton(string tooltipKey, string automationId, string targetName,
+        DefaultResetContext context, Func<bool> canRestore, Action restore, Control? focusTarget = null)
+    {
+        var state = new DefaultResetButtonState();
+        var button = new Button
+        {
+            Width = 32,
+            Height = 32,
+            MinWidth = 32,
+            Padding = new Thickness(6),
+            Margin = new Thickness(4, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Content = new FluentIcons.Avalonia.Fluent.FluentIcon
+            {
+                Icon = FluentIcons.Common.Icon.ArrowReset,
+                IconSize = FluentIcons.Common.IconSize.Size20,
+                IconVariant = FluentIcons.Common.IconVariant.Regular
+            }
+        };
+        AutomationProperties.SetAutomationId(button, automationId);
+        AutomationProperties.SetName(button, $"{tooltipKey.ToLocalization()}: {targetName}");
+        button.Bind(ToolTip.TipProperty, new I18nBinding(tooltipKey));
+        button.Bind(Control.IsEnabledProperty, new MultiBinding
+        {
+            Converter = BoolConverters.And,
+            Bindings =
+            {
+                new Binding("Idle") { Source = Instances.RootViewModel },
+                new Binding(nameof(TaskQueueViewModel.Idle)) { Source = viewModel },
+                new Binding(nameof(DefaultResetButtonState.CanRestore)) { Source = state }
+            }
+        });
+        button.Bind(Visual.OpacityProperty, new Binding(nameof(DefaultResetButtonState.CanRestore))
+        {
+            Source = state,
+            Converter = new FuncValueConverter<bool, double>(value => value ? 0.8 : 0.22)
+        });
+
+        void Refresh() => state.CanRestore = !context.Restoring && !context.Confirming && canRestore();
+        context.RefreshButtons.Add(Refresh);
+        Refresh();
+        button.Click += (_, _) =>
+        {
+            if (!CanEditOptions || context.Restoring || context.Confirming || !canRestore()) return;
+            restore();
+            if (!canRestore()) focusTarget?.Focus();
+        };
+        return button;
+    }
+
+    /// <summary>The responsive row keeps exactly two children: the label and this value group.</summary>
+    private static Grid WrapWithResetButton(Control valueControl, Button button)
+    {
+        var wrapper = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+            MinWidth = Math.Max(valueControl.MinWidth, 100) + button.MinWidth + button.Margin.Left,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(valueControl, 0);
+        Grid.SetColumn(button, 1);
+        wrapper.Children.Add(valueControl);
+        wrapper.Children.Add(button);
+        return wrapper;
+    }
+
+    /// <summary>
+    /// Restores a select/switch: clears the saved choice so it follows the current default again.
+    /// <paramref name="showSelection"/> displays a case index, or -1 for an invalid selection.
+    /// </summary>
+    private void RestoreSelectionDefault(MaaInterface.MaaInterfaceSelectOption option,
+        MaaInterface.MaaInterfaceOption interfaceOption, DefaultResetContext context,
+        TextBlock selectionStatus, Action<int> showSelection)
+    {
+        if (!CanEditOptions || context.Restoring) return;
+        var previous = new MaaInterface.MaaInterfaceSelectOption();
+        previous.CopySelectionFrom(option);
+        context.Restoring = true;
+        context.RefreshResetStates();
+        try
+        {
+            if (!OptionDefaultReset.RestoreSelection(option, interfaceOption)) return;
+            OptionSelection.Evaluate(interfaceOption, option, out var index);
+            selectionStatus.IsVisible = false;
+            showSelection(index);
+            saveConfigurationAction();
+            LogDefaultReset(option, "selection", 1);
+        }
+        catch
+        {
+            option.CopySelectionFrom(previous);
+            showSelection(OptionSelection.Evaluate(interfaceOption, option, out var index) ? index : -1);
+            throw;
+        }
+        finally
+        {
+            context.Restoring = false;
+            context.RefreshResetStates();
+        }
+    }
+
+    // A switch row keeps its label / value columns; once both no longer fit side by side,
+    // the value group moves to a second row instead of overflowing.
+    private static void AddToggleResponsiveBehavior(Grid grid, Control label, Control value)
+    {
+        grid.SizeChanged += (_, _) =>
+        {
+            label.Measure(Size.Infinity);
+            value.Measure(Size.Infinity);
+            var narrow = label.DesiredSize.Width + value.DesiredSize.Width > grid.Bounds.Width;
+            if (narrow == (Grid.GetRow(value) == 1)) return;
+            grid.RowDefinitions.Clear();
+            if (narrow)
+            {
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+            Grid.SetRow(value, narrow ? 1 : 0);
+            Grid.SetColumn(value, narrow ? 0 : 2);
+            Grid.SetColumnSpan(value, narrow ? 3 : 1);
+        };
+    }
+
+    private static void AddHeaderAction(Control header, Button button)
+    {
+        if (header is StackPanel headerPanel)
+            headerPanel.Children.Add(button);
+    }
+
+    private Control AddInputDefaultReset(Control inputControl,
+        MaaInterface.MaaInterfaceOptionInput input, MaaInterface.MaaInterfaceSelectOption option,
+        MaaInterface.MaaInterfaceOption interfaceOption, DefaultResetContext context, bool allowReset)
+    {
+        if (!allowReset || !OptionDefaultReset.SupportsRestore(input)) return inputControl;
+        var button = CreateDefaultResetButton(LangKeys.RestoreInputResourceDefault,
+            $"RestoreResourceDefault:{input.Name}", LanguageHelper.GetLocalizedDisplayName(input.DisplayName, input.Name), context,
+            () => OptionDefaultReset.CanRestoreInput(option, interfaceOption, input),
+            () => RestoreInputDefaults(option, interfaceOption, context, input), inputControl);
+        return WrapWithResetButton(inputControl, button);
+    }
+
+    private void RestoreInputDefaults(MaaInterface.MaaInterfaceSelectOption option,
+        MaaInterface.MaaInterfaceOption interfaceOption, DefaultResetContext context,
+        MaaInterface.MaaInterfaceOptionInput? input = null)
+    {
+        if (!CanEditOptions || context.Restoring) return;
+        var previousData = option.Data?.ToDictionary(pair => pair.Key, pair => pair.Value);
+        var previousPipeline = option.PipelineOverride;
+        context.Restoring = true;
+        context.RefreshResetStates();
+        try
+        {
+            var changed = input == null
+                ? OptionDefaultReset.RestoreInputs(option, interfaceOption)
+                : OptionDefaultReset.RestoreInput(option, interfaceOption, input) ? 1 : 0;
+            if (changed == 0) return;
+            foreach (var refresh in context.RefreshControls) refresh();
+            UpdatePipeline(option, interfaceOption);
+            saveConfigurationAction();
+            LogDefaultReset(option, input == null ? "input-group" : "input-field", changed);
+        }
+        catch
+        {
+            option.Data = previousData;
+            option.PipelineOverride = previousPipeline;
+            foreach (var refresh in context.RefreshControls) refresh();
+            throw;
+        }
+        finally
+        {
+            context.Restoring = false;
+            context.RefreshResetStates();
+        }
+    }
+
+    private void ConfirmDefaultReset(MaaInterface.MaaInterfaceOption interfaceOption, int changed,
+        DefaultResetContext context, Action restore)
+    {
+        if (!CanEditOptions || context.Restoring || context.Confirming || changed == 0) return;
+        context.Confirming = true;
+        context.RefreshResetStates();
+        void ReleaseConfirmation()
+        {
+            context.Confirming = false;
+            context.RefreshResetStates();
+        }
+
+        var name = LanguageHelper.GetLocalizedDisplayName(interfaceOption.DisplayName, interfaceOption.Name);
+        var shown = Instances.DialogManager.CreateDialog()
+            .WithTitle(LangKeys.RestoreGroupResourceDefaults.ToLocalization())
+            .WithContent(string.Format(LangKeys.RestoreResourceDefaultsConfirmation.ToLocalization(), name, changed))
+            .WithActionButton(LangKeys.ButtonCancel.ToLocalization(), _ => { }, true, "Outline")
+            .WithActionButton(LangKeys.RestoreResourceDefaultsConfirm.ToLocalization(), _ =>
+            {
+                if (!CanEditOptions || context.Restoring) return;
+                restore();
+            }, true)
+            .OnDismissed(_ => ReleaseConfirmation())
+            .TryShow();
+        if (!shown) ReleaseConfirmation();
+    }
+
+    private static void LogDefaultReset(MaaInterface.MaaInterfaceSelectOption option, string scope, int changed)
+        => LoggerHelper.UserAction("恢复默认值（改为跟随）", $"option={option.Name}, scope={scope}, changed={changed}",
+            source: nameof(TaskOptionGenerator), operation: "RestoreResourceDefaults");
 
     private Grid CreateBaseGrid()
     {
@@ -1070,37 +1469,35 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
     // Logic Helpers
 
-    private void HandleStringInputChange(TextBox textBox, MaaInterface.MaaInterfaceOptionInput input, MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, bool silent = false)
+    private void HandleStringInputChange(TextBox textBox, MaaInterface.MaaInterfaceOptionInput input, MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption)
     {
         var text = textBox.Text ?? string.Empty;
         var pipelineType = input.PipelineType?.ToLower() ?? "string";
 
-        if (pipelineType == "int" && !IsValidIntegerInput(text))
+        if (pipelineType == "int" && input.InputType == null && input.Type == null && !input.IsPassword
+            && !IsValidIntegerInput(text))
         {
             var oldIdx = textBox.CaretIndex;
             textBox.Text = FilterToInteger(text);
             if (oldIdx <= textBox.Text.Length) textBox.CaretIndex = oldIdx;
-            return;
+            text = textBox.Text;
         }
 
-        if (!string.IsNullOrEmpty(input.Verify))
-        {
-             // Regex validation... logic as before
-        }
+        UpdateInputValidation(textBox, input, interfaceOption);
+        (option.Data ??= new Dictionary<string, string?>())[input.Name!] =
+            text == "null" ? MaaInterface.MaaInterfaceOption.ExplicitNullMarker : text;
+        UpdatePipeline(option, interfaceOption);
+        saveConfigurationAction();
+    }
 
-        // 验证输入并显示红框
-        var validation = interfaceOption.ValidateInput(input.Name ?? string.Empty, text);
+    private static void UpdateInputValidation(TextBox textBox, MaaInterface.MaaInterfaceOptionInput input, MaaInterface.MaaInterfaceOption interfaceOption)
+    {
+        var validation = interfaceOption.ValidateInput(input.Name ?? string.Empty, textBox.Text ?? string.Empty);
         if (validation.IsValid)
             textBox.Bind(TextBox.BorderBrushProperty, new DynamicResourceExtension("SukiControlBorderBrush"));
         else
             textBox.BorderBrush = Brushes.Red;
 
-        if (!silent)
-        {
-            option.Data[input.Name] = text == "null" ? MaaInterface.MaaInterfaceOption.ExplicitNullMarker : text;
-            UpdatePipeline(option, interfaceOption);
-            saveConfigurationAction();
-        }
     }
     
     private void HandleAdvancedInputChange(AutoCompleteBox box, MaaInterface.MaaInterfaceSelectAdvanced option, string field, string type, MaaInterfaceAdvancedOption interfaceOption)
@@ -1115,44 +1512,16 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     
     private void UpdatePipeline(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption)
     {
-        if (interfaceOption.PipelineOverride != null && option.Data != null)
+        if (interfaceOption.PipelineOverride != null)
         {
              option.PipelineOverride = interfaceOption.GenerateProcessedPipeline(
-                 option.Data.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value!));
+                 OptionValues.GetFieldValues(interfaceOption, option));
         }
     }
 
+    /// <summary>新展开的子选项只带名字，取值跟随当前默认，用户编辑时才写入。</summary>
     private static MaaInterface.MaaInterfaceSelectOption CreateDefaultSelectOption(string optionName)
-    {
-        var selectOption = new MaaInterface.MaaInterfaceSelectOption { Name = optionName, Index = 0 };
-        if (MaaProcessor.Interface?.Option?.TryGetValue(optionName, out var interfaceOption) == true)
-        {
-            if (interfaceOption.IsHotkey && interfaceOption.Hotkeys != null)
-            {
-                selectOption.Data = interfaceOption.Hotkeys
-                    .Where(h => !string.IsNullOrEmpty(h.Name))
-                    .ToDictionary(h => h.Name!, h => (string?)(h.Default ?? string.Empty));
-            }
-            else if (interfaceOption.IsInput && interfaceOption.Inputs != null)
-            {
-                selectOption.Data = new Dictionary<string, string?>();
-                foreach(var input in interfaceOption.Inputs)
-                    if (!string.IsNullOrEmpty(input.Name))
-                        selectOption.Data[input.Name] = input.Default ?? string.Empty;
-            }
-            else if (interfaceOption.IsCheckbox)
-            {
-                // 任务 9：checkbox 类型初始化 SelectedCases from DefaultCases
-                selectOption.SelectedCases = new List<string>(interfaceOption.DefaultCases ?? new List<string>());
-            }
-            else if (!string.IsNullOrEmpty(interfaceOption.DefaultCase) && interfaceOption.Cases != null)
-            {
-                var idx = interfaceOption.Cases.FindIndex(c => c.Name == interfaceOption.DefaultCase);
-                if (idx >= 0) selectOption.Index = idx;
-            }
-        }
-        return selectOption;
-    }
+        => new() { Name = optionName };
 
     private static string? GetTooltipText(string? description, List<string>? document)
     {

@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Media;
 using MaaFramework.Binding;
@@ -24,6 +24,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Bitmap = Avalonia.Media.Imaging.Bitmap;
@@ -62,6 +63,7 @@ public class MaaProcessor
     public string InstanceId { get; }
     public InstanceConfiguration InstanceConfiguration { get; }
     public MaaFWConfiguration Config { get; } = new();
+    private readonly ConditionalWeakTable<IMaaController, AdbControllerSnapshot> _adbControllerSnapshots = new();
     public TaskQueueViewModel? ViewModel => MaaProcessorManager.Instance.GetViewModel(InstanceId);
 
     // public Dictionary<string, MaaNode> BaseNodes = new();
@@ -447,12 +449,6 @@ public class MaaProcessor
         CommentHandling = CommentHandling.Ignore
     };
 
-    private static Dictionary<string, JToken> DeserializePipelineOverrideJsonc(string json)
-    {
-        var token = JToken.Parse(json, JsoncLoadSettings);
-        return token.ToObject<Dictionary<string, JToken>>() ?? new Dictionary<string, JToken>();
-    }
-
     /// <summary>
     /// 获取 interface 文件路径，优先返回 .jsonc，其次 .json
     /// </summary>
@@ -521,6 +517,8 @@ public class MaaProcessor
     public void Dispose()
     {
         _isClosed = true;
+        // 关闭后正在阻塞的占位立即退出，之后也不会再投递。
+        _queueHold.Close();
         SetTasker();
         DetachScreenshotTasker(requireStopped: true);
         _detachedScreenshotCleanupCancellationTokenSource?.Cancel();
@@ -708,6 +706,9 @@ public class MaaProcessor
                 }
             }
 
+            // 旧 Tasker 上的占位已随停止退出（或在释放时自行退出），登记一并作废。
+            _queueHold.ReleaseAll();
+            _queueHoldTasker = null;
             _agentStarted = false;
             // Agent contexts can outlive MaaTasker after an earlier partial cleanup. Always
             // terminate them, even when MaaTasker is already null.
@@ -720,9 +721,13 @@ public class MaaProcessor
         }
         else if (maaTasker != null)
         {
-            if (MaaTasker != null && !ReferenceEquals(MaaTasker, maaTasker))
+            if (!ReferenceEquals(MaaTasker, maaTasker))
             {
-                SetTasker();
+                if (MaaTasker != null)
+                {
+                    SetTasker();
+                }
+                _queueHold.ReleaseAll();
             }
             MaaTasker = maaTasker;
             DetachScreenshotTasker();
@@ -980,6 +985,9 @@ public class MaaProcessor
             if (controller == null)
                 return false;
 
+            if (!MatchesCurrentAdbSelection(controller))
+                return false;
+
             if (tasker.IsRunning || tasker.IsStopping)
                 return true;
 
@@ -996,47 +1004,94 @@ public class MaaProcessor
         }
     }
 
-    public async Task<MaaTasker?> GetTaskerAsync(CancellationToken token = default)
+    private bool MatchesCurrentAdbSelection(IMaaController? controller)
     {
-        if (MaaTasker != null && !HasReusableMainTasker())
-        {
-            LoggerHelper.Warning("检测到主任务执行器已断连或不可用，准备重新初始化。");
-            SetTasker();
-        }
+        if (controller == null)
+            return false;
+        if (_adbControllerSnapshots.TryGetValue(controller, out var snapshot))
+            return ViewModel?.CurrentController == MaaControllerTypes.Adb
+                && snapshot == AdbControllerSnapshot.Capture(Config.AdbDevice);
+        return true;
+    }
 
-        if (MaaTasker == null)
+    public string DescribeAdbConnectionTarget()
+    {
+        if (ViewModel?.CurrentController != MaaControllerTypes.Adb)
+            return "target_check=not_adb";
+
+        var selected = ViewModel.CurrentDevice as AdbDeviceInfo;
+        var selectedSerial = selected?.AdbSerial ?? "<none>";
+        var selectedIndex = DeviceDisplayConverter.GetFirstEmulatorIndex(selected?.Config ?? "{}");
+        string actual;
+        try
         {
-            var initializedTasker = (await InitializeMaaTasker(token)).Item1;
-            if (initializedTasker != null)
+            var controller = MaaTasker?.Controller;
+            var info = controller?.Info;
+            if (string.IsNullOrWhiteSpace(info))
+                actual = controller == null ? "<not_created>" : "<info_unavailable>";
+            else
             {
-                MaaTasker = initializedTasker;
-                // Ensure screenshot tasker is recreated from this processor's latest connection context.
-                DetachScreenshotTasker();
-                ResetScreencapFailureLogFlags();
-                await PrewarmScreenshotTaskerAsync(token);
+                var root = JObject.Parse(info);
+                var config = root["config"];
+                var configJson = config?.Type == JTokenType.String
+                    ? config.Value<string>() : config?.ToString(Formatting.None);
+                var index = DeviceDisplayConverter.GetFirstEmulatorIndex(configJson ?? "{}");
+                actual = $"serial={root["adb_serial"]?.Value<string>() ?? "<unknown>"}, index={index}, connected={controller?.IsConnected}";
             }
         }
-        return MaaTasker;
+        catch (Exception ex)
+        {
+            actual = $"<info_error:{ex.GetType().Name}>";
+        }
+
+        return $"当前选择=[serial={selectedSerial}, index={selectedIndex}], 控制器实际=[{actual}]"
+            .Replace('\r', ' ').Replace('\n', ' ');
+    }
+
+    public async Task<MaaTasker?> GetTaskerAsync(CancellationToken token = default)
+    {
+        return (await GetTaskerAndBoolAsync(token)).Item1;
     }
 
     public async Task<(MaaTasker?, bool, bool)> GetTaskerAndBoolAsync(CancellationToken token = default)
     {
-        if (MaaTasker != null && !HasReusableMainTasker())
+        // Selection can change during controller connection, agent startup or screenshot prewarm.
+        // Never publish connection success for a controller whose parameters are now stale.
+        for (var attempt = 0; attempt < 3; attempt++)
         {
-            LoggerHelper.Warning("检测到主任务执行器已断连或不可用，连接前将重新创建。");
+            token.ThrowIfCancellationRequested();
+            if (MaaTasker != null && !HasReusableMainTasker())
+            {
+                LoggerHelper.Warning("主任务执行器已断连或设备配置已变化，准备重新初始化。");
+                SetTasker();
+            }
+
+            var tuple = MaaTasker != null ? (MaaTasker, false, true) : await InitializeMaaTasker(token);
+            if (tuple.Item1 == null)
+                return tuple;
+
+            if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
+            {
+                if (MaaTasker == null)
+                {
+                    SetTasker(tuple.Item1);
+                    await PrewarmScreenshotTaskerAsync(token);
+                }
+
+                if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
+                {
+                    ViewModel?.SetConnected(tuple.Item1.Controller?.IsConnected == true);
+                    return tuple;
+                }
+            }
+
+            LoggerHelper.Info("ADB 设备配置在连接期间发生变化，释放过期连接并重新初始化。");
+            SetTasker(tuple.Item1);
             SetTasker();
+            tuple.Item1.Dispose();
         }
 
-        var tuple = MaaTasker != null ? (MaaTasker, false, true) : await InitializeMaaTasker(token);
-        if (MaaTasker == null && tuple.Item1 != null)
-        {
-            MaaTasker = tuple.Item1;
-            // Ensure screenshot tasker is recreated from this processor's latest connection context.
-            DetachScreenshotTasker();
-            ResetScreencapFailureLogFlags();
-            await PrewarmScreenshotTaskerAsync(token);
-        }
-        return (MaaTasker, tuple.Item2, tuple.Item3);
+        return (null, false, true);
     }
 
     private async Task PrewarmScreenshotTaskerAsync(CancellationToken token)
@@ -1076,13 +1131,11 @@ public class MaaProcessor
 
     private MaaInterface.MaaResourceController? GetCurrentInterfaceController()
     {
-        var controllerType = ViewModel?.CurrentController ?? MaaControllerTypes.Adb;
-        var controllerName = ViewModel?.GetCurrentControllerName();
-        return Interface?.Controller?.FirstOrDefault(controller =>
-                   !string.IsNullOrWhiteSpace(controllerName)
-                   && string.Equals(controller.Name, controllerName, StringComparison.OrdinalIgnoreCase))
-               ?? Interface?.Controller?.FirstOrDefault(controller =>
-                   string.Equals(controller.Type, controllerType.ToJsonKey(), StringComparison.OrdinalIgnoreCase));
+        var controllerType = ViewModel?.CurrentController
+            ?? InstanceConfiguration.GetValue(ConfigurationKeys.CurrentController, MaaControllerTypes.Adb);
+        return ViewModel?.GetSelectedControllerDefinition(controllerType)
+            ?? MaaInterfaceActivationHelper.ResolveControllerDefinition(Interface?.Controller, controllerType,
+                InstanceConfiguration.GetValue(ConfigurationKeys.CurrentControllerName, string.Empty));
     }
 
     private bool UseSeparateScreenshotTasker =>
@@ -1203,6 +1256,18 @@ public class MaaProcessor
     private MFATask.MFATaskStatus Status = MFATask.MFATaskStatus.NOT_STARTED;
     private int _stopCompletionMessageHandled;
     private const int ActionFailedLimit = 20;
+
+    internal void OnAgentUnavailable(AgentContext context)
+    {
+        if (!_agentStarted || !_agentContexts.Contains(context))
+            return;
+
+        _agentStarted = false;
+        LoggerHelper.Error("Agent 通道已断开，已取消当前任务队列。");
+        AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+        CancellationTokenSource?.SafeCancel();
+        _emulatorCancellationTokenSource?.SafeCancel();
+    }
     private int _screencapFailedCount;
     private readonly Lock _screencapLogLock = new();
     private bool _screencapAbortLogPending;
@@ -1224,9 +1289,14 @@ public class MaaProcessor
 
     private async Task TryConnectForLiveViewAsync()
     {
+        // 实时视图探测只在连接锁空闲时运行，避免逐帧探测排队或跨越目标保存。
+        if (!await _connectionGate.WaitAsync(0))
+            return;
+        Interlocked.Exchange(ref _isConnecting, 1);
         try
         {
-            await TryConnectAsync(CancellationToken.None);
+            if (!_isClosed)
+                await TryConnectAsync(CancellationToken.None);
         }
         catch (OperationCanceledException)
         {
@@ -1236,6 +1306,11 @@ public class MaaProcessor
         {
             // A live-view refresh must never create an unobserved background exception.
             LoggerHelper.Debug($"实时画面后台连接探测失败：{ex.Message}");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isConnecting, 0);
+            _connectionGate.Release();
         }
     }
 
@@ -1502,38 +1577,31 @@ public class MaaProcessor
         if (Design.IsDesignMode)
             return null;
 
-        MaaController controller = null;
+        var mainController = MaaTasker?.Controller;
+        if (mainController == null)
+            return null;
+        _adbControllerSnapshots.TryGetValue(mainController, out var adbSnapshot);
+        var controllerType = adbSnapshot != null ? MaaControllerTypes.Adb : ViewModel?.CurrentController ?? MaaControllerTypes.Adb;
+        if (controllerType == MaaControllerTypes.Adb && adbSnapshot == null)
+            return null;
+
+        MaaController? controller = null;
         try
         {
             controller = await TaskManager.RunTaskAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: false);
+                return InitializeController(controllerType, logConfig: false, adbSnapshot, LinkOption.None);
             }, token: token, name: "截图控制器检测", catchException: true, shouldLog: false, noMessage: true);
 
-            var controllerConfig = GetCurrentInterfaceController();
-            var displayShortSide = controllerConfig?.DisplayShortSide;
-            var displayLongSide = controllerConfig?.DisplayLongSide;
-            var displayRaw = controllerConfig?.DisplayRaw;
-
-            if (displayLongSide != null && displayShortSide == null && displayRaw == null)
-                controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
-            if (displayShortSide != null && displayLongSide == null && displayRaw == null)
-                controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
-            if (displayRaw != null && displayShortSide == null && displayLongSide == null)
-                controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
+            if (controller == null)
+                return null;
+            ApplyScreenshotOptions(controller, GetCurrentInterfaceController());
         }
         catch (Exception ex)
         {
             LoggerHelper.Warning($"截图控制器初始化失败：{ex.Message}");
-            try
-            {
-                controller?.Dispose();
-            }
-            catch (Exception disposeEx)
-            {
-                LoggerHelper.Warning($"释放截图控制器失败：{disposeEx.Message}");
-            }
+            DisposeQuietly(controller, "截图控制器");
             return null;
         }
         try
@@ -1542,7 +1610,7 @@ public class MaaProcessor
             var linkStatus = controller.LinkStart().Wait();
             if (linkStatus != MaaJobStatus.Succeeded)
             {
-                controller.Dispose();
+                DisposeQuietly(controller, "截图控制器");
                 return null;
             }
 
@@ -1551,56 +1619,8 @@ public class MaaProcessor
         catch (Exception ex)
         {
             LoggerHelper.Warning($"截图控制器连接失败：{ex.Message}");
+            DisposeQuietly(controller, "截图控制器");
             return null;
-        }
-    }
-
-    private static void DisposeUninitializedHandles(MaaTasker? tasker, MaaController? controller, MaaResource? resource)
-    {
-        if (tasker != null)
-        {
-            try
-            {
-                tasker.Dispose();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"释放未完成初始化的 MaaTasker 失败：{ex.Message}");
-            }
-            return;
-        }
-
-        if (controller != null)
-        {
-            try
-            {
-                controller.Dispose();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"释放未完成初始化的 MaaController 失败：{ex.Message}");
-            }
-        }
-
-        if (resource != null)
-        {
-            try
-            {
-                resource.Dispose();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"释放未完成初始化的 MaaResource 失败：{ex.Message}");
-            }
         }
     }
 
@@ -1612,114 +1632,178 @@ public class MaaProcessor
         if (Design.IsDesignMode)
             return null;
 
+        var mainController = MaaTasker?.Controller;
+        if (mainController == null)
+            return null;
+        _adbControllerSnapshots.TryGetValue(mainController, out var adbSnapshot);
+        var controllerType = adbSnapshot != null ? MaaControllerTypes.Adb : ViewModel?.CurrentController ?? MaaControllerTypes.Adb;
+        if (controllerType == MaaControllerTypes.Adb && adbSnapshot == null)
+            return null;
+
         MaaResource? maaResource = null;
-        MaaController? controller = null;
-        MaaTasker? tasker = null;
-        var succeeded = false;
         try
         {
-            try
+            // var currentResource = ViewModel?.CurrentResources
+            //     .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
+            // var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
+            // resources = resources.Select(Path.GetFullPath).ToList();
+
+            var resources = new List<string>();
+            var controllerConfig = GetCurrentInterfaceController();
+
+            if (controllerConfig?.AttachResourcePath != null)
             {
-                // var currentResource = ViewModel?.CurrentResources
-                //     .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
-                // var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
-                // resources = resources.Select(Path.GetFullPath).ToList();
-
-                var resources = new List<string>();
-                var controllerConfig = GetCurrentInterfaceController();
-
-                if (controllerConfig?.AttachResourcePath != null)
+                var attachedPaths = MaaInterface.ReplacePlaceholder(controllerConfig.AttachResourcePath, AppPaths.DataRoot);
+                if (attachedPaths != null)
                 {
-                    var attachedPaths = MaaInterface.ReplacePlaceholder(controllerConfig.AttachResourcePath, AppPaths.DataRoot);
-                    if (attachedPaths != null)
-                    {
-                        resources.AddRange(attachedPaths.Select(Path.GetFullPath));
-                    }
+                    resources.AddRange(attachedPaths.Select(Path.GetFullPath));
                 }
-
-                maaResource = await TaskManager.RunTaskAsync(() =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (resources.Count > 0)
-                    {
-                        return new MaaResource(resources);
-                    }
-                    return new MaaResource();
-                }, token: token, name: "截图资源检测", catchException: true, shouldLog: false, noMessage: true);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"截图任务资源初始化失败：{ex.Message}");
-                return null;
             }
 
-            try
-            {
-                controller = await TaskManager.RunTaskAsync(() =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: false);
-                }, token: token, name: "截图控制器检测", catchException: true, shouldLog: false, noMessage: true);
-
-                if (controller == null)
-                {
-                    LoggerHelper.Warning("截图任务控制器初始化结果为空。");
-                    return null;
-                }
-
-                var controllerConfig = GetCurrentInterfaceController();
-                var displayShortSide = controllerConfig?.DisplayShortSide;
-                var displayLongSide = controllerConfig?.DisplayLongSide;
-                var displayRaw = controllerConfig?.DisplayRaw;
-
-                if (displayLongSide != null && displayShortSide == null && displayRaw == null)
-                    controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
-                if (displayShortSide != null && displayLongSide == null && displayRaw == null)
-                    controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
-                if (displayRaw != null && displayShortSide == null && displayLongSide == null)
-                    controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"截图任务控制器初始化失败：{ex.Message}");
-                return null;
-            }
-
-            try
+            maaResource = await TaskManager.RunTaskAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-
-                tasker = new MaaTasker
+                if (resources.Count > 0)
                 {
-                    Controller = controller,
-                    Resource = maaResource,
-                    Toolkit = MaaProcessor.Toolkit,
-                    Global = MaaProcessor.Global,
-                    DisposeOptions = DisposeOptions.All,
-                };
-
-                // ConfigureScreenshotTasker(tasker);
-
-                var linkStatus = tasker.Controller?.LinkStart().Wait();
-                if (linkStatus != MaaJobStatus.Succeeded)
-                {
-                    return null;
+                    return new MaaResource(resources);
                 }
+                return new MaaResource();
+            }, token: token, name: "截图资源检测", catchException: true, shouldLog: false, noMessage: true);
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"截图任务资源初始化失败：{ex.Message}");
+            return null;
+        }
 
-                succeeded = true;
-                return tasker;
-            }
-            catch (Exception ex)
+        if (maaResource == null)
+        {
+            LoggerHelper.Warning("截图任务资源初始化结果为空。");
+            return null;
+        }
+
+        MaaController? controller = null;
+        try
+        {
+            controller = await TaskManager.RunTaskAsync(() =>
             {
-                LoggerHelper.Warning($"截图任务执行器初始化失败：{ex.Message}");
+                token.ThrowIfCancellationRequested();
+                return InitializeController(controllerType, logConfig: false, adbSnapshot, LinkOption.None);
+            }, token: token, name: "截图控制器检测", catchException: true, shouldLog: false, noMessage: true);
+
+            if (controller == null)
+            {
+                LoggerHelper.Warning("截图任务控制器初始化结果为空。");
+                DisposeQuietly(maaResource, "截图资源");
                 return null;
             }
+
+            ApplyScreenshotOptions(controller, GetCurrentInterfaceController());
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"截图任务控制器初始化失败：{ex.Message}");
+            DisposeQuietly(controller, "截图控制器");
+            DisposeQuietly(maaResource, "截图资源");
+            return null;
+        }
+
+        // Each failed attempt used to leak one native tasker, controller and resource (one worker
+        // thread each). The live view retries every frame while the game is down, so a pipeline
+        // restart exhausted the 4096 threads/process limit in about a minute and
+        // MaaTaskerCreate aborted the whole app. Keep a reference to every native object from the
+        // moment it exists, and release all of them on every failure path.
+        MaaTasker? tasker = null;
+        var initialized = false;
+        try
+        {
+            token.ThrowIfCancellationRequested();
+
+            // Hold the tasker reference before assigning optional properties or real bindings.
+            tasker = new MaaTasker
+            {
+                Controller = MaaController.Null,
+                Resource = MaaResource.Null,
+                DisposeOptions = DisposeOptions.None,
+            };
+            tasker.Toolkit = MaaProcessor.Toolkit;
+            tasker.Global = MaaProcessor.Global;
+            tasker.Resource = maaResource;
+            tasker.Controller = controller;
+            tasker.DisposeOptions = DisposeOptions.All;
+
+            // ConfigureScreenshotTasker(tasker);
+
+            var linkStatus = tasker.Controller?.LinkStart().Wait();
+            if (linkStatus != MaaJobStatus.Succeeded)
+            {
+                return null;
+            }
+
+            if (!await WaitForScreenshotFrameAsync(tasker, token))
+            {
+                LoggerHelper.Warning("截图控制器已连接，但首帧缓存仍为空。");
+                return null;
+            }
+
+            initialized = true;
+            return tasker;
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"截图任务执行器初始化失败：{ex.Message}");
+            return null;
         }
         finally
         {
-            if (!succeeded)
-                DisposeUninitializedHandles(tasker, controller, maaResource);
+            if (!initialized)
+            {
+                if (tasker != null)
+                {
+                    // Keep child ownership here so one failed disposal cannot skip the other handles.
+                    tasker.DisposeOptions = DisposeOptions.None;
+                    DisposeQuietly(tasker, "截图任务执行器");
+                }
+                DisposeQuietly(controller, "截图控制器");
+                DisposeQuietly(maaResource, "截图资源");
+            }
         }
+    }
+
+    private static void DisposeQuietly(IDisposable? disposable, string name)
+    {
+        if (disposable == null)
+            return;
+        try
+        {
+            disposable.Dispose();
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"释放{name}失败：{ex.Message}");
+        }
+    }
+
+    private static async Task<bool> WaitForScreenshotFrameAsync(MaaTasker tasker, CancellationToken token)
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            // LinkStart connects the controller but does not fill its image cache.
+            // Request a frame before reading the cache, otherwise a new screenshot
+            // controller can never finish initialization and is recreated repeatedly.
+            await Task.Run(() => tasker.Controller.Screencap().Wait(), token);
+            token.ThrowIfCancellationRequested();
+            using (var imageBuffer = new MaaImageBuffer())
+            {
+                if (tasker.GetCachedImage(imageBuffer) && !imageBuffer.IsEmpty)
+                    return true;
+            }
+
+            await Task.Delay(250, token);
+        }
+
+        return false;
     }
 
     private void ConfigureScreenshotTasker(MaaTasker tasker)
@@ -1763,7 +1847,7 @@ public class MaaProcessor
         MaaResource? maaResource = null;
         MaaController? controller = null;
         MaaTasker? tasker = null;
-        var succeeded = false;
+        var initialized = false;
         try
         {
             try
@@ -1805,7 +1889,9 @@ public class MaaProcessor
                 maaResource = await TaskManager.RunTaskAsync(() =>
                 {
                     token.ThrowIfCancellationRequested();
-                    return new MaaResource(resources);
+                    var resource = new MaaResource(resources);
+                    Instances.PerformanceUserControlModel.ChangeGpuOption(resource, Instances.PerformanceUserControlModel.GpuOption);
+                    return resource;
                 }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
                 {
                     HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
@@ -1813,9 +1899,6 @@ public class MaaProcessor
                     InvalidResource = true;
                     throw exception;
                 });
-
-                Instances.PerformanceUserControlModel.ChangeGpuOption(maaResource, Instances.PerformanceUserControlModel.GpuOption);
-
                 LoggerHelper.Info(
                     $"GPU acceleration: {(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterName : Instances.PerformanceUserControlModel.GpuOption.Device.ToString())}{(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? $",Adapter Id: {Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterId}" : "")}");
 
@@ -1862,16 +1945,7 @@ public class MaaProcessor
                     return (null, InvalidResource, ShouldRetry);
                 }
 
-                var controllerConfig = GetCurrentInterfaceController();
-                var displayShortSide = controllerConfig?.DisplayShortSide;
-                var displayLongSide = controllerConfig?.DisplayLongSide;
-                var displayRaw = controllerConfig?.DisplayRaw;
-                if (displayLongSide != null && displayShortSide == null && displayRaw == null)
-                    controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
-                if (displayShortSide != null && displayLongSide == null && displayRaw == null)
-                    controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
-                if (displayRaw != null && displayShortSide == null && displayLongSide == null)
-                    controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
+                ApplyScreenshotOptions(controller, GetCurrentInterfaceController());
             }
             catch (OperationCanceledException)
             {
@@ -1894,15 +1968,17 @@ public class MaaProcessor
             {
                 token.ThrowIfCancellationRequested();
 
-
                 tasker = new MaaTasker
                 {
-                    Controller = controller,
-                    Resource = maaResource,
-                    Toolkit = Toolkit,
-                    Global = Global,
-                    DisposeOptions = DisposeOptions.All,
+                    Controller = MaaController.Null,
+                    Resource = MaaResource.Null,
+                    DisposeOptions = DisposeOptions.None,
                 };
+                tasker.Toolkit = Toolkit;
+                tasker.Global = Global;
+                tasker.Resource = maaResource;
+                tasker.Controller = controller;
+                tasker.DisposeOptions = DisposeOptions.All;
 
                 // 尝试连接控制器，验证连接是否成功
                 // 这对于 Win32 控制器特别重要，因为当 HWnd 为 IntPtr.Zero 时，
@@ -1992,7 +2068,6 @@ public class MaaProcessor
                     }
                 }
                 RegisterCustomRecognitionsAndActions(tasker);
-                ViewModel?.SetConnected(true);
                 //  tasker.Utility.SetOption_Recording(ConfigurationManager.Maa.GetValue(ConfigurationKeys.Recording, false));
                 tasker.Global.SetOption_SaveDraw(ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveDraw, false));
                 tasker.Global.SetOption(GlobalOption.SaveOnError, ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveOnError, true));
@@ -2007,7 +2082,7 @@ public class MaaProcessor
                 if (!OperatingSystem.IsAndroid())
                     tasker.Callback += HandleCallBack;
                 ResetScreencapFailureLogFlags();
-                succeeded = true;
+                initialized = true;
                 return (tasker, InvalidResource, ShouldRetry);
             }
             catch (OperationCanceledException)
@@ -2029,8 +2104,17 @@ public class MaaProcessor
         }
         finally
         {
-            if (!succeeded)
-                DisposeUninitializedHandles(tasker, controller, maaResource);
+            if (!initialized)
+            {
+                if (tasker != null)
+                {
+                    // Keep child ownership here so one failed disposal cannot skip the other handles.
+                    tasker.DisposeOptions = DisposeOptions.None;
+                    DisposeQuietly(tasker, "任务执行器");
+                }
+                DisposeQuietly(controller, "控制器");
+                DisposeQuietly(maaResource, "资源");
+            }
         }
 
     }
@@ -2082,6 +2166,10 @@ public class MaaProcessor
         {
             jObject = new JObject();
         }
+
+        // 占位任务是 MFAA 自己的调度手段，不进遥测、识别回显与 focus 处理。
+        if (IsQueueHoldCallback(jObject))
+            return;
 
         var callbackName = jObject["name"]?.ToString() ?? string.Empty;
         var shouldTraceNodeEvent = ShouldTraceNodeEvent(jObject, args.Message);
@@ -2352,7 +2440,13 @@ public class MaaProcessor
         LoggerHelper.Error($"初始化控制器失败：title={title}, message={message}, reason={e.Message}", e);
     }
 
-    private MaaController InitializeController(MaaControllerTypes controllerType, bool logConfig)
+    /// <param name="link">
+    /// Screenshot paths pass <see cref="LinkOption.None"/> and link explicitly afterwards.
+    /// With <see cref="LinkOption.Start"/> the binding links inside the constructor and throws
+    /// after the native handle exists, so a failed link leaks a controller (and its worker thread)
+    /// that the caller can never dispose.
+    /// </param>
+    private MaaController InitializeController(MaaControllerTypes controllerType, bool logConfig, AdbControllerSnapshot? adbSnapshot = null, LinkOption? link = null)
     {
         ConnectToMAA(logConfig);
 
@@ -2376,23 +2470,27 @@ public class MaaProcessor
         switch (controllerType)
         {
             case MaaControllerTypes.Adb:
+                adbSnapshot ??= AdbControllerSnapshot.Capture(Config.AdbDevice);
                 if (logConfig)
                 {
                     LoggerHelper.Info($"设备名称：{Config.AdbDevice.Name}");
-                    LoggerHelper.Info($"ADB 路径：{Config.AdbDevice.AdbPath}");
-                    LoggerHelper.Info($"ADB 序列号：{Config.AdbDevice.AdbSerial}");
-                    LoggerHelper.Info($"截图模式：{Config.AdbDevice.ScreenCap}");
-                    LoggerHelper.Info($"输入模式：{Config.AdbDevice.Input}");
-                    LoggerHelper.Info($"控制器配置：{Config.AdbDevice.Config}");
+                    LoggerHelper.Info($"ADB 路径：{adbSnapshot.AdbPath}");
+                    LoggerHelper.Info($"ADB 序列号：{adbSnapshot.AdbSerial}");
+                    LoggerHelper.Info($"截图模式：{adbSnapshot.ScreenCap}");
+                    LoggerHelper.Info($"输入模式：{adbSnapshot.Input}");
+                    LoggerHelper.Info($"控制器配置：{adbSnapshot.Config}");
                 }
 
-                return new MaaAdbController(
-                    Config.AdbDevice.AdbPath,
-                    Config.AdbDevice.AdbSerial,
-                    Config.AdbDevice.ScreenCap, Config.AdbDevice.Input,
-                    !string.IsNullOrWhiteSpace(Config.AdbDevice.Config) ? Config.AdbDevice.Config : "{}",
-                    Path.Combine(AppPaths.InstallRoot, "libs", "MaaAgentBinary")
+                var adbController = new MaaAdbController(
+                    adbSnapshot.AdbPath,
+                    adbSnapshot.AdbSerial,
+                    adbSnapshot.ScreenCap, adbSnapshot.Input,
+                    adbSnapshot.Config,
+                    Path.Combine(AppPaths.InstallRoot, "libs", "MaaAgentBinary"),
+                    link ?? LinkOption.Start
                 );
+                _adbControllerSnapshots.Add(adbController, adbSnapshot);
+                return adbController;
 
             case MaaControllerTypes.PlayCover:
                 if (logConfig)
@@ -2401,7 +2499,7 @@ public class MaaProcessor
                     LoggerHelper.Info($"PlayCover BundleId：{Config.PlayCover.UUID}");
                 }
 
-                return new MaaPlayCoverController(Config.PlayCover.PlayCoverAddress, Config.PlayCover.UUID);
+                return new MaaPlayCoverController(Config.PlayCover.PlayCoverAddress, Config.PlayCover.UUID, link ?? LinkOption.Start);
 
             case MaaControllerTypes.MacOS:
                 if (logConfig)
@@ -2417,7 +2515,7 @@ public class MaaProcessor
                     Config.MacOSWindow.WindowId,
                     Config.MacOSWindow.ScreenCap,
                     Config.MacOSWindow.Input,
-                    Config.MacOSWindow.Link,
+                    link ?? Config.MacOSWindow.Link,
                     Config.MacOSWindow.Check);
 
             case MaaControllerTypes.WlRoots:
@@ -2431,7 +2529,7 @@ public class MaaProcessor
                 return new MaaWlRootsController(
                     Config.WlRoots.SocketPath,
                     Config.WlRoots.UseWin32VirtualKeyCodes,
-                    Config.WlRoots.Link,
+                    link ?? Config.WlRoots.Link,
                     Config.WlRoots.Check);
 
             case MaaControllerTypes.Gamepad:
@@ -2445,7 +2543,7 @@ public class MaaProcessor
                 }
 
                 return new MaaGamepadController(Config.DesktopWindow.HWnd, Config.Gamepad.Type,
-                    Config.Gamepad.ScreenCap, Config.DesktopWindow.Link, Config.DesktopWindow.Check);
+                    Config.Gamepad.ScreenCap, link ?? Config.DesktopWindow.Link, Config.DesktopWindow.Check);
 
             case MaaControllerTypes.Win32:
             default:
@@ -2463,7 +2561,7 @@ public class MaaProcessor
                 return new MaaWin32Controller(
                     Config.DesktopWindow.HWnd,
                     Config.DesktopWindow.ScreenCap, Config.DesktopWindow.Mouse, Config.DesktopWindow.KeyBoard,
-                    Config.DesktopWindow.Link,
+                    link ?? Config.DesktopWindow.Link,
                     Config.DesktopWindow.Check);
         }
     }
@@ -2749,10 +2847,7 @@ public class MaaProcessor
     private async Task<bool> RunPreTasksAsync(CancellationToken token)
     {
         if (Interface?.PreTask is not { Count: > 0 }) return false;
-        var controllerName = ViewModel?.GetCurrentControllerName()
-            ?? MaaInterfaceActivationHelper.ResolveControllerName(
-                Interface, ViewModel?.CurrentController ?? MaaControllerTypes.None)
-            ?? ViewModel?.CurrentController.ToJsonKey();
+        var controllerName = GetCurrentControllerNameForOptionMerge();
         var resourceName = ViewModel?.CurrentResource;
         var executed = false;
 
@@ -2801,7 +2896,6 @@ public class MaaProcessor
 
     private string BuildPreTaskOptionJson(IEnumerable<string> optionNames, string? controllerName, string? resourceName)
     {
-        var result = new JObject();
         var selected = ViewModel?.TaskItemViewModels
             .SelectMany(item => item.IsResourceOptionItem
                 ? item.ResourceItem?.SelectOptions ?? []
@@ -2811,30 +2905,7 @@ public class MaaProcessor
             .ToDictionary(group => group.Key, group => group.First())
             ?? new Dictionary<string, MaaInterface.MaaInterfaceSelectOption>();
 
-        foreach (var name in optionNames)
-        {
-            if (Interface?.Option?.TryGetValue(name, out var definition) != true) continue;
-            if (!MaaInterfaceActivationHelper.IsOptionApplicable(Interface, definition, controllerName, resourceName)) continue;
-            selected.TryGetValue(name, out var value);
-            if (definition.IsCheckbox)
-                result[name] = JToken.FromObject(value?.SelectedCases ?? definition.DefaultCases ?? []);
-            else if (definition.IsInput || definition.IsHotkey)
-            {
-                var data = value?.Data ?? new Dictionary<string, string?>();
-                var defaults = definition.IsHotkey
-                    ? definition.Hotkeys?.ToDictionary(x => x.Name ?? string.Empty, x => x.Default ?? string.Empty)
-                    : definition.Inputs?.ToDictionary(x => x.Name ?? string.Empty, x => x.Default ?? string.Empty);
-                result[name] = JObject.FromObject(defaults == null
-                    ? data
-                    : defaults.Concat(data).GroupBy(x => x.Key).ToDictionary(x => x.Key, x => x.Last().Value));
-            }
-            else
-            {
-                var index = value?.Index ?? Math.Max(0, definition.Cases?.FindIndex(x => x.Name == definition.DefaultCase) ?? 0);
-                result[name] = definition.Cases?.ElementAtOrDefault(index)?.Name ?? definition.DefaultCase ?? string.Empty;
-            }
-        }
-        return result.ToString(Formatting.None);
+        return OptionParameterMerger.BuildPreTaskOptionJson(Interface, selected, optionNames, controllerName, resourceName);
     }
 
     public bool InitializeData(Collection<DragItemViewModel>? dragItem = null)
@@ -2884,12 +2955,8 @@ public class MaaProcessor
         if (!string.IsNullOrWhiteSpace(customTitle) || !string.IsNullOrWhiteSpace(fallback))
             Instances.RootViewModel.ShowCustomTitleAndFallBack(customTitle, fallback);
 
-        if (Interface != null)
-        {
-            AppendVersionLog(Interface.Version);
-            TasksSource.Clear();
-            LoadTasks(Interface.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem);
-        }
+        if (Interface != null) AppendVersionLog(Interface.Version);
+        if (!LoadTasks(Interface?.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem)) return false;
         return LoadTask();
     }
 
@@ -3157,8 +3224,7 @@ public class MaaProcessor
         if (ViewModel?.CurrentController != MaaControllerTypes.PlayCover)
             return;
 
-        var controller = Interface?.Controller?.FirstOrDefault(c =>
-            c.Type?.Equals("playcover", StringComparison.OrdinalIgnoreCase) == true);
+        var controller = GetCurrentInterfaceController();
 
         if (!string.IsNullOrWhiteSpace(controller?.PlayCover?.Uuid))
         {
@@ -3218,10 +3284,11 @@ public class MaaProcessor
     public const string NEW_SEPARATOR = "<|||>";
     public const string OLD_SEPARATOR = ":";
 
-    private void LoadTasks(List<MaaInterface.MaaInterfaceTask> tasks, IList<DragItemViewModel>? oldDrags = null)
+    private bool LoadTasks(List<MaaInterface.MaaInterfaceTask> tasks, IList<DragItemViewModel>? oldDrags = null)
     {
         _taskLoader ??= new TaskLoader(Interface, ViewModel!);
-        _taskLoader.LoadTasks(tasks, TasksSource, ref FirstTask, oldDrags);
+        _taskLoader.UpdateInterface(Interface);
+        return _taskLoader.LoadTasks(tasks, TasksSource, ref FirstTask, oldDrags);
     }
 
     private void ResetActionFailedCount()
@@ -3455,12 +3522,31 @@ public class MaaProcessor
         ProcessHelper.HardRestartAdb(Config.AdbDevice.AdbPath);
     }
 
-    public async Task TestConnecting()
+    public async Task ApplyConnectionTargetAsync(Func<bool> applyTarget)
     {
         await _connectionGate.WaitAsync();
         Interlocked.Exchange(ref _isConnecting, 1);
         try
         {
+            // 保存与连接共用同一锁；目标在 UI 线程完整发布后，才允许下一次连接开始。
+            var needsReset = await DispatcherHelper.RunOnMainThreadAsync(applyTarget);
+            if (needsReset)
+                await Task.Run(() => SetTasker());
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isConnecting, 0);
+            _connectionGate.Release();
+        }
+    }
+
+    public async Task TestConnecting(CancellationToken token = default)
+    {
+        await _connectionGate.WaitAsync(token);
+        Interlocked.Exchange(ref _isConnecting, 1);
+        try
+        {
+            token.ThrowIfCancellationRequested();
             if (ViewModel is { CurrentController: MaaControllerTypes.Win32, CurrentDevice: not null }
                 && !ViewModel.IsCurrentWin32WindowValid())
             {
@@ -3470,10 +3556,12 @@ public class MaaProcessor
                 await Task.Run(() => ViewModel.AutoDetectDevice(showToast: false));
             }
 
-            await GetTaskerAsync();
+            await GetTaskerAsync(token);
+            token.ThrowIfCancellationRequested();
             var task = MaaTasker?.Controller?.LinkStart();
             task?.Wait();
-            ViewModel?.SetConnected(task?.Status == MaaJobStatus.Succeeded);
+            ViewModel?.SetConnected(task?.Status == MaaJobStatus.Succeeded
+                && MatchesCurrentAdbSelection(MaaTasker?.Controller));
         }
         finally
         {
@@ -3517,16 +3605,35 @@ public class MaaProcessor
         if (InitializeData(currentTasks))
         {
             List<DragItemViewModel> tasks;
+            var retainCompletedStates = false;
+            IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks = [];
             if (dragItemViewModels == null)
             {
                 tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
+                // 上一轮队列被中止且仍有未完成任务时，从首个未完成任务续跑，
+                // 跳过的已完成任务在界面保留其完成徽标
+                tasks = FilterResumableTasks(tasks, out retainCompletedStates, out retainedCompletedTasks);
             }
             else
             {
-                tasks = FilterExecutableTasks(dragItemViewModels, ignoreCheckedState);
+                // Reloading may replace row objects and resource entries. Rebind each requested
+                // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
+                var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
+                var rebound = new List<DragItemViewModel>();
+                foreach (var requested in dragItemViewModels)
+                {
+                    var name = requested.InterfaceItem?.Name;
+                    var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
+                        && item.InterfaceItem?.Name == name).ToList();
+                    var occurrence = oldMatches.IndexOf(requested);
+                    var replacement = occurrence >= 0
+                        ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
+                    if (replacement != null) rebound.Add(replacement);
+                }
+                tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
             }
 
-            _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate);
+            _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
             return Task.CompletedTask;
         }
 
@@ -3557,11 +3664,12 @@ public class MaaProcessor
         });
     }
 
-    private async Task RunTaskChainAsync(List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate)
+    private async Task RunTaskChainAsync(List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate,
+        bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
         try
         {
-            await StartTask(tasks, onlyStart, checkUpdate);
+            await StartTask(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
         }
         catch (OperationCanceledException)
         {
@@ -3581,28 +3689,104 @@ public class MaaProcessor
 
     private List<DragItemViewModel> FilterExecutableTasks(IEnumerable<DragItemViewModel>? source, bool ignoreCheckedState = false)
     {
+        var candidates = source?.ToList() ?? [];
         var currentResourceName = ViewModel?.CurrentResource;
         var currentControllerName = ViewModel?.GetCurrentControllerName();
 
-        return source?
-                .Where(task =>
-                {
-                    if (task.IsResourceOptionItem)
-                    {
-                        return false;
-                    }
+        if (ViewModel?.IsTaskConfigurationValid != true || !InstanceConfiguration.IsTaskStateValid)
+            return [];
+        bool Applicable(MaaInterface.MaaInterfaceOption definition) =>
+            MaaInterfaceActivationHelper.IsOptionApplicable(Interface, definition, currentControllerName, currentResourceName);
+        bool Available(DragItemViewModel task)
+        {
+            var model = task.InterfaceItem;
+            var exists = model?.Entry != null && MFAAvalonia.ViewModels.UsersControls.Settings.AddTaskDialogViewModel.SpecialActionNames.Contains(model.Entry)
+                || Interface?.Task?.Any(definition => definition.Name == model?.Name) == true;
+            return exists && task.IsDefinitionAvailable
+                && task.SupportsResource(currentResourceName) && task.SupportsController(currentControllerName);
+        }
+        static string? InputError(MaaInterface.MaaInterfaceOption definition, MaaInterface.MaaInterfaceSelectOption value)
+        {
+            if (!definition.IsInput) return null;
+            var result = definition.ValidateAllInputs(value.Data);
+            return result.IsValid ? null : result.ErrorMessage;
+        }
+        if (Interface?.Option != null && (ViewModel?.TaskItemViewModels ?? [])
+            .Where(item => item.IsResourceOptionItem)
+            .Any(item => !OptionSelection.ValidateActive(Interface.Option, item.ResourceItem?.SelectOptions, out _, Applicable, InputError)))
+        {
+            LoggerHelper.Warning("全局或资源选项无效，已阻止任务执行，请在选项面板重新选择。");
+            var blockedNames = candidates.Where(task => !task.IsResourceOptionItem
+                    && Available(task)
+                    && (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null))
+                .Select(task => task.Name).ToList();
+            if (blockedNames.Count > 0)
+                AddLogByKey(LangKeys.TaskExecutionBlockedByOptions, BrushHelper.ConvertToBrush("DarkGoldenrod"),
+                    false, false, string.Join(", ", blockedNames));
+            return [];
+        }
+        return candidates.Where(task =>
+        {
+            if (task.IsResourceOptionItem) return false;
+            var model = task.InterfaceItem;
+            var isSupported = Available(task);
+            task.IsResourceSupported = task.SupportsResource(currentResourceName);
+            task.IsControllerSupported = task.SupportsController(currentControllerName);
+            task.IsTaskSupported = isSupported;
+            task.HasValidationError = false;
+            if (Interface?.Option != null && !OptionSelection.ValidateActive(Interface.Option, model?.Option, out _, Applicable, InputError))
+            {
+                task.HasValidationError = true;
+                LoggerHelper.Warning($"任务选项无效，已跳过：{model?.Name}");
+                if (isSupported && (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null))
+                    AddLogByKey(LangKeys.TaskSkippedInvalidOptions, BrushHelper.ConvertToBrush("DarkGoldenrod"),
+                        false, false, task.Name);
+                return false;
+            }
+            return (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null) && isSupported;
+        }).ToList();
+    }
 
-                    var isSupported = task.SupportsResource(currentResourceName)
-                        && task.SupportsController(currentControllerName);
+    /// <summary>
+    /// 续跑过滤：勾选的任务中存在非成功项（上一轮失败/中止/未执行，或本轮新增勾选）时，
+    /// 跳过<b>近期</b>已成功的任务，使本轮从首个未成功的任务开始。
+    /// 仅统计 12 小时内完成的成功项：运行状态驻留在应用进程内存中，
+    /// 跨天/长期挂机后的旧成功态不代表「本周期已完成」，不得据此跳过。
+    /// 勾选与上一轮完全一致且全部成功（或尚无任何运行状态）时不介入，行为与原先一致。
+    /// </summary>
+    private List<DragItemViewModel> FilterResumableTasks(List<DragItemViewModel> tasks,
+        out bool retainCompletedStates, out IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks)
+    {
+        retainCompletedStates = false;
+        retainedCompletedTasks = [];
+        if (tasks.Count == 0)
+            return tasks;
 
-                    task.IsResourceSupported = task.SupportsResource(currentResourceName);
-                    task.IsControllerSupported = task.SupportsController(currentControllerName);
-                    task.IsTaskSupported = isSupported;
+        // 用户可在 游戏设置 中关闭「重新启动队列时从上次未完成的任务继续」
+        if (!InstanceConfiguration.GetValue(ConfigurationKeys.ResumeInterruptedQueue, true))
+            return tasks;
 
-                    return (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null) && isSupported;
-                })
-                .ToList()
-            ?? new List<DragItemViewModel>();
+        static bool RecentlySucceeded(DragItemViewModel task) =>
+            task.RunState == TaskRunState.Succeeded
+            && task.RunCompletedAt is { } t
+            && DateTimeOffset.UtcNow - t <= TimeSpan.FromHours(12);
+
+        var hasUnfinished = tasks.Any(task => !RecentlySucceeded(task));
+        if (!hasUnfinished)
+            return tasks;
+
+        var completed = tasks.Where(RecentlySucceeded).ToList();
+        if (completed.Count == 0)
+            return tasks;
+
+        retainCompletedStates = true;
+        retainedCompletedTasks = completed;
+        var completedNames = string.Join("、", completed.Select(task => task.InterfaceItem?.Name ?? task.Name));
+        var nextTask = tasks.First(task => !RecentlySucceeded(task));
+        var nextName = nextTask.InterfaceItem?.Name ?? nextTask.Name;
+        LoggerHelper.Info(
+            $"续跑：勾选中存在未成功任务，跳过近期已成功的 {completed.Count} 个任务（{completedNames}），本轮从「{nextName}」开始");
+        return tasks.Where(task => !RecentlySucceeded(task)).ToList();
     }
 
     public CancellationTokenSource? CancellationTokenSource
@@ -3613,10 +3797,12 @@ public class MaaProcessor
     private DateTime? _startTime;
     private List<DragItemViewModel> _tempTasks = [];
 
-    public async Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart = false, bool checkUpdate = false)
+    public async Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart = false, bool checkUpdate = false,
+        bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
         using var logScope = BeginInstanceLogScope("ExecuteTaskQueue", "Worker");
         ResetActionFailedCount();
+        ResetQueueHoldRunState();
         Interlocked.Exchange(ref _stopCompletionMessageHandled, 0);
         Status = MFATask.MFATaskStatus.NOT_STARTED;
         CancellationTokenSource = new CancellationTokenSource();
@@ -3644,7 +3830,7 @@ public class MaaProcessor
         {
             tasks ??= new List<DragItemViewModel>();
             _tempTasks = tasks;
-            runId = ViewModel?.BeginTaskRun(tasks) ?? 0;
+            runId = ViewModel?.BeginTaskRun(tasks, retainCompletedStates, retainedCompletedTasks) ?? 0;
             LoggerHelper.Info($"准备执行任务队列：任务数量={tasks.Count}");
             var taskAndParams = tasks.Select((task, index) => CreateNodeAndParam(task, index + 1, runId)).ToList();
             InitializeConnectionTasksAsync(token);
@@ -3680,11 +3866,15 @@ public class MaaProcessor
             await TaskManager.RunTaskAsync(async () =>
             {
                 var queueResult = await ExecuteTasks(token);
+                // 完成提示、完成后操作与 --quit-after-run 都排在 Stop 之后，先让窗口收尾完成。
+                await ReleaseQueueHoldAndWaitAsync("queue_end", token);
                 Stop(Status, true, onlyStart, queueCompleted: queueResult.QueueCompleted);
             }, token: token, name: "启动任务");
         }
         finally
         {
+            // 取消、异常等提前退出的路径同样不能留下占位。
+            await ReleaseQueueHoldAndWaitAsync("queue_exit", token);
             if (!onlyStart)
             {
                 TelemetryService.FinishRun(InstanceId, Status);
@@ -3701,6 +3891,11 @@ public class MaaProcessor
         var completedWithFailures = false;
         while (!token.IsCancellationRequested && TaskQueue.TryDequeue(out var task))
         {
+            // 占位只跨「MaaFW 任务 → MaaFW 任务」的边界。进入 modal 等待或非 MaaFW 任务（前后置脚本、检查更新）前先放行，
+            // 让内核按队列结束收尾，弹窗与脚本面对的是已恢复的窗口。
+            if (_isWaitingForModal || task.Type != MFATask.MFATaskType.MAAFW)
+                await ReleaseQueueHoldAndWaitAsync(_isWaitingForModal ? "modal" : "non_maafw_task", token);
+
             // 等待 modal 弹窗确认（display=modal 时任务队列暂停推进）
             while (_isWaitingForModal && !token.IsCancellationRequested)
             {
@@ -3749,237 +3944,28 @@ public class MaaProcessor
         public long RunId { get; set; }
     }
 
-    private void UpdateTaskDictionary(ref MaaToken taskModels,
-        List<MaaInterface.MaaInterfaceSelectOption>? options,
+    private static void MergeAdvancedParams(MaaToken taskModels,
         List<MaaInterface.MaaInterfaceSelectAdvanced>? advanceds)
     {
-        // Instance.NodeDictionary = Instance.NodeDictionary.MergeMaaNodes(taskModels);
-        if (options != null)
-        {
-            ProcessOptions(ref taskModels, options);
-        }
+        if (advanceds == null)
+            return;
 
-        if (advanceds != null)
+        foreach (var selectAdvanced in advanceds)
         {
-            foreach (var selectAdvanced in advanceds)
+            if (Interface?.Advanced?.TryGetValue(selectAdvanced.Name ?? string.Empty, out var interfaceAdvanced) == true)
             {
-                if (Interface?.Advanced?.TryGetValue(selectAdvanced.Name ?? string.Empty, out var interfaceAdvanced) == true)
-                {
-                    var inputValues = selectAdvanced.Data
-                        .Where(kv => kv.Value != null)
-                        .ToDictionary(kv => kv.Key, kv => kv.Value!);
-                    selectAdvanced.PipelineOverride = interfaceAdvanced.GenerateProcessedPipeline(inputValues);
-                }
-
-                if (!string.IsNullOrWhiteSpace(selectAdvanced.PipelineOverride) && selectAdvanced.PipelineOverride != "{}")
-                {
-                    var param = DeserializePipelineOverrideJsonc(selectAdvanced.PipelineOverride);
-                    //       Instance.NodeDictionary = Instance.NodeDictionary.MergeMaaNodes(param);
-                    taskModels.Merge(param);
-                }
-            }
-        }
-    }
-
-    /// <summary>
-    /// 处理 option 列表（支持 select/switch/input 类型及子配置项）
-    /// </summary>
-    /// <param name="taskModels">任务参数</param>
-    /// <param name="allOptions">任务的所有 option 列表</param>
-    /// <param name="optionNamesToProcess">要处理的 option 名称列表（null 表示处理所有直接引用的 options）</param>
-    /// <param name="processedOptions">已处理的 option 名称（避免重复处理）</param>
-    private void ProcessOptions(
-        ref MaaToken taskModels,
-        List<MaaInterface.MaaInterfaceSelectOption> allOptions,
-        List<string>? optionNamesToProcess = null,
-        HashSet<string>? processedOptions = null)
-    {
-        processedOptions ??= new HashSet<string>();
-        var currentControllerName = GetCurrentControllerNameForOptionMerge();
-        var currentResourceName = ViewModel?.CurrentResource;
-
-        // 确定要处理的 options
-        IEnumerable<MaaInterface.MaaInterfaceSelectOption> optionsToProcess;
-
-        if (optionNamesToProcess == null)
-        {
-            // 根级调用：处理所有 options（按顺序）
-            optionsToProcess = allOptions;
-        }
-        else
-        {
-            // 递归调用：只处理指定名称的 options
-            optionsToProcess = allOptions.Where(o => optionNamesToProcess.Contains(o.Name ?? string.Empty));
-        }
-
-        foreach (var selectOption in optionsToProcess)
-        {
-            var optionName = selectOption.Name ?? string.Empty;
-
-            // 避免重复处理同一个 option
-            if (processedOptions.Contains(optionName))
-                continue;
-
-            processedOptions.Add(optionName);
-
-            if (Interface?.Option?.TryGetValue(optionName, out var interfaceOption) != true)
-                continue;
-
-            // v2.3.1: 不适用于当前 controller/resource 的 option 视为未激活，
-            // 它自身及其子 option 都不参与 pipeline_override 合并。
-            if (!MaaInterfaceActivationHelper.IsOptionApplicable(
-                    Interface,
-                    interfaceOption,
-                    currentControllerName,
-                    currentResourceName))
-            {
-                continue;
+                var inputValues = selectAdvanced.Data
+                    .Where(kv => kv.Value != null)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value!);
+                selectAdvanced.PipelineOverride = interfaceAdvanced.GenerateProcessedPipeline(inputValues);
             }
 
-            // 处理 checkbox 类型（多选，任务 10）
-            if (interfaceOption.IsCheckbox && interfaceOption.Cases != null)
+            if (!string.IsNullOrWhiteSpace(selectAdvanced.PipelineOverride) && selectAdvanced.PipelineOverride != "{}")
             {
-                var selectedCases = selectOption.SelectedCases ?? new List<string>();
-                // 按 cases 定义顺序合并所有选中 case 的 pipeline_override
-                foreach (var caseItem in interfaceOption.Cases)
-                {
-                    if (caseItem.Name != null && selectedCases.Contains(caseItem.Name))
-                    {
-                        if (caseItem.PipelineOverride != null)
-                        {
-                            taskModels.Merge(caseItem.PipelineOverride);
-                        }
-
-                        // 递归处理被选中 case 的子配置项
-                        if (caseItem.Option != null && caseItem.Option.Count > 0)
-                        {
-                            var unprocessedSubOptionNames = caseItem.Option
-                                .Where(name => !processedOptions.Contains(name))
-                                .ToList();
-
-                            if (unprocessedSubOptionNames.Count > 0 && selectOption.SubOptions != null)
-                            {
-                                var subOptionsToProcess = selectOption.SubOptions
-                                    .Where(s => unprocessedSubOptionNames.Contains(s.Name ?? string.Empty))
-                                    .ToList();
-
-                                if (subOptionsToProcess.Count > 0)
-                                {
-                                    ProcessOptions(ref taskModels, subOptionsToProcess, unprocessedSubOptionNames, processedOptions);
-                                }
-                            }
-
-                            var missingSubOptionNames = unprocessedSubOptionNames
-                                .Where(name => !processedOptions.Contains(name))
-                                .ToList();
-
-                            if (missingSubOptionNames.Count > 0)
-                            {
-                                var defaultSubOptions = CreateDefaultSelectOptions(missingSubOptionNames);
-                                if (defaultSubOptions.Count > 0)
-                                {
-                                    ProcessOptions(ref taskModels, defaultSubOptions, missingSubOptionNames, processedOptions);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // 处理 input 类型
-            else if (interfaceOption.IsInput)
-            {
-                if ((selectOption.Data == null || selectOption.Data.Count == 0) && interfaceOption.Inputs is { Count: > 0 })
-                {
-                    selectOption.Data = interfaceOption.Inputs
-                        .Where(input => !string.IsNullOrEmpty(input.Name))
-                        .ToDictionary(input => input.Name!, input => input.Default ?? string.Empty);
-                }
-
-                // 运行前始终按最新 Data 重建，避免 UI 某些路径未刷新缓存时继续使用旧值。
-                string? pipelineOverride = selectOption.PipelineOverride;
-                if (selectOption.Data != null && interfaceOption.PipelineOverride != null)
-                {
-                    pipelineOverride = interfaceOption.GenerateProcessedPipeline(
-                        selectOption.Data.Where(kv => kv.Value != null)
-                            .ToDictionary(kv => kv.Key, kv => kv.Value!));
-                    selectOption.PipelineOverride = pipelineOverride;
-                }
-
-                if (!string.IsNullOrWhiteSpace(pipelineOverride) && pipelineOverride != "{}")
-                {
-                    var param = DeserializePipelineOverrideJsonc(pipelineOverride);
-                    taskModels.Merge(param);
-                }
-            }
-            // 处理 select/switch 类型
-            else if (selectOption.Index is int index
-                     && interfaceOption.Cases is { } cases
-                     && index >= 0
-                     && index < cases.Count)
-            {
-                var selectedCase = cases[index];
-
-                // 合并当前 case 的 pipeline_override
-                if (selectedCase.PipelineOverride != null)
-                {
-                    taskModels.Merge(selectedCase.PipelineOverride);
-                }
-
-                // 只递归处理被选中 case 的子配置项（且未被处理过的）
-                if (selectedCase.Option != null && selectedCase.Option.Count > 0)
-                {
-                    // 过滤掉已处理的
-                    var unprocessedSubOptionNames = selectedCase.Option
-                        .Where(name => !processedOptions.Contains(name))
-                        .ToList();
-
-                    if (unprocessedSubOptionNames.Count > 0 && selectOption.SubOptions != null)
-                    {
-                        // 从 selectOption.SubOptions 中获取子选项（已保存的用户选择值）
-                        var subOptionsToProcess = selectOption.SubOptions
-                            .Where(s => unprocessedSubOptionNames.Contains(s.Name ?? string.Empty))
-                            .ToList();
-
-                        if (subOptionsToProcess.Count > 0)
-                        {
-                            ProcessOptions(ref taskModels, subOptionsToProcess, unprocessedSubOptionNames, processedOptions);
-                        }
-                    }
-
-                    var missingSubOptionNames = unprocessedSubOptionNames
-                        .Where(name => !processedOptions.Contains(name))
-                        .ToList();
-
-                    if (missingSubOptionNames.Count > 0)
-                    {
-                        var defaultSubOptions = CreateDefaultSelectOptions(missingSubOptionNames);
-                        if (defaultSubOptions.Count > 0)
-                        {
-                            ProcessOptions(ref taskModels, defaultSubOptions, missingSubOptionNames, processedOptions);
-                        }
-                    }
-                }
+                var param = OptionParameterMerger.DeserializePipelineOverrideJsonc(selectAdvanced.PipelineOverride);
+                taskModels.Merge(param);
             }
         }
-    }
-
-    private List<MaaInterface.MaaInterfaceSelectOption> CreateDefaultSelectOptions(IEnumerable<string> optionNames)
-    {
-        var result = new List<MaaInterface.MaaInterfaceSelectOption>();
-        foreach (var optionName in optionNames.Distinct())
-        {
-            if (string.IsNullOrWhiteSpace(optionName) || Interface?.Option?.ContainsKey(optionName) != true)
-                continue;
-
-            var option = new MaaInterface.MaaInterfaceSelectOption
-            {
-                Name = optionName
-            };
-            TaskLoader.SetDefaultOptionValue(Interface, option);
-            result.Add(option);
-        }
-
-        return result;
     }
 
     private string SerializeTaskParams(MaaToken taskModels)
@@ -4012,17 +3998,13 @@ public class MaaProcessor
         })).ToMaaToken();
 
         // PI v2.3.0 合并顺序：global_option < resource.option < controller.option < task.option
-        // 1. 合并全局选项（global_option，最低优先级）
-        MergeGlobalOptionParams(ref taskModels);
-
-        // 2. 合并当前资源的全局选项参数（resource.option）
-        MergeResourceOptionParams(ref taskModels);
-
-        // 3. 合并当前控制器的选项参数（controller.option）
-        MergeControllerOptionParams(ref taskModels);
-
-        // 4. 合并任务自身的 option（task.option，最高优先级）
-        UpdateTaskDictionary(ref taskModels, task.InterfaceItem?.Option, task.InterfaceItem?.Advanced);
+        OptionParameterMerger.MergeScopes(taskModels, Interface,
+            GetCurrentControllerNameForOptionMerge(), ViewModel?.CurrentResource,
+            Interface?.GlobalSelectOptions,
+            GetCurrentResourceSelectOptions(),
+            GetCurrentInterfaceController()?.SelectOptions,
+            task.InterfaceItem?.Option);
+        MergeAdvancedParams(taskModels, task.InterfaceItem?.Advanced);
 
         var taskParams = SerializeTaskParams(taskModels);
         // var settings = new JsonSerializerSettings
@@ -4035,7 +4017,9 @@ public class MaaProcessor
         //
         // var tasks = JsonConvert.DeserializeObject<Dictionary<string, MaaNode>>(json, settings);
         // tasks = tasks.MergeMaaNodes(taskModels);
-        LoggerHelper.Info($"[任务管线合并] 任务#{index} 名称=[{task.Name ?? task.InterfaceItem?.Name ?? "<未命名>"}] 入口=[{task.InterfaceItem?.Entry ?? "<空>"}] 参数={taskParams}");
+        var logParams = Interface?.Option?.Values.Any(option => option.Inputs?.Any(input => input.IsPassword) == true) == true
+            ? "[REDACTED]" : taskParams;
+        LoggerHelper.Info($"[任务管线合并] 任务#{index} 名称=[{task.Name ?? task.InterfaceItem?.Name ?? "<未命名>"}] 入口=[{task.InterfaceItem?.Entry ?? "<空>"}] 参数={logParams}");
         return new NodeAndParam
         {
             Index = index,
@@ -4050,21 +4034,9 @@ public class MaaProcessor
     }
 
     /// <summary>
-    /// 合并全局选项参数（global_option，最低优先级）
+    /// 当前资源的 resource.option 取值：优先任务列表中资源设置项的用户选择
     /// </summary>
-    private void MergeGlobalOptionParams(ref MaaToken taskModels)
-    {
-        var globalSelectOptions = Interface?.GlobalSelectOptions;
-        if (globalSelectOptions == null || globalSelectOptions.Count == 0)
-            return;
-
-        ProcessOptions(ref taskModels, globalSelectOptions);
-    }
-
-    /// <summary>
-    /// 合并当前资源的全局选项参数到任务参数中（resource.option）
-    /// </summary>
-    private void MergeResourceOptionParams(ref MaaToken taskModels)
+    private List<MaaInterface.MaaInterfaceSelectOption>? GetCurrentResourceSelectOptions()
     {
         // 获取当前资源
         var currentResourceName = ViewModel?.CurrentResource;
@@ -4072,37 +4044,18 @@ public class MaaProcessor
             .FirstOrDefault(r => r.Name == currentResourceName);
 
         if (currentResource?.SelectOptions == null || currentResource.SelectOptions.Count == 0)
-            return;
+            return null;
 
         // 查找任务列表中的资源设置项，获取用户选择的值
         var resourceOptionItem = ViewModel?.TaskItemViewModels
             .FirstOrDefault(t => t.IsResourceOptionItem && t.ResourceItem?.Name == currentResourceName);
 
-        var selectOptions = resourceOptionItem?.ResourceItem?.SelectOptions ?? currentResource.SelectOptions;
-
-        // 处理资源的全局选项
-        ProcessOptions(ref taskModels, selectOptions);
-    }
-
-    /// <summary>
-    /// 合并当前控制器的选项参数（controller.option）
-    /// </summary>
-    private void MergeControllerOptionParams(ref MaaToken taskModels)
-    {
-        var controllerConfig = GetCurrentInterfaceController();
-
-        var selectOptions = controllerConfig?.SelectOptions;
-        if (selectOptions == null || selectOptions.Count == 0)
-            return;
-
-        ProcessOptions(ref taskModels, selectOptions);
+        return resourceOptionItem?.ResourceItem?.SelectOptions ?? currentResource.SelectOptions;
     }
 
     private string? GetCurrentControllerNameForOptionMerge()
     {
-        var controllerType = ViewModel?.CurrentController ?? MaaControllerTypes.None;
-        return MaaInterfaceActivationHelper.ResolveControllerName(Interface, controllerType)
-            ?? controllerType.ToJsonKey();
+        return ViewModel?.GetCurrentControllerName() ?? GetCurrentInterfaceController()?.Name;
     }
 
     private void InitializeConnectionTasksAsync(CancellationToken token)
@@ -4115,6 +4068,7 @@ public class MaaProcessor
         TaskQueue.Enqueue(CreateMFATask(LangKeys.Connection.ToLocalization(), async () =>
         {
             await HandleDeviceConnectionAsync(token);
+            LoggerHelper.Info($"[TaskTargetReady] {DescribeAdbConnectionTarget()}");
         }));
 
         TaskQueue.Enqueue(CreateMFATask(LangKeys.PerformanceBenchmark.ToLocalization(), async () =>
@@ -4156,7 +4110,7 @@ public class MaaProcessor
                 SetTasker();
             }
 
-            if (ViewModel?.IsConnected == true && MaaTasker?.Controller?.IsConnected == true)
+            if (ViewModel?.IsConnected == true && HasReusableMainTasker())
             {
                 return;
             }
@@ -4420,11 +4374,107 @@ public class MaaProcessor
     {
         if (maa == null || task == null) return MaaJobStatus.Invalid;
 
+        // Bootstrap the first boundary before posting a potentially instant
+        // real task. Later boundaries are already protected by the previous hold.
+        if (ShouldUseQueueHold(maa) && _queueHold.Outstanding == null)
+            _queueHold.Replace(PostQueueHold(maa, param));
         var job = maa.AppendTask(task, param ?? "{}");
+        // 先投真任务、再投它的占位、最后放行上一个占位：内核在任务之间看到的队列始终不空。
+        // 真任务没投进去时保留上一个占位，由下一个真任务或队列收尾放行。
+        if (job.Id != 0)
+            _queueHold.Replace(ShouldUseQueueHold(maa) ? PostQueueHold(maa, param) : null);
         TelemetryService.SetActiveTaskId(InstanceId, job.Id);
         return await TaskManager.RunTaskAsync(() => job.Wait(), token, (ex) => throw ex,
             name: "队列任务", catchException: true, shouldLog: false);
     }
+
+    #region 队列占位任务
+
+    // 设为 0/false/off 可在不换构建的前提下关闭占位，供现场对照。
+    private static readonly bool QueueHoldDisabledByEnvironment =
+        Environment.GetEnvironmentVariable("MFAA_QUEUE_HOLD") is { } queueHoldSwitch
+        && (queueHoldSwitch == "0"
+            || queueHoldSwitch.Equals("false", StringComparison.OrdinalIgnoreCase)
+            || queueHoldSwitch.Equals("off", StringComparison.OrdinalIgnoreCase));
+
+    private readonly QueueHoldCoordinator _queueHold = new();
+    private MaaTasker? _queueHoldTasker;
+    private int _queueHoldAnnounced;
+    private int _queueHoldPostFailureLogged;
+
+    /// <summary>
+    /// 只在 Win32 控制器启用：伪最小化随 inactive 撤销的问题只存在于 Win32；
+    /// 占位动作也只在成功注册过它的 Tasker 上投递。
+    /// </summary>
+    private bool ShouldUseQueueHold(MaaTasker maa)
+    {
+        return !QueueHoldDisabledByEnvironment
+            && OperatingSystem.IsWindows()
+            && ViewModel?.CurrentController == MaaControllerTypes.Win32
+            && ReferenceEquals(maa, _queueHoldTasker);
+    }
+
+    private QueueHoldTicket? PostQueueHold(MaaTasker maa, string? param)
+    {
+        var ticket = _queueHold.TryPost(
+            (entry, pipelineOverride) => maa.AppendTask(entry, pipelineOverride).Id,
+            () => maa.IsRunning,
+            param,
+            out var failure);
+        if (ticket == null)
+        {
+            if (Interlocked.Exchange(ref _queueHoldPostFailureLogged, 1) == 0)
+                LoggerHelper.Warning($"队列占位任务投递失败，本次任务边界按原行为收尾：{failure}");
+            return null;
+        }
+
+        if (Interlocked.Exchange(ref _queueHoldAnnounced, 1) == 0)
+            LoggerHelper.Info("队列占位已启用：任务之间保持 Tasker 运行，队列结束时统一收尾。");
+        return ticket;
+    }
+
+    private void ResetQueueHoldRunState()
+    {
+        Interlocked.Exchange(ref _queueHoldAnnounced, 0);
+        Interlocked.Exchange(ref _queueHoldPostFailureLogged, 0);
+    }
+
+    /// <summary>
+    /// 放行当前占位并等内核收尾（队列为空时含一次 inactive）。
+    /// 已取消时只放行不等待：停止流程会等内核停稳，这里再等只会推迟 IsTaskRunActive 清零、挡住紧接着的重新启动。
+    /// </summary>
+    private async Task ReleaseQueueHoldAndWaitAsync(string reason, CancellationToken token)
+    {
+        var ticket = _queueHold.ReleaseOutstanding();
+        if (ticket == null || token.IsCancellationRequested)
+            return;
+
+        if (!await QueueHoldCoordinator.WaitForExitAsync(ticket, QueueHold.ExitWaitTimeout, TimeSpan.FromMilliseconds(20), token)
+            && !token.IsCancellationRequested)
+        {
+            LoggerHelper.Warning($"放行队列占位后等待 Tasker 空闲失败（{reason}）：seq={ticket.Seq}, task_id={ticket.JobId}，停止任务执行器");
+            // Do not report successful completion while the window may still
+            // be held inactive. Stop explicitly and let the normal failure path run.
+            Status = MFATask.MFATaskStatus.STOPPED;
+            CancellationTokenSource.SafeCancel();
+            try
+            {
+                await Task.Run(() => MaaTasker?.Stop().Wait());
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Error("队列占位收尾失败", ex);
+            }
+        }
+    }
+
+    private static bool IsQueueHoldCallback(JObject details)
+    {
+        return QueueHold.IsHoldNode(details["name"]?.ToString())
+            || QueueHold.IsHoldNode(details["entry"]?.ToString());
+    }
+
+    #endregion
 
     async private Task RunScript(string str = "Prescript")
     {
@@ -4575,6 +4625,8 @@ public class MaaProcessor
                         }
 
                     }
+                    // 停止已清掉排队的占位、正在跑的占位也已自行退出；这里只清理登记。
+                    _queueHold.ReleaseOutstanding();
                     HandleStopResult(status, stopResult, onlyStart, queueCompleted, action, isUpdateRelated);
                     DispatcherHelper.PostOnMainThread(() =>
                     {
@@ -5033,6 +5085,35 @@ public class MaaProcessor
         return null;
     }
 
+    private static void ApplyScreenshotOptions(MaaController controller, MaaInterface.MaaResourceController? controllerConfig)
+    {
+        var displayShortSide = controllerConfig?.DisplayShortSide;
+        var displayLongSide = controllerConfig?.DisplayLongSide;
+        var displayRaw = controllerConfig?.DisplayRaw;
+        var displayExpand = controllerConfig?.DisplayExpand;
+        var configuredModes = (displayShortSide.HasValue ? 1 : 0)
+            + (displayLongSide.HasValue ? 1 : 0)
+            + (displayRaw.HasValue ? 1 : 0)
+            + (displayExpand is { Count: 2 } ? 1 : 0);
+
+        if (configuredModes != 1)
+            return;
+
+        if (displayExpand is { Count: 2 } && displayExpand[0] > 0 && displayExpand[1] > 0)
+        {
+            if (!controller.SetScreenshotTargetExpand(displayExpand[0], displayExpand[1]))
+                LoggerHelper.Warning("设置 display_expand 截图选项失败。");
+            return;
+        }
+
+        if (displayLongSide is > 0)
+            controller.SetOption_ScreenshotTargetLongSide(Convert.ToInt32(displayLongSide.Value));
+        else if (displayShortSide is > 0)
+            controller.SetOption_ScreenshotTargetShortSide(Convert.ToInt32(displayShortSide.Value));
+        else if (displayRaw.HasValue)
+            controller.SetOption_ScreenshotUseRawSize(displayRaw.Value);
+    }
+
     /// <summary>
     /// 检查当前控制器是否需要以管理员权限启动软件
     /// </summary>
@@ -5099,6 +5180,21 @@ public class MaaProcessor
     /// <param name="tasker">MaaTasker 实例</param>
     private void RegisterCustomRecognitionsAndActions(MaaTasker tasker)
     {
+        // 队列占位不依赖 interface，注册失败时不投占位、保持原行为。
+        try
+        {
+            var registered = tasker.Resource.Register(new QueueHoldAction(_queueHold.Registry,
+                message => LoggerHelper.Warning(message)));
+            _queueHoldTasker = registered ? tasker : null;
+            if (!registered)
+                LoggerHelper.Warning("注册队列占位动作失败，本 Tasker 不使用占位任务。");
+        }
+        catch (Exception ex)
+        {
+            _queueHoldTasker = null;
+            LoggerHelper.Warning($"注册队列占位动作失败，本 Tasker 不使用占位任务：{ex.Message}");
+        }
+
         if (Interface == null) return;
 
         try

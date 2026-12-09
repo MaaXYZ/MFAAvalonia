@@ -6,6 +6,7 @@ using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MFAAvalonia.Configuration;
+using MFAAvalonia.Controls;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Helper.Converters;
@@ -39,7 +40,11 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
     [ObservableProperty] private SukiBackgroundStyle _backgroundStyle =
         ConfigurationManager.Current.GetValue(ConfigurationKeys.BackgroundStyle, SukiBackgroundStyle.GradientSoft, SukiBackgroundStyle.GradientSoft, new UniversalEnumConverter<SukiBackgroundStyle>());
 
-    [ObservableProperty] private ThemeVariant _baseTheme;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLightBackground), nameof(BackgroundImageStrength), nameof(BackgroundImageMode),
+        nameof(IsBackgroundPlacementEnabled), nameof(BackgroundImagePlacementHint),
+        nameof(BackgroundImageStrengthTitle), nameof(BackgroundImageStrengthDescription))]
+    private ThemeVariant _baseTheme;
 
     [ObservableProperty] private SukiColorTheme _currentColorTheme;
     [ObservableProperty] private AvaloniaList<ThemeItemViewModel> _themeItems;
@@ -56,15 +61,112 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
     partial void OnEnableToastNotificationChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.EnableToastNotification, value);
 
     // Background Image properties
-    [ObservableProperty] private string? _backgroundImagePath =
-        ConfigurationManager.Current.GetValue(ConfigurationKeys.BackgroundImagePath, string.Empty);
+    private bool _applyingBackground;
+    private string? _loadedBackgroundPath;
+    public bool HasBackgroundUserValues => BackgroundDefaults.Keys.Any(ConfigurationManager.Current.Config.ContainsKey);
+
+    [ObservableProperty] private string? _backgroundImagePath = string.Empty;
 
     [ObservableProperty] private Bitmap? _backgroundImage;
 
-    [ObservableProperty] private double _backgroundImageOpacity =
-        ConfigurationManager.Current.GetValue(ConfigurationKeys.BackgroundImageOpacity, 0.2);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWindowBackgroundVisible), nameof(IsContentBackgroundVisible))]
+    private bool _backgroundImageExtendToTitleBar;
 
-    [ObservableProperty] private bool _hasBackgroundImage;
+    public bool IsWindowBackgroundVisible => HasBackgroundImage && BackgroundImageExtendToTitleBar;
+    public bool IsContentBackgroundVisible => HasBackgroundImage && !BackgroundImageExtendToTitleBar;
+    public bool CanExtendBackgroundToTitleBar => HasBackgroundImage && !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundImageStrength))]
+    private double _backgroundImageOpacity;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(BackgroundImageStrength))]
+    private double _backgroundImageLightOpacity;
+
+    private ScenicImageMode _lightImageMode;
+    private ScenicImageMode _darkImageMode;
+
+    public bool IsLightBackground => BaseTheme == ThemeVariant.Light;
+    public bool IsBackgroundPlacementEnabled => BackgroundImageMode == ScenicImageMode.SideBlend;
+    public string BackgroundImagePlacementHint => (IsBackgroundPlacementEnabled
+        ? LangKeys.BackgroundImagePlacementDescription : LangKeys.BackgroundImagePlacementDisabledDescription).ToLocalization();
+    public string BackgroundImageStrengthTitle => (IsLightBackground
+        ? LangKeys.BackgroundImageLightOpacityTitle : LangKeys.BackgroundImageOpacityTitle).ToLocalization();
+    public string BackgroundImageStrengthDescription => (IsLightBackground
+        ? LangKeys.BackgroundImageLightOpacityDescription : LangKeys.BackgroundImageOpacityDescription).ToLocalization();
+
+    public double BackgroundImageStrength
+    {
+        get => IsLightBackground ? BackgroundImageLightOpacity : BackgroundImageOpacity;
+        set
+        {
+            if (IsLightBackground) BackgroundImageLightOpacity = value;
+            else BackgroundImageOpacity = value;
+        }
+    }
+
+    public ScenicImageMode BackgroundImageMode
+    {
+        get => IsLightBackground ? _lightImageMode : _darkImageMode;
+        set
+        {
+            if (_applyingBackground || value == BackgroundImageMode) return;
+            SaveBackgroundValue(IsLightBackground ? ConfigurationKeys.BackgroundImageLightMode
+                : ConfigurationKeys.BackgroundImageDarkMode, value.ToString());
+        }
+    }
+
+    public void ApplyBackgroundSettings()
+    {
+        var settings = ConfigurationManager.Background.Resolve(ConfigurationManager.Current.Config);
+        _applyingBackground = true;
+        try
+        {
+            BackgroundImagePath = settings.ImagePath;
+            BackgroundImageExtendToTitleBar = settings.ExtendToTitleBar;
+            BackgroundImageOpacity = settings.Opacity;
+            BackgroundImageLightOpacity = settings.LightOpacity;
+            BackgroundImagePlacement = settings.Placement;
+            BackgroundImageBlurRadius = settings.BlurRadius;
+            _lightImageMode = settings.LightMode;
+            _darkImageMode = settings.DarkMode;
+            OnPropertyChanged(nameof(BackgroundImageMode));
+            OnPropertyChanged(nameof(BackgroundImageStrength));
+            OnPropertyChanged(nameof(IsBackgroundPlacementEnabled));
+            OnPropertyChanged(nameof(BackgroundImagePlacementHint));
+        }
+        finally { _applyingBackground = false; }
+        LoadBackgroundImage();
+        OnPropertyChanged(nameof(HasBackgroundUserValues));
+        RestoreDefaultBackgroundCommand.NotifyCanExecuteChanged();
+    }
+
+    private void SaveBackgroundValue(string key, object value)
+    {
+        if (_applyingBackground) return;
+        var config = ConfigurationManager.Current;
+        config.TryCommitBackground(ConfigurationManager.Background.CreateUserChange(config.Config, key, value));
+        ApplyBackgroundSettings();
+    }
+
+    [ObservableProperty] private BackgroundPlacement _backgroundImagePlacement;
+
+    [ObservableProperty] private double _backgroundImageBlurRadius;
+
+    [RelayCommand(CanExecute = nameof(HasBackgroundUserValues))]
+    private void RestoreDefaultBackground()
+    {
+        if (Instances.RootViewModel.IsRunning) return;
+        var config = ConfigurationManager.Current;
+        config.TryCommitBackground(ConfigurationManager.Background.CreateUserChange(config.Config));
+        ApplyBackgroundSettings();
+    }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsWindowBackgroundVisible), nameof(IsContentBackgroundVisible), nameof(CanExtendBackgroundToTitleBar))]
+    private bool _hasBackgroundImage;
 // Font Scale properties
     [ObservableProperty] private double _fontScale =
         ConfigurationManager.Current.GetValue(ConfigurationKeys.FontScale, FontService.DefaultScale);
@@ -73,13 +175,23 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
 
     partial void OnBackgroundImagePathChanged(string? value)
     {
-        HandlePropertyChanged(ConfigurationKeys.BackgroundImagePath, value ?? string.Empty);
-        LoadBackgroundImage();
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImagePath, value ?? string.Empty);
     }
 
     partial void OnBackgroundImageOpacityChanged(double value) =>
-        HandlePropertyChanged(ConfigurationKeys.BackgroundImageOpacity, value);
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImageOpacity, value);
 
+    partial void OnBackgroundImageExtendToTitleBarChanged(bool value) =>
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImageExtendToTitleBar, value);
+
+    partial void OnBackgroundImageLightOpacityChanged(double value) =>
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImageLightOpacity, value);
+
+    partial void OnBackgroundImagePlacementChanged(BackgroundPlacement value) =>
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImagePlacement, value.ToString());
+
+    partial void OnBackgroundImageBlurRadiusChanged(double value) =>
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImageBlurRadius, value);
 
     partial void OnFontScaleChanged(double value)
     {
@@ -122,34 +234,37 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
         LanguageHelper.LanguageChanged += (sender, args) =>
         {
             CurrentLanguage = args.Value.Key;
+            OnPropertyChanged(nameof(BackgroundImageStrengthTitle));
+            OnPropertyChanged(nameof(BackgroundImageStrengthDescription));
+            OnPropertyChanged(nameof(BackgroundImagePlacementHint));
         };
 
-        // Load background image if path exists
-        LoadBackgroundImage();
+        ApplyBackgroundSettings();
     }
 
     private void LoadBackgroundImage()
     {
+        // Changing strength, placement or theme does not require decoding the image again.
+        if (string.Equals(_loadedBackgroundPath, BackgroundImagePath, StringComparison.Ordinal)) return;
+        _loadedBackgroundPath = BackgroundImagePath;
+        Bitmap? image = null;
         try
         {
-            if (!string.IsNullOrEmpty(BackgroundImagePath) && File.Exists(BackgroundImagePath))
+            if (!string.IsNullOrEmpty(BackgroundImagePath))
             {
-                var oldImage = BackgroundImage;
-                BackgroundImage = new Bitmap(BackgroundImagePath);
-                oldImage?.Dispose();
-                HasBackgroundImage = true;
-            }
-            else
-            {
-                BackgroundImage = null;
-                HasBackgroundImage = false;
+                var path = BackgroundDefaults.ResolveImagePath(BackgroundImagePath, AppPaths.DataRoot);
+                if (File.Exists(path)) image = new Bitmap(path);
             }
         }
         catch
         {
-            BackgroundImage = null;
-            HasBackgroundImage = false;
+            // An unreadable image falls back to the normal window background.
         }
+
+        var oldImage = BackgroundImage;
+        BackgroundImage = image;
+        HasBackgroundImage = image != null;
+        oldImage?.Dispose();
     }
 
     [RelayCommand]
@@ -181,14 +296,15 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
 
         if (files.Count > 0)
         {
-            BackgroundImagePath = files[0].Path.LocalPath;
+            SaveBackgroundValue(ConfigurationKeys.BackgroundImagePath, files[0].Path.LocalPath);
         }
     }
 
     [RelayCommand]
     private void ClearBackgroundImage()
     {
-        BackgroundImagePath = string.Empty;
+        if (Instances.RootViewModel.IsRunning) return;
+        SaveBackgroundValue(ConfigurationKeys.BackgroundImagePath, string.Empty);
     }
 
     [RelayCommand]

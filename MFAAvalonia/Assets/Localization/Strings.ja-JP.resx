@@ -32,10 +32,10 @@
     <value>すべてのファイル</value>
   </data>
   <data name="AnimatedBackgroundDescription" xml:space="preserve">
-    <value>現在の背景効果に連動する背景アニメーションを有効または無効にします。</value>
+    <value>対応する内蔵模様を動かします。選択した画像の再生には適用されません。</value>
   </data>
   <data name="AnimatedBackgroundTitle" xml:space="preserve">
-    <value>背景アニメーション</value>
+    <value>内蔵背景のアニメーション</value>
   </data>
   <data name="Announcement" xml:space="preserve">
     <value>お知らせ</value>
@@ -68,10 +68,10 @@
     <value>起動後の操作</value>
   </data>
   <data name="BackgroundStyleDescription" xml:space="preserve">
-    <value>内蔵の背景スタイルから選択します。</value>
+    <value>グラデーションやバブル模様を選択します。画像の配置は変わりません。</value>
   </data>
   <data name="BackgroundStyleTitle" xml:space="preserve">
-    <value>背景スタイル</value>
+    <value>内蔵背景スタイル</value>
   </data>
   <data name="BackgroundTransitionsDescription" xml:space="preserve">
     <value>背景スタイル切り替え時の滑らかなフェード効果を有効または無効にします。</value>
@@ -102,6 +102,9 @@
   </data>
   <data name="CannotStart" xml:space="preserve">
     <value>タスクを開始できません</value>
+  </data>
+  <data name="TaskStartValidationFailure" xml:space="preserve">
+      <value>タスク「{0}」を開始できません:タスク設定を確認してください:{1}</value>
   </data>
   <data name="CaptureModeOption" xml:space="preserve">
     <value>キャプチャ方式</value>
@@ -346,21 +349,78 @@
   <data name="Warning" xml:space="preserve">
     <value>警告</value>
   </data>
+  <data name="RestoreDefaultBackground" xml:space="preserve">
+    <value>背景を既定に戻す</value>
+  </data>
   <data name="BackgroundImageTitle" xml:space="preserve">
     <value>背景画像</value>
   </data>
   <data name="BackgroundImageDescription" xml:space="preserve">
-    <value>背景として使用する画像を選択します。</value>
+    <value>背景画像を選択します。既定ではコンテンツ領域のみに表示されます。</value>
+  </data>
+  <data name="BackgroundImageExtendToTitleBarTitle" xml:space="preserve">
+    <value>背景をタイトルバーまで広げる</value>
+  </data>
+  <data name="BackgroundImageExtendToTitleBarDescription" xml:space="preserve">
+    <value>オンにすると画像をタイトルバーにも表示します。オフの場合はコンテンツ領域のみに表示します。既定はオフで、変更は保存されます。</value>
   </data>
   <data name="SelectBackgroundImage" xml:space="preserve">
     <value>背景画像を選択</value>
   </data>
   <data name="BackgroundImageOpacityTitle" xml:space="preserve">
-    <value>背景画像の透明度</value>
+    <value>背景画像の明るさ</value>
   </data>
   <data name="BackgroundImageOpacityDescription" xml:space="preserve">
-    <value>背景画像の表示透明度を調整します。</value>
+    <value>値を小さくすると暗くなります。アプリのテーマには影響されません。</value>
   </data>
+    <data name="BackgroundImagePlacementTitle" xml:space="preserve">
+        <value>画像の配置</value>
+    </data>
+    <data name="BackgroundImagePlacementDescription" xml:space="preserve">
+        <value>画像全体を端に配置し、余白を同じ画像のぼかしで埋めます。</value>
+    </data>
+    <data name="BackgroundImagePlacementDisabledDescription" xml:space="preserve">
+        <value>「片側に配置」でのみ使用できます。切り替えると方向を調整できます。</value>
+    </data>
+    <data name="BackgroundImageLeft" xml:space="preserve">
+        <value>左</value>
+    </data>
+    <data name="BackgroundImageRight" xml:space="preserve">
+        <value>右</value>
+    </data>
+    <data name="BackgroundImageTop" xml:space="preserve">
+        <value>上</value>
+    </data>
+    <data name="BackgroundImageBottom" xml:space="preserve">
+        <value>下</value>
+    </data>
+    <data name="BackgroundImageBlurTitle" xml:space="preserve">
+        <value>背景のぼかし</value>
+    </data>
+    <data name="BackgroundImageBlurDescription" xml:space="preserve">
+        <value>画像本体の鮮明さを変えずに、背景のぼかしを調整します。</value>
+    </data>
+    <data name="BackgroundImageModeTitle" xml:space="preserve">
+        <value>画像の表示方法</value>
+    </data>
+    <data name="BackgroundImageModeDescription" xml:space="preserve">
+        <value>明るいテーマと暗いテーマで表示方法と画像の強さを個別に保存します。</value>
+    </data>
+    <data name="BackgroundImageSideBlend" xml:space="preserve">
+        <value>片側に配置</value>
+    </data>
+    <data name="BackgroundImageCenteredBlend" xml:space="preserve">
+        <value>中央に全体表示</value>
+    </data>
+    <data name="BackgroundImageBlurred" xml:space="preserve">
+        <value>ぼかした背景</value>
+    </data>
+    <data name="BackgroundImageLightOpacityTitle" xml:space="preserve">
+        <value>背景画像の不透明度</value>
+    </data>
+    <data name="BackgroundImageLightOpacityDescription" xml:space="preserve">
+        <value>値を小さくすると、画像を暗くせずに淡い背景になじませます。</value>
+    </data>
   <data name="FontScaleTitle" xml:space="preserve">
     <value>フォント倍率</value>
   </data>
@@ -671,10 +731,10 @@
     <value>Webhook 名</value>
   </data>
   <data name="ExternalNotificationEmailAccount" xml:space="preserve">
-    <value>メールアカウント</value>
+    <value>メールアドレス</value>
   </data>
   <data name="ExternalNotificationEmailSecret" xml:space="preserve">
-    <value>メールシークレット</value>
+    <value>SMTP 認証コード / アプリパスワード</value>
   </data>
   <data name="ExternalNotificationEnabled" xml:space="preserve">
     <value>設定を有効化</value>
@@ -2238,4 +2298,27 @@
   <data name="AndroidVirtualDisplayMode" xml:space="preserve"><value>バックグラウンド · 仮想ディスプレイ</value></data>
   <data name="AndroidCurrentScreenMode" xml:space="preserve"><value>フォアグラウンド · 現在の画面</value></data>
   <data name="CurrentScreen" xml:space="preserve"><value>現在の画面</value></data>
+  <data name="RestoreInputResourceDefault" xml:space="preserve"><value>この項目を既定値に戻す</value></data>
+  <data name="RestoreGroupResourceDefaults" xml:space="preserve"><value>このグループを既定値に戻す</value></data>
+  <data name="RestoreResourceDefaultsConfirmation" xml:space="preserve"><value>「{0}」の {1} 項目を既定値に戻し、以後はリソースの既定値に従います。プリセットの値ではありません。サブオプションの設定は保持されます。</value></data>
+  <data name="RestoreResourceDefaultsConfirm" xml:space="preserve"><value>グループを戻す</value></data>
+  <data name="ResetTasksToPreset" xml:space="preserve"><value>プリセット「{0}」にリセット</value></data>
+  <data name="ResumeInterruptedQueue" xml:space="preserve"><value>キューを再開するとき、前回未完了のタスクから再開（成功済みタスクはスキップ）</value></data>
+  <data name="TaskConfigurationTitle" xml:space="preserve"><value>タスク設定</value></data>
+  <data name="TaskCleanupPaused" xml:space="preserve"><value>リソース内に多くのタスクが見つからないため、自動削除を一時停止しました。リソースパッケージを確認してください。</value></data>
+  <data name="TaskMissingFromResource" xml:space="preserve"><value>このタスクはリソース内に存在しません。次回アプリ起動時にも見つからない場合、自動的に削除されます。</value></data>
+  <data name="TaskConfigurationReadFailed" xml:space="preserve"><value>タスク設定を読み込めませんでした。元の設定は保持されています。詳細はログを確認してください。</value></data>
+  <data name="TaskConfigurationDefinitionsNotLoaded" xml:space="preserve"><value>リソースのタスク定義が完全に読み込まれていません。元のタスク設定は保持されています。詳細はログを確認してください。</value></data>
+  <data name="TaskConfigurationDefinitionsInvalid" xml:space="preserve"><value>リソースのタスク定義が無効です。元のタスク設定は保持されています。リソースパッケージとログの詳細を確認してください。</value></data>
+  <data name="TaskConfigurationSaveFailed" xml:space="preserve"><value>タスク設定を保存できませんでした。元の設定は保持されています。詳細はログを確認してください。</value></data>
+  <data name="TaskConfigurationInstanceDeleted" xml:space="preserve"><value>このインスタンスは削除されているため、タスク設定を保存できません。詳細はログを確認してください。</value></data>
+  <data name="TaskConfigurationSyncFailed" xml:space="preserve"><value>タスク設定を同期できなかったため、タスクの実行をブロックしました。詳細はログを確認してください。</value></data>
+  <data name="OptionCaseDefinitionInvalid" xml:space="preserve"><value>このオプションの選択肢が定義されていないか、選択肢の名前が重複しています。リソースパッケージを確認してください。</value></data>
+  <data name="OptionSavedSelectionInvalid" xml:space="preserve"><value>保存された選択は無効になっています。もう一度選択してください。</value></data>
+  <data name="OptionDefaultCaseUnavailable" xml:space="preserve"><value>リソースで指定された既定の選択肢が存在しません。リソースパッケージを確認するか、別の選択肢を選んでください。</value></data>
+  <data name="TaskExecutionBlockedByOptions" xml:space="preserve"><value>グローバル、リソース、またはコントローラーのオプションが無効なため、次のタスクをブロックしました：{0}。オプション画面で選択し直すか、入力を修正してください。</value></data>
+  <data name="TaskSkippedInvalidOptions" xml:space="preserve"><value>タスクのオプションが無効なため、スキップしました：{0}。オプション画面で選択し直すか、入力を修正してください。</value></data>
+  <data name="ExportLogSplitArchive" xml:space="preserve">
+    <value>ログを分割アーカイブとしてエクスポート</value>
+  </data>
 </root>

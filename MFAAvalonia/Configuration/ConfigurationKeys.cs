@@ -23,10 +23,15 @@ public static class ConfigurationKeys
 
     public const string EnableEdit = "EnableEdit";
     public const string TaskItems = "TaskItems";
+    public const string DeletedTaskNames = "DeletedTaskNames";
+    public const string MissingTaskSessions = "MissingTaskSessions";
+    public const string KeepEmptyTaskQueue = "KeepEmptyTaskQueue";
     public const string ResourceOptionItems = "ResourceOptionItems";
     public const string GlobalOptionItems = "GlobalOptionItems";
     public const string ControllerOptionItems = "ControllerOptionItems";
     public const string InstancePresetKey = "InstancePresetKey";
+    /// <summary>选项值存储格式：2 = 只保存与资源默认不同的值。仅作诊断与将来升级用，读取不依赖它。</summary>
+    public const string OptionStorageVersion = "OptionStorageVersion";
 
     #endregion
 
@@ -106,6 +111,7 @@ public static class ConfigurationKeys
     public const string Prescript = "Prescript";
     public const string Postscript = "Post-script";
     public const string ContinueRunningWhenError = "ContinueRunningWhenError";
+    public const string ResumeInterruptedQueue = "ResumeInterruptedQueue";
     public const string UseSeparateScreenshotTasker = "UseSeparateScreenshotTasker";
 
     #endregion
@@ -126,7 +132,13 @@ public static class ConfigurationKeys
     public const string BackgroundTransitions = "BackgroundTransitions";
     public const string ColorTheme = "ColorTheme";
     public const string BackgroundImagePath = "BackgroundImagePath";
+    public const string BackgroundImageExtendToTitleBar = "BackgroundImageExtendToTitleBar";
     public const string BackgroundImageOpacity = "BackgroundImageOpacity";
+    public const string BackgroundImagePlacement = "BackgroundImagePlacement";
+    public const string BackgroundImageBlurRadius = "BackgroundImageBlurRadius";
+    public const string BackgroundImageLightOpacity = "BackgroundImageLightOpacity";
+    public const string BackgroundImageLightMode = "BackgroundImageLightMode";
+    public const string BackgroundImageDarkMode = "BackgroundImageDarkMode";
     public const string FontScale = "FontScale";
     public const string FontFamily = "FontFamily";
 
@@ -219,6 +231,9 @@ public static class ConfigurationKeys
     {
         TaskItems,
         CurrentTasks,
+        DeletedTaskNames,
+        MissingTaskSessions,
+        KeepEmptyTaskQueue,
         InstancePresetKey,
         ResourceOptionItems,
         ControllerOptionItems,
@@ -257,6 +272,7 @@ public static class ConfigurationKeys
         Prescript,
         Postscript,
         ContinueRunningWhenError,
+        ResumeInterruptedQueue,
         UseSeparateScreenshotTasker,
         AgentTcpMode
     };
