@@ -519,14 +519,38 @@ public class MaaProcessor
         _isClosed = true;
         // 关闭后正在阻塞的占位立即退出，之后也不会再投递。
         _queueHold.Close();
+        // 让仍在执行的任务链尽快退出，避免其在已关闭的处理器上继续初始化新 tasker。
+        CancellationTokenSource.SafeCancel();
+        _emulatorCancellationTokenSource?.SafeCancel();
         SetTasker();
         DetachScreenshotTasker(requireStopped: true);
         _detachedScreenshotCleanupCancellationTokenSource?.Cancel();
         _detachedScreenshotCleanupCancellationTokenSource?.Dispose();
+        _detachedScreenshotCleanupCancellationTokenSource = null;
+
+        // DetachScreenshotTasker 在停止超时等情况下会把句柄重新排队，等清理循环处理。
+        // 这里紧接着取消循环并清空列表，若不兜底释放，这些原生句柄将再无机会释放。
+        // 放到后台回收，避免在 UI 线程上再等一次停止超时。
+        List<DetachedScreenshotTaskerRecord> leftovers;
         lock (_detachedScreenshotTaskersLock)
         {
+            leftovers = _detachedScreenshotTaskers.ToList();
             _detachedScreenshotTaskers.Clear();
         }
+        if (leftovers.Count > 0)
+        {
+            // 事件来自实例关闭路径，进程余下寿命足够完成一次有界回收尝试。
+            _ = Task.Run(() =>
+            {
+                foreach (var record in leftovers)
+                {
+                    if (StopAndDisposeScreenshotTasker(record.Tasker))
+                        continue;
+                    LoggerHelper.Warning($"关闭实例时未能回收旧截图任务执行器：attempts={record.Attempts}");
+                }
+            });
+        }
+
         DispatcherHelper.RunOnMainThread(() => Processors.Remove(this));
         StopCommandThread();
     }
@@ -820,6 +844,17 @@ public class MaaProcessor
         if (screenshotTasker == null)
             return;
 
+        // 关闭后不再有清理循环接手。放到后台有界回收，避免阻塞调用方（可能正处在 UI 线程）。
+        if (_isClosed)
+        {
+            _ = Task.Run(() =>
+            {
+                if (!StopAndDisposeScreenshotTasker(screenshotTasker))
+                    LoggerHelper.Warning("处理器已关闭，旧截图任务执行器未能回收。");
+            });
+            return;
+        }
+
         lock (_detachedScreenshotTaskersLock)
         {
             if (_detachedScreenshotTaskers.Any(record => ReferenceEquals(record.Tasker, screenshotTasker)))
@@ -1060,6 +1095,13 @@ public class MaaProcessor
         for (var attempt = 0; attempt < 3; attempt++)
         {
             token.ThrowIfCancellationRequested();
+            // Dispose 之后该处理器不再持有任何原生对象；若初始化仍在飞行中，
+            // 不要把它发布回已关闭的处理器，直接释放本地句柄。
+            if (_isClosed)
+            {
+                LoggerHelper.Info("处理器已关闭，本次任务执行器初始化结果不再发布。");
+                return (null, false, true);
+            }
             if (MaaTasker != null && !HasReusableMainTasker())
             {
                 LoggerHelper.Warning("主任务执行器已断连或设备配置已变化，准备重新初始化。");
@@ -1069,6 +1111,15 @@ public class MaaProcessor
             var tuple = MaaTasker != null ? (MaaTasker, false, true) : await InitializeMaaTasker(token);
             if (tuple.Item1 == null)
                 return tuple;
+
+            // Initialization can overlap a switch or Dispose; never publish a tasker onto a
+            // processor that has been closed in the meantime.
+            if (_isClosed && !ReferenceEquals(MaaTasker, tuple.Item1))
+            {
+                LoggerHelper.Info("处理器已关闭，释放初始化得到的任务执行器。");
+                DisposeQuietly(tuple.Item1, "任务执行器");
+                return (null, false, true);
+            }
 
             if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
             {
@@ -1147,6 +1198,10 @@ public class MaaProcessor
 
     private MaaTasker? GetScreenshotTasker(CancellationToken token = default)
     {
+        // 关闭后不再创建新的原生截图对象；已存在的句柄由 Dispose 负责回收。
+        if (_isClosed)
+            return null;
+
         if (!UseSeparateScreenshotTasker)
         {
             // Detaching increments the generation and clears the in-flight job.
@@ -2106,6 +2161,23 @@ public class MaaProcessor
         {
             if (!initialized)
             {
+                // Agent may already be started while a later step (custom action registration,
+                // global options, callback subscription) throws. Release its native handles and
+                // reset _agentStarted so the next retry actually restarts agents instead of
+                // silently reusing dead contexts.
+                if (_agentStarted || _agentContexts.Count > 0)
+                {
+                    try
+                    {
+                        AgentHelper.KillAllAgents(_agentContexts);
+                    }
+                    catch (Exception ex)
+                    {
+                        LoggerHelper.Warning($"清理初始化失败的 Agent 失败：{ex.Message}");
+                    }
+                    _agentStarted = false;
+                }
+
                 if (tasker != null)
                 {
                     // Keep child ownership here so one failed disposal cannot skip the other handles.

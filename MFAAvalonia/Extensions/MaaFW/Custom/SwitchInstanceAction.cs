@@ -86,11 +86,9 @@ public class SwitchInstanceAction : IMaaCustomAction
             }
             else
             {
-                // 切出旧实例后立即释放其 MaaTasker / MaaResource / 截图 Tasker / Agent，
-                // 避免多实例接力切换时原生线程和 DirectML/ONNX 内存持续堆积。
-                from.SetTasker();
-
                 // 目标实例可能尚未被懒加载，先确保其已加载。
+                // 必须先确认目标可用再释放旧实例：否则目标加载失败时当前实例已断连，
+                // 又不会重新 Start，界面会停在“当前实例但未连接”的状态。
                 MaaProcessorManager.Instance.EnsureInstanceLoaded(targetId);
                 if (!MaaProcessorManager.Instance.TryGetInstance(targetId, out var loaded))
                 {
@@ -98,6 +96,10 @@ public class SwitchInstanceAction : IMaaCustomAction
                     return;
                 }
                 target = loaded;
+
+                // 确认目标可用后再释放旧实例的 MaaTasker / MaaResource / 截图 Tasker / Agent，
+                // 避免多实例接力切换时原生线程和 DirectML/ONNX 内存持续堆积。
+                from.SetTasker();
 
                 MaaProcessorManager.Instance.SwitchCurrent(targetId);
                 DispatcherHelper.PostOnMainThread(() =>
