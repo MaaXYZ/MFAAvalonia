@@ -672,7 +672,31 @@ public class MaaProcessor
     private CancellationTokenSource? _detachedScreenshotCleanupCancellationTokenSource;
     private Task? _detachedScreenshotCleanupTask;
     public MaaTasker? ScreenshotTasker => _screenshotTasker;
+    private readonly SemaphoreSlim _mainTaskerConnectionGate = new(1, 1);
+    private readonly Lock _mainTaskerInitLock = new();
+    private CancellationTokenSource? _mainTaskerInitCancellation;
+    private Task? _mainTaskerInitCancelTask;
+
     public void SetTasker(MaaTasker? maaTasker = null, bool requireAllStopped = false)
+    {
+        lock (_mainTaskerInitLock)
+        {
+            if (maaTasker == null && _mainTaskerInitCancellation is { } initializing)
+            {
+                // The initializer still owns its Agent handshake and will clean up on cancellation.
+                _mainTaskerInitCancelTask ??= initializing.CancelAsync();
+                if (requireAllStopped)
+                    throw new InvalidOperationException("主任务执行器仍在初始化，暂时无法确认 Agent 已停止。");
+
+                DetachScreenshotTasker();
+                return;
+            }
+
+            SetTaskerCore(maaTasker, requireAllStopped);
+        }
+    }
+
+    private void SetTaskerCore(MaaTasker? maaTasker, bool requireAllStopped)
     {
         ResetActionFailedCount();
         if (maaTasker == null)
@@ -971,6 +995,9 @@ public class MaaProcessor
         if (tasker == null)
             return false;
 
+        if (AgentHelper.HasAgentConfigs(Interface?.Agent) && !_agentStarted)
+            return false;
+
         try
         {
             var controller = tasker.Controller;
@@ -1047,6 +1074,20 @@ public class MaaProcessor
 
     public async Task<(MaaTasker?, bool, bool)> GetTaskerAndBoolAsync(CancellationToken token = default)
     {
+        // Startup probes also run from within connection recovery, which can already own _connectionGate.
+        await _mainTaskerConnectionGate.WaitAsync(token);
+        try
+        {
+            return await GetOrInitializeMainTaskerAsync(token);
+        }
+        finally
+        {
+            _mainTaskerConnectionGate.Release();
+        }
+    }
+
+    private async Task<(MaaTasker?, bool, bool)> GetOrInitializeMainTaskerAsync(CancellationToken token)
+    {
         // Selection can change during controller connection, agent startup or screenshot prewarm.
         // Never publish connection success for a controller whose parameters are now stale.
         for (var attempt = 0; attempt < 3; attempt++)
@@ -1058,29 +1099,101 @@ public class MaaProcessor
                 SetTasker();
             }
 
-            var tuple = MaaTasker != null ? (MaaTasker, false, true) : await InitializeMaaTasker(token);
-            if (tuple.Item1 == null)
-                return tuple;
-
-            if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
+            MaaTasker? existingTasker;
+            CancellationTokenSource? initialization;
+            lock (_mainTaskerInitLock)
             {
-                if (MaaTasker == null)
-                {
-                    SetTasker(tuple.Item1);
-                    await PrewarmScreenshotTaskerAsync(token);
-                }
+                existingTasker = MaaTasker;
+                initialization = existingTasker == null ? CancellationTokenSource.CreateLinkedTokenSource(token) : null;
+                _mainTaskerInitCancellation = initialization;
+            }
 
-                if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
-                {
-                    ViewModel?.SetConnected(tuple.Item1.Controller?.IsConnected == true);
+            MaaTasker? pendingTasker = null;
+            (MaaTasker?, bool, bool) tuple;
+            try
+            {
+                tuple = existingTasker != null
+                    ? (existingTasker, false, true)
+                    : await InitializeMaaTasker(initialization!.Token);
+                if (tuple.Item1 == null)
                     return tuple;
+
+                if (initialization != null)
+                {
+                    pendingTasker = tuple.Item1;
+                    lock (_mainTaskerInitLock)
+                    {
+                        initialization.Token.ThrowIfCancellationRequested();
+                        if (MatchesCurrentAdbSelection(pendingTasker.Controller))
+                        {
+                            _mainTaskerInitCancellation = null;
+                            SetTasker(pendingTasker);
+                            pendingTasker = null;
+                        }
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+                return (null, false, true);
+            }
+            finally
+            {
+                if (initialization != null)
+                {
+                    try
+                    {
+                        if (pendingTasker != null)
+                            DisposeFailedMainTasker(pendingTasker);
+                    }
+                    finally
+                    {
+                        Task? cancelTask;
+                        lock (_mainTaskerInitLock)
+                        {
+                            _mainTaskerInitCancellation = null;
+                            cancelTask = _mainTaskerInitCancelTask;
+                            _mainTaskerInitCancelTask = null;
+                        }
+
+                        try
+                        {
+                            if (cancelTask != null)
+                                await cancelTask;
+                        }
+                        catch (Exception ex)
+                        {
+                            LoggerHelper.Warning($"取消主任务执行器初始化时发生错误：{ex.Message}");
+                        }
+                        finally
+                        {
+                            initialization.Dispose();
+                        }
+                    }
                 }
             }
 
-            LoggerHelper.Info("ADB 设备配置在连接期间发生变化，释放过期连接并重新初始化。");
-            SetTasker(tuple.Item1);
-            SetTasker();
-            tuple.Item1.Dispose();
+            if (pendingTasker == null)
+            {
+                if (initialization != null)
+                    await PrewarmScreenshotTaskerAsync(token);
+
+                lock (_mainTaskerInitLock)
+                {
+                    if (!ReferenceEquals(MaaTasker, tuple.Item1))
+                        return (null, false, true);
+
+                    if (MatchesCurrentAdbSelection(tuple.Item1.Controller))
+                    {
+                        ViewModel?.SetConnected(tuple.Item1.Controller?.IsConnected == true);
+                        return tuple;
+                    }
+
+                    SetTasker();
+                }
+            }
+
+            LoggerHelper.Info("ADB 设备配置在连接期间发生变化，重新初始化连接。");
         }
 
         return (null, false, true);
@@ -1243,18 +1356,22 @@ public class MaaProcessor
     private FocusHandler? _focusHandler;
     private TaskLoader? _taskLoader;
 
-    private List<AgentContext> _agentContexts = [];
-    private bool _agentStarted;
+    private readonly List<AgentContext> _agentContexts = [];
+    private volatile bool _agentStarted;
     private MFATask.MFATaskStatus Status = MFATask.MFATaskStatus.NOT_STARTED;
     private int _stopCompletionMessageHandled;
     private const int ActionFailedLimit = 20;
 
-    internal void OnAgentUnavailable(AgentContext context)
+    internal void OnAgentUnavailable(AgentContext context, Process? process = null)
     {
-        if (!_agentStarted || !_agentContexts.Contains(context))
-            return;
+        lock (_agentContexts)
+        {
+            if (!_agentStarted || context.Stopping || !_agentContexts.Contains(context)
+                || (process != null && !ReferenceEquals(context.Process, process)))
+                return;
 
-        _agentStarted = false;
+            _agentStarted = false;
+        }
         LoggerHelper.Error("Agent 通道已断开，已取消当前任务队列。");
         AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
         CancellationTokenSource?.SafeCancel();
@@ -1818,6 +1935,13 @@ public class MaaProcessor
         {
             return (null, false, false);
         }
+        if (!AgentHelper.KillAllAgents(_agentContexts))
+        {
+            LoggerHelper.Warning("仍有 Agent 未退出，已中止主任务执行器初始化。");
+            AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+            return (null, false, false);
+        }
+
         try
         {
             var preTaskExecuted = await RunPreTasksAsync(token);
@@ -1836,7 +1960,8 @@ public class MaaProcessor
             AddLog($"pretask failed: {ex.Message}", Brushes.OrangeRed, changeColor: false);
             return (null, true, false);
         }
-        MaaResource maaResource = null;
+        MaaResource? maaResource = null;
+        var resourceReady = false;
         try
         {
             var currentResource = ViewModel?.CurrentResources
@@ -1873,12 +1998,11 @@ public class MaaProcessor
             LoggerHelper.Info($"资源路径：{string.Join(",", resources)}");
 
 
-            maaResource = await TaskManager.RunTaskAsync(() =>
+            await TaskManager.RunTaskAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                var resource = new MaaResource(resources);
-                Instances.PerformanceUserControlModel.ChangeGpuOption(resource, Instances.PerformanceUserControlModel.GpuOption);
-                return resource;
+                maaResource = new MaaResource(resources);
+                Instances.PerformanceUserControlModel.ChangeGpuOption(maaResource, Instances.PerformanceUserControlModel.GpuOption);
             }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
             {
                 HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
@@ -1889,6 +2013,7 @@ public class MaaProcessor
             LoggerHelper.Info(
                 $"GPU acceleration: {(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterName : Instances.PerformanceUserControlModel.GpuOption.Device.ToString())}{(Instances.PerformanceUserControlModel.GpuOption.IsDirectML ? $",Adapter Id: {Instances.PerformanceUserControlModel.GpuOption.Adapter.AdapterId}" : "")}");
 
+            resourceReady = true;
         }
         catch (OperationCanceledException)
         {
@@ -1909,9 +2034,14 @@ public class MaaProcessor
             TelemetryService.RecordTaskFailure(InstanceId, "resource_initialization_failed", "resource_load", e);
             return (null, InvalidResource, ShouldRetry);
         }
+        finally
+        {
+            if (!resourceReady)
+                AgentHelper.TryDispose(maaResource, "MaaResource");
+        }
 
-        // 初始化控制器部分同理
-        MaaController controller = null;
+        MaaController? controller = null;
+        var controllerReady = false;
         try
         {
             controller = await TaskManager.RunTaskAsync(() =>
@@ -1934,6 +2064,7 @@ public class MaaProcessor
             }
 
             ApplyScreenshotOptions(controller, GetCurrentInterfaceController());
+            controllerReady = true;
         }
         catch (OperationCanceledException)
         {
@@ -1951,20 +2082,36 @@ public class MaaProcessor
             TelemetryService.RecordTaskFailure(InstanceId, "controller_initialization_failed", "controller", e);
             return (null, InvalidResource, ShouldRetry); // 控制器错误可以重试
         }
+        finally
+        {
+            if (!controllerReady)
+            {
+                if (!ReferenceEquals(controller, MaaController.Null))
+                    AgentHelper.TryDispose(controller, "MaaController");
+                AgentHelper.TryDispose(maaResource, "MaaResource");
+            }
+        }
 
+        MaaTasker? tasker = null;
+        var boundHandles = DisposeOptions.None;
+        var initialized = false;
         try
         {
             token.ThrowIfCancellationRequested();
-
-
-            var tasker = new MaaTasker
+            tasker = new MaaTasker
             {
-                Controller = controller,
-                Resource = maaResource,
+                Controller = MaaController.Null,
+                Resource = MaaResource.Null,
                 Toolkit = Toolkit,
                 Global = Global,
-                DisposeOptions = DisposeOptions.All,
+                DisposeOptions = DisposeOptions.None,
             };
+            tasker.Controller = controller!;
+            boundHandles |= DisposeOptions.Controller;
+            tasker.Resource = maaResource!;
+            boundHandles |= DisposeOptions.Resource;
+            tasker.DisposeOptions = boundHandles;
+            token.ThrowIfCancellationRequested();
 
             // 尝试连接控制器，验证连接是否成功
             // 这对于 Win32 控制器特别重要，因为当 HWnd 为 IntPtr.Zero 时，
@@ -1986,7 +2133,6 @@ public class MaaProcessor
             if (linkStatus != MaaJobStatus.Succeeded)
             {
                 LoggerHelper.Warning($"控制器 LinkStart 失败：状态={linkStatus}");
-                tasker.Dispose();
                 TelemetryService.RecordTaskFailure(InstanceId, "controller_link_start_failed", "controller", linkStatus.ToString());
                 return (null, InvalidResource, ShouldRetry);
             }
@@ -2017,25 +2163,21 @@ public class MaaProcessor
 
             // 获取代理配置并启动 Agent（支持多 Agent）
             var agentConfigs = Interface?.Agent;
-            if (AgentHelper.HasAgentConfigs(agentConfigs) && !_agentStarted)
+            if (AgentHelper.HasAgentConfigs(agentConfigs))
             {
                 try
                 {
-                    AgentHelper.KillAllAgents(_agentContexts);
-                    _agentContexts = await AgentHelper.StartAgentsAsync(tasker, agentConfigs!, InstanceConfiguration, this, token);
-                    if (_agentContexts.Count == 0 && agentConfigs!.Any(a => a.ChildExec != null))
+                    await AgentHelper.StartAgentsAsync(tasker, agentConfigs!, InstanceConfiguration, this, _agentContexts, token);
+                    lock (_agentContexts)
                     {
-                        // A configured Agent that produces no context is a failure even without an exception.
-                        ShouldRetry = false;
-                        TelemetryService.RecordTaskFailure(InstanceId, "agent_start_failed", "agent", "no_agent_context");
-                        return (null, InvalidResource, ShouldRetry);
+                        if (_agentContexts.Count == 0 || _agentContexts.Any(context => context.Process is { HasExited: true }))
+                            throw new InvalidOperationException("Agent 在主任务执行器初始化期间退出。");
+                        _agentStarted = true;
                     }
-                    _agentStarted = true;
                 }
                 catch (OperationCanceledException)
                 {
                     LoggerHelper.Info("用户已取消 Agent 初始化。");
-                    AgentHelper.KillAllAgents(_agentContexts);
                     throw;
                 }
                 catch (Exception ex)
@@ -2048,7 +2190,6 @@ public class MaaProcessor
                         ToastHelper.Error(LangKeys.AgentStartFailed.ToLocalization());
                     else
                         ToastHelper.Error(LangKeys.AgentStartFailed.ToLocalization(), ex.Message);
-                    AgentHelper.KillAllAgents(_agentContexts);
                     ShouldRetry = false;
                     TelemetryService.RecordTaskFailure(InstanceId, "agent_start_failed", "agent", ex);
                     return (null, InvalidResource, ShouldRetry);
@@ -2069,6 +2210,8 @@ public class MaaProcessor
             if (!OperatingSystem.IsAndroid())
                 tasker.Callback += HandleCallBack;
             ResetScreencapFailureLogFlags();
+            token.ThrowIfCancellationRequested();
+            initialized = true;
             return (tasker, InvalidResource, ShouldRetry);
         }
         catch (OperationCanceledException)
@@ -2087,8 +2230,29 @@ public class MaaProcessor
             TelemetryService.RecordTaskFailure(InstanceId, "tasker_initialization_failed", "tasker", e);
             return (null, InvalidResource, ShouldRetry);
         }
-
+        finally
+        {
+            if (!initialized)
+            {
+                if (tasker != null)
+                {
+                    tasker.DisposeOptions = boundHandles;
+                    DisposeFailedMainTasker(tasker);
+                }
+                if (!boundHandles.HasFlag(DisposeOptions.Controller) && !ReferenceEquals(controller, MaaController.Null))
+                    AgentHelper.TryDispose(controller, "MaaController");
+                if (!boundHandles.HasFlag(DisposeOptions.Resource) && !ReferenceEquals(maaResource, MaaResource.Null))
+                    AgentHelper.TryDispose(maaResource, "MaaResource");
+            }
+        }
     }
+
+    private void DisposeFailedMainTasker(MaaTasker tasker)
+    {
+        _agentStarted = false;
+        AgentHelper.KillAllAgents(_agentContexts, tasker);
+    }
+
 // public void HandleControllerCallBack(object? sender, MaaCallbackEventArgs args)
 // {
 //     var message = args.Message;
@@ -4624,11 +4788,9 @@ public class MaaProcessor
         SetWaitingForModal(false);
         _emulatorCancellationTokenSource?.SafeCancel();
         CancellationTokenSource.SafeCancel();
-        if (killAgent)
-        {
+        // Initialization owns cleanup until it hands off the Tasker.
+        if (killAgent && MaaTasker != null)
             AgentHelper.KillAllAgents(_agentContexts);
-            _agentContexts = [];
-        }
     }
 
     private bool ShouldProcessStop(bool finished)
