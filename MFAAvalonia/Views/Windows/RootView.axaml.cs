@@ -107,6 +107,7 @@ public partial class RootView : SukiWindow
     private double _lastValidWidth;
     private double _lastValidHeight;
     private bool _lastWindowMaximized;
+    private bool _startupFrameChecked;
     private bool _windowPlacementCapturePending;
     private bool _windowPlacementSavedOnClose;
 
@@ -301,11 +302,13 @@ public partial class RootView : SukiWindow
         base.OnClosed(e);
     }
 
-    public void BeforeClosed(bool noLog, bool stopTask)
+    public void BeforeClosed(bool noLog, bool stopTask, bool forceStop = false)
     {
         if (Interlocked.Exchange(ref _beforeClosed, 1) != 0) return;
 
-        SaveWindowPlacementOnClose();
+        // 强制退出可能是 UI 线程无响应后的回退路径。
+        if (!forceStop || Dispatcher.UIThread.CheckAccess())
+            SaveWindowPlacementOnClose();
 
         if (!GlobalHotkeyService.IsStopped)
         {
@@ -635,27 +638,10 @@ public partial class RootView : SukiWindow
 
             if (startupScreen is not null)
             {
-                var area = startupScreen.WorkingArea;
-                var scaling = startupScreen.Scaling;
-                var frame = FrameSize ?? ClientSize;
-                var extraWidth = Math.Max(0, frame.Width - ClientSize.Width);
-                var extraHeight = Math.Max(0, frame.Height - ClientSize.Height);
-                if (IsValidWindowDimension(Width))
-                    _lastValidWidth = Width = Math.Min(Width, Math.Max(1, area.Width / scaling - extraWidth));
-                if (IsValidWindowDimension(Height))
-                    _lastValidHeight = Height = Math.Min(Height, Math.Max(1, area.Height / scaling - extraHeight));
-
-                if (savedScreen is not null && savedPosition is { } position)
-                {
-                    var frameWidth = ((double.IsFinite(Width) ? Width : ClientSize.Width) + extraWidth) * scaling;
-                    var frameHeight = ((double.IsFinite(Height) ? Height : ClientSize.Height) + extraHeight) * scaling;
-                    var restoredPosition = new PixelPoint(
-                        Math.Clamp(position.X, area.X, area.Right - (int)Math.Ceiling(Math.Clamp(frameWidth, 0, area.Width))),
-                        Math.Clamp(position.Y, area.Y, area.Bottom - (int)Math.Ceiling(Math.Clamp(frameHeight, 0, area.Height))));
-                    Position = restoredPosition;
-                    _lastValidPosition = restoredPosition;
+                var position = savedScreen is null ? null : savedPosition;
+                FitWindowToWorkingArea(startupScreen, position);
+                if (position.HasValue)
                     WindowStartupLocation = WindowStartupLocation.Manual;
-                }
             }
 
             if (savedPosition is { } invalidPosition && savedScreen is null)
@@ -672,6 +658,49 @@ public partial class RootView : SukiWindow
         {
             LoggerHelper.Error($"加载窗口大小和位置失败：{ex.Message}");
         }
+    }
+
+    protected override void OnOpened(EventArgs e)
+    {
+        if (!_startupFrameChecked)
+        {
+            _startupFrameChecked = true;
+            // Avalonia 在首次显示时填充 FrameSize。用最终窗框复核启动边界。
+            if (WindowState == WindowState.Normal && FrameSize.HasValue && Screens is { } screens)
+            {
+                var screen = screens.ScreenFromWindow(this) ?? screens.ScreenFromPoint(Position);
+                if (screen is not null)
+                    FitWindowToWorkingArea(screen, Position);
+            }
+        }
+
+        base.OnOpened(e);
+    }
+
+    private void FitWindowToWorkingArea(Screen screen, PixelPoint? position)
+    {
+        var area = screen.WorkingArea;
+        var scaling = screen.Scaling;
+        var client = ClientSize;
+        var frame = FrameSize ?? client;
+        var extraWidth = Math.Max(0, frame.Width - client.Width);
+        var extraHeight = Math.Max(0, frame.Height - client.Height);
+        if (IsValidWindowDimension(Width))
+            _lastValidWidth = Width = Math.Min(Width, Math.Max(1, area.Width / scaling - extraWidth));
+        if (IsValidWindowDimension(Height))
+            _lastValidHeight = Height = Math.Min(Height, Math.Max(1, area.Height / scaling - extraHeight));
+
+        if (position is not { } point)
+            return;
+
+        var frameWidth = ((double.IsFinite(Width) ? Width : client.Width) + extraWidth) * scaling;
+        var frameHeight = ((double.IsFinite(Height) ? Height : client.Height) + extraHeight) * scaling;
+        var restoredPosition = new PixelPoint(
+            Math.Clamp(point.X, area.X, area.Right - (int)Math.Ceiling(Math.Clamp(frameWidth, 0, area.Width))),
+            Math.Clamp(point.Y, area.Y, area.Bottom - (int)Math.Ceiling(Math.Clamp(frameHeight, 0, area.Height))));
+        if (Position != restoredPosition)
+            Position = restoredPosition;
+        _lastValidPosition = restoredPosition;
     }
 
     private static bool IsValidWindowDimension(double value) => double.IsFinite(value) && value > 100;
