@@ -678,7 +678,9 @@ public partial class RootView : SukiWindow
 
     private Screen? FindPlacementScreen(PixelPoint position, double width)
     {
-        // Win32 最小化时报告的停车坐标。其他负坐标可能属于副屏。
+        // Windows NT 沿用的最小化窗口停放坐标，属于历史实现细节。
+        // https://devblogs.microsoft.com/oldnewthing/20041028-00/?p=37453/
+        // 仅排除这对已知坐标，其他负坐标可能属于副屏。
         if (OperatingSystem.IsWindows() && position == new PixelPoint(-32000, -32000))
             return null;
 
