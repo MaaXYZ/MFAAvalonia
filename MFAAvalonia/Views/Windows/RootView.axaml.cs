@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
+using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using MFAAvalonia;
 using System.Collections.Generic;
@@ -68,6 +69,12 @@ public partial class RootView : SukiWindow
             }
         };
 
+        _windowPlacementSaveTimer.Tick += (_, _) =>
+        {
+            _windowPlacementSaveTimer.Stop();
+            ExecuteActualSave();
+        };
+
         // 为窗口大小变化添加监听，保存窗口大小
         SizeChanged += SaveWindowSizeOnChange;
         // 为窗口位置变化添加监听，保存窗口位置
@@ -95,16 +102,15 @@ public partial class RootView : SukiWindow
     private int _beforeClosed;
     private CancellationTokenSource? _attentionAnimationCancellation;
     private int _resourcePackageDropInProgress;
-    private bool _hasValidPosition = false;
     // 缓存最后一个有效的窗口位置和大小
-    private PixelPoint _lastValidPosition;
+    private PixelPoint? _lastValidPosition;
     private double _lastValidWidth;
     private double _lastValidHeight;
+    private bool _lastWindowMaximized;
+    private bool _windowPlacementCapturePending;
+    private bool _windowPlacementSavedOnClose;
 
-    // 防抖机制：避免频繁保存窗口位置导致内存泄漏
-    private CancellationTokenSource? _saveWindowPositionCts;
-    private bool _pendingSave = false;
-    private const int SaveDebounceDelayMs = 500; // 500ms 防抖延迟
+    private readonly DispatcherTimer _windowPlacementSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     private void HandleWindowStateChange()
     {
@@ -112,6 +118,8 @@ public partial class RootView : SukiWindow
         {
             Instances.RootViewModel.IsWindowVisible = WindowState != WindowState.Minimized;
         }
+
+        SaveWindowSizeAndPosition();
     }
 
     private void OnResourcePackageDragOver(object? sender, DragEventArgs e)
@@ -228,6 +236,7 @@ public partial class RootView : SukiWindow
             return;
 
         _isInitializing = false;
+        SaveWindowSizeAndPosition();
 
         try
         {
@@ -262,6 +271,8 @@ public partial class RootView : SukiWindow
 
         Instances.EnsureShutdownWatchdogStarted();
         base.OnClosing(e);
+        if (!e.Cancel)
+            SaveWindowPlacementOnClose();
     }
 
     private async Task ConfirmExitAndShutdownAsync()
@@ -294,6 +305,8 @@ public partial class RootView : SukiWindow
     {
         if (Interlocked.Exchange(ref _beforeClosed, 1) != 0) return;
 
+        SaveWindowPlacementOnClose();
+
         if (!GlobalHotkeyService.IsStopped)
         {
             if (Instances.RootViewModel.IsRunning)
@@ -317,12 +330,10 @@ public partial class RootView : SukiWindow
                 currentVM.PersistConfigurationState();
             }
 
-            // 确保窗口大小和位置被立即保存（绕过防抖机制）
             foreach (var processor in MaaProcessor.Processors.ToList())
             {
                 processor.Dispose();
             }
-            DispatcherHelper.PostOnMainThread(SaveWindowSizeAndPositionImmediately);
             if (!noLog)
                 LoggerHelper.Info("应用已关闭");
             TrayIconManager.DisposeTrayIcon(Application.Current);
@@ -599,58 +610,62 @@ public partial class RootView : SukiWindow
     /// </summary>
     private void LoadWindowSizeAndPosition()
     {
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
         try
         {
-            // 加载窗口大小
-            var widthStr = ConfigurationManager.Current.GetValue(ConfigurationKeys.MainWindowWidth, "");
-            var heightStr = ConfigurationManager.Current.GetValue(ConfigurationKeys.MainWindowHeight, "");
-
-            if (!string.IsNullOrEmpty(widthStr) && !string.IsNullOrEmpty(heightStr))
+            var config = ConfigurationManager.Current;
+            var widthStr = config.GetValue(ConfigurationKeys.MainWindowWidth, "");
+            var heightStr = config.GetValue(ConfigurationKeys.MainWindowHeight, "");
+            if (double.TryParse(widthStr, out var width) && IsValidWindowDimension(width) &&
+                double.TryParse(heightStr, out var height) && IsValidWindowDimension(height))
             {
-                if (double.TryParse(widthStr, out double width) && double.TryParse(heightStr, out double height))
+                _lastValidWidth = Width = width;
+                _lastValidHeight = Height = height;
+            }
+
+            var positionX = config.GetValue(ConfigurationKeys.MainWindowPositionX, "");
+            var positionY = config.GetValue(ConfigurationKeys.MainWindowPositionY, "");
+            var screens = Screens;
+            var savedPosition = int.TryParse(positionX, out var x) && int.TryParse(positionY, out var y)
+                ? new PixelPoint(x, y)
+                : (PixelPoint?)null;
+            var savedScreen = savedPosition is { } point ? FindPlacementScreen(point, Width) : null;
+            var startupScreen = savedScreen ?? screens?.ScreenFromPoint(Position) ?? screens?.Primary;
+
+            if (startupScreen is not null)
+            {
+                var area = startupScreen.WorkingArea;
+                var scaling = startupScreen.Scaling;
+                var frame = FrameSize ?? ClientSize;
+                var extraWidth = Math.Max(0, frame.Width - ClientSize.Width);
+                var extraHeight = Math.Max(0, frame.Height - ClientSize.Height);
+                if (IsValidWindowDimension(Width))
+                    _lastValidWidth = Width = Math.Min(Width, Math.Max(1, area.Width / scaling - extraWidth));
+                if (IsValidWindowDimension(Height))
+                    _lastValidHeight = Height = Math.Min(Height, Math.Max(1, area.Height / scaling - extraHeight));
+
+                if (savedScreen is not null && savedPosition is { } position)
                 {
-                    if (width > 100 && height > 100) // 确保有效的窗口大小
-                    {
-                        Width = width;
-                        Height = height;
-                        _lastValidWidth = width;
-                        _lastValidHeight = height;
-                        LoggerHelper.Info($"窗口大小已加载：宽度={width}，高度={height}");
-                    }
+                    var frameWidth = ((double.IsFinite(Width) ? Width : ClientSize.Width) + extraWidth) * scaling;
+                    var frameHeight = ((double.IsFinite(Height) ? Height : ClientSize.Height) + extraHeight) * scaling;
+                    var restoredPosition = new PixelPoint(
+                        Math.Clamp(position.X, area.X, area.Right - (int)Math.Ceiling(Math.Clamp(frameWidth, 0, area.Width))),
+                        Math.Clamp(position.Y, area.Y, area.Bottom - (int)Math.Ceiling(Math.Clamp(frameHeight, 0, area.Height))));
+                    Position = restoredPosition;
+                    _lastValidPosition = restoredPosition;
+                    WindowStartupLocation = WindowStartupLocation.Manual;
                 }
             }
 
+            if (savedPosition is { } invalidPosition && savedScreen is null)
+                LoggerHelper.Info($"保存的窗口位置 {invalidPosition} 不在有效屏幕范围内，使用默认居中位置");
 
-            // 加载窗口位置
-            var posXStr = ConfigurationManager.Current.GetValue(ConfigurationKeys.MainWindowPositionX, "");
-            var posYStr = ConfigurationManager.Current.GetValue(ConfigurationKeys.MainWindowPositionY, "");
-
-            if (!string.IsNullOrEmpty(posXStr) && !string.IsNullOrEmpty(posYStr))
+            if (bool.TryParse(config.GetValue(ConfigurationKeys.MainWindowMaximized, "false"), out var maximized)
+                && maximized)
             {
-                if (int.TryParse(posXStr, out int posX) && int.TryParse(posYStr, out int posY))
-                {
-                    // 验证位置是否在屏幕范围内
-                    if (IsPositionValid(posX, posY))
-                    {
-                        Position = new PixelPoint(posX, posY);
-                        WindowStartupLocation = WindowStartupLocation.Manual;
-                        _hasValidPosition = true; // 标记已有有效位置
-                        _lastValidPosition = new PixelPoint(posX, posY); // 缓存位置
-                        LoggerHelper.Info($"窗口位置已加载：X={posX}，Y={posY}");
-                    }
-                    else
-                    {
-                        LoggerHelper.Info($"保存的窗口位置 ({posX}, {posY}) 不在有效屏幕范围内，使用默认居中位置");
-                    }
-                }
-            }
-
-            // 加载窗口最大化状态
-            var maximizedStr = ConfigurationManager.Current.GetValue(ConfigurationKeys.MainWindowMaximized, "false");
-            if (bool.TryParse(maximizedStr, out bool isMaximized) && isMaximized)
-            {
+                _lastWindowMaximized = true;
                 WindowState = WindowState.Maximized;
-                LoggerHelper.Info("窗口将以最大化状态启动");
             }
         }
         catch (Exception ex)
@@ -659,111 +674,79 @@ public partial class RootView : SukiWindow
         }
     }
 
-    /// <summary>
-    /// 验证窗口位置是否在有效屏幕范围内
-    /// </summary>
-    private bool IsPositionValid(int x, int y)
-    {
-        try
-        {
-            var screens = Screens;
-            if (screens?.All == null || screens.All.Count == 0)
-                return true; // 如果无法获取屏幕信息，默认认为有效
+    private static bool IsValidWindowDimension(double value) => double.IsFinite(value) && value > 100;
 
-            // 检查位置是否在任意屏幕范围内（允许一定的边界容差）
-            const int margin = 50; // 至少要有50像素在屏幕内
-            foreach (var screen in screens.All)
-            {
-                var bounds = screen.Bounds;
-                if (x >= bounds.X - (Width - margin) && x <= bounds.X + bounds.Width - margin && y >= bounds.Y - (Height - margin) && y <= bounds.Y + bounds.Height - margin)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-        catch
+    private Screen? FindPlacementScreen(PixelPoint position, double width)
+    {
+        // Win32 最小化时报告的停车坐标。其他负坐标可能属于副屏。
+        if (OperatingSystem.IsWindows() && position == new PixelPoint(-32000, -32000))
+            return null;
+
+        var screens = Screens?.All;
+        var screenAtPosition = screens?.FirstOrDefault(screen => screen.WorkingArea.ContainsExclusive(position));
+        if (screenAtPosition is not null || !IsValidWindowDimension(width))
+            return screenAtPosition;
+
+        // 窗口左上角可能在屏幕外，保留标题栏仍有一部分可见的摆放方式。
+        const int visiblePixels = 50;
+        return screens?.FirstOrDefault(screen =>
         {
-            return true; // 出错时默认认为有效
-        }
+            var area = screen.WorkingArea;
+            return position.Y > area.Y - visiblePixels && position.Y < area.Bottom &&
+                   position.X <= area.Right - visiblePixels &&
+                   position.X + width * screen.Scaling >= area.X + visiblePixels;
+        });
     }
 
-    private void SaveWindowSizeOnChange(object? sender, SizeChangedEventArgs e)
-    {
-        // 初始化过程中不保存窗口大小
-        if (!_isInitializing && WindowState == WindowState.Normal)
-        {
-            SaveWindowSizeAndPosition();
-        }
-    }
+    private void SaveWindowSizeOnChange(object? sender, SizeChangedEventArgs e) => SaveWindowSizeAndPosition();
 
-    private void SaveWindowPositionOnChange(object? sender, PixelPointEventArgs e)
-    {
-        // 初始化过程中不保存窗口位置
-        if (!_isInitializing && WindowState == WindowState.Normal)
-        {
-            // 检查位置是否有效（不是 0,0 或者已经确认有效）
-            var position = e.Point;
-            if (position.X == 0 && position.Y == 0 && !_hasValidPosition)
-            {
-                // 忽略初始的 (0, 0) 位置
-                return;
-            }
+    private void SaveWindowPositionOnChange(object? sender, PixelPointEventArgs e) => SaveWindowSizeAndPosition();
 
-            // 一旦位置不是 (0, 0)，标记为有效并缓存位置
-            if (position.X != 0 || position.Y != 0)
-            {
-                _hasValidPosition = true;
-                _lastValidPosition = position;
-            }
-
-            SaveWindowSizeAndPosition();
-        }
-    }
-
-    /// <summary>
-    /// 保存窗口大小和位置（带防抖机制）
-    /// </summary>
     public void SaveWindowSizeAndPosition()
     {
-        // 初始化过程中不保存
-        if (_isInitializing)
+        if (_isInitializing || _windowPlacementCapturePending || _windowPlacementSavedOnClose)
+            return;
+
+        // Win32 的移动通知可能先于窗口状态通知。两者处理完成后再读取几何信息。
+        _windowPlacementCapturePending = true;
+        Dispatcher.UIThread.Post(() =>
         {
+            _windowPlacementCapturePending = false;
+            if (_windowPlacementSavedOnClose)
+                return;
+
+            UpdateCachedWindowState();
+            _windowPlacementSaveTimer.Stop();
+            _windowPlacementSaveTimer.Start();
+        }, DispatcherPriority.Background);
+    }
+
+    private void UpdateCachedWindowState()
+    {
+        if (PlatformImpl is null)
+            return;
+
+        if (WindowState == WindowState.Maximized)
+        {
+            _lastWindowMaximized = true;
             return;
         }
 
-        // 更新缓存的窗口状态（这部分是轻量级操作，可以立即执行）
-        UpdateCachedWindowState();
+        if (WindowState != WindowState.Normal || !IsVisible)
+            return;
 
-        // 使用防抖机制延迟实际的配置保存
-        ScheduleDebouncedSave();
-    }
-
-    /// <summary>
-    /// 更新缓存的窗口状态（轻量级操作）
-    /// </summary>
-    private void UpdateCachedWindowState()
-    {
+        _lastWindowMaximized = false;
         try
         {
-            if (WindowState == WindowState.Normal)
-            {
-                // 缓存窗口大小
-                double width = Width;
-                double height = Height;
-                if (width > 100 && height > 100)
-                {
-                    _lastValidWidth = width;
-                    _lastValidHeight = height;
-                }
+            var position = Position;
+            if (FindPlacementScreen(position, Width) is null)
+                return;
 
-                // 缓存窗口位置
-                var position = Position;
-                if (position.X != 0 || position.Y != 0)
-                {
-                    _hasValidPosition = true;
-                    _lastValidPosition = position;
-                }
+            _lastValidPosition = position;
+            if (IsValidWindowDimension(Width) && IsValidWindowDimension(Height))
+            {
+                _lastValidWidth = Width;
+                _lastValidHeight = Height;
             }
         }
         catch (Exception ex)
@@ -772,70 +755,27 @@ public partial class RootView : SukiWindow
         }
     }
 
-    /// <summary>
-    /// 调度防抖保存
-    /// </summary>
-    private void ScheduleDebouncedSave()
-    {
-        // 标记有待保存的更改
-        _pendingSave = true;
-
-        // 取消之前的延迟保存任务
-        _saveWindowPositionCts?.Cancel();
-        _saveWindowPositionCts?.Dispose();
-        _saveWindowPositionCts = new CancellationTokenSource();
-
-        var token = _saveWindowPositionCts.Token;
-
-        // 启动新的延迟保存任务
-        Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(SaveDebounceDelayMs, token);
-
-                // 如果没有被取消，执行实际保存
-                if (!token.IsCancellationRequested && _pendingSave)
-                {
-                    _pendingSave = false;
-                    await Dispatcher.UIThread.InvokeAsync(ExecuteActualSave);
-                }
-            }
-            catch (TaskCanceledException)
-            {
-                // 任务被取消，忽略
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Error($"防抖保存任务失败：{ex.Message}");
-            }
-        }, token);
-    }
-
-    /// <summary>
-    /// 执行实际的配置保存（在防抖延迟后调用）
-    /// </summary>
     private void ExecuteActualSave()
     {
         try
         {
-            // 保存最大化状态
-            bool isMaximized = WindowState == WindowState.Maximized;
-            ConfigurationManager.Current.SetValue(ConfigurationKeys.MainWindowMaximized, isMaximized.ToString().ToLower());
-
-            // 保存缓存的窗口大小
-            if (_lastValidWidth > 100 && _lastValidHeight > 100)
+            var values = new Dictionary<string, object>
             {
-                ConfigurationManager.Current.SetValue(ConfigurationKeys.MainWindowWidth, _lastValidWidth.ToString());
-                ConfigurationManager.Current.SetValue(ConfigurationKeys.MainWindowHeight, _lastValidHeight.ToString());
+                [ConfigurationKeys.MainWindowMaximized] = _lastWindowMaximized ? "true" : "false"
+            };
+            if (IsValidWindowDimension(_lastValidWidth) && IsValidWindowDimension(_lastValidHeight))
+            {
+                values[ConfigurationKeys.MainWindowWidth] = _lastValidWidth.ToString();
+                values[ConfigurationKeys.MainWindowHeight] = _lastValidHeight.ToString();
             }
 
-            // 保存缓存的窗口位置
-            if (_hasValidPosition)
+            if (_lastValidPosition is { } position)
             {
-                ConfigurationManager.Current.SetValue(ConfigurationKeys.MainWindowPositionX, _lastValidPosition.X.ToString());
-                ConfigurationManager.Current.SetValue(ConfigurationKeys.MainWindowPositionY, _lastValidPosition.Y.ToString());
+                values[ConfigurationKeys.MainWindowPositionX] = position.X.ToString();
+                values[ConfigurationKeys.MainWindowPositionY] = position.Y.ToString();
             }
+
+            ConfigurationManager.Current.SetValues(values);
         }
         catch (Exception ex)
         {
@@ -843,20 +783,21 @@ public partial class RootView : SukiWindow
         }
     }
 
-    /// <summary>
-    /// 立即保存窗口大小和位置（用于关闭窗口时）
-    /// </summary>
-    public void SaveWindowSizeAndPositionImmediately()
+    private void SaveWindowPlacementOnClose()
     {
-        // 取消任何待处理的防抖保存
-        _saveWindowPositionCts?.Cancel();
-        _saveWindowPositionCts?.Dispose();
-        _saveWindowPositionCts = null;
-        _pendingSave = false;
+        if (_windowPlacementSavedOnClose)
+            return;
 
-        // 更新缓存并立即保存
-        UpdateCachedWindowState();
-        ExecuteActualSave();
+        DispatcherHelper.RunOnMainThread(() =>
+        {
+            if (_windowPlacementSavedOnClose)
+                return;
+
+            _windowPlacementSavedOnClose = true;
+            _windowPlacementSaveTimer.Stop();
+            UpdateCachedWindowState();
+            ExecuteActualSave();
+        });
     }
 
     private void ResourceInfo_OnPointerPressed(object? sender, PointerPressedEventArgs e)
