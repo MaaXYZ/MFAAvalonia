@@ -48,6 +48,19 @@
                     <ToggleSwitch
                         Classes="Switch"
                         DockPanel.Dock="Right"
+                        IsChecked="{Binding IncludeTaskList}"
+                        VerticalAlignment="Top" />
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="16"
+                            Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationIncludeTaskList}}"
+                            VerticalAlignment="Center" />
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel>
+                    <ToggleSwitch
+                        Classes="Switch"
+                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnabledCustom}"
                         VerticalAlignment="Top" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">

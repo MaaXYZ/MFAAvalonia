@@ -260,6 +260,42 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         });
     }
 
+    public TaskRunSummary BuildTaskRunSummary(long runId, bool isSuccess, TimeSpan? elapsed)
+    {
+        return DispatcherHelper.RunOnMainThread(() =>
+        {
+            var succeeded = new List<TaskRunSummaryItem>();
+            var failed = new List<TaskRunSummaryItem>();
+            var skipped = new List<TaskRunSummaryItem>();
+
+            foreach (var item in TaskItemViewModels.Where(item => item.RunId == runId && !item.IsResourceOptionItem))
+            {
+                var localizedName = LanguageHelper.GetLocalizedString(item.InterfaceItem?.Name ?? item.Name);
+                switch (item.RunState)
+                {
+                    case TaskRunState.Succeeded:
+                        succeeded.Add(new TaskRunSummaryItem(localizedName));
+                        break;
+                    case TaskRunState.Failed:
+                        failed.Add(new TaskRunSummaryItem(localizedName, item.RunErrorMessage));
+                        break;
+                    case TaskRunState.Queued:
+                    case TaskRunState.Skipped:
+                        skipped.Add(new TaskRunSummaryItem(localizedName));
+                        break;
+                }
+            }
+
+            return new TaskRunSummary(
+                isSuccess,
+                succeeded,
+                failed,
+                skipped,
+                elapsed,
+                InstanceName);
+        });
+    }
+
     private void PublishPlatformRunProgress(long runId, string state)
     {
         if (!OperatingSystem.IsAndroid() || runId <= 0)
