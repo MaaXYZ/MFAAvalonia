@@ -37,6 +37,10 @@
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConfigurationMgrUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.SwitchConfiguration}}" />
                     <suki:SettingsLayoutItem
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:InterfaceSettingsUserControl}}"
+                        Header="{markup:I18n {x:Static helper:LangKeys.ProjectSettings}}"
+                        IsVisible="{Binding HasInterfaceSettings, Source={x:Static helper:Instances.InterfaceSettingsUserControlModel}}" />
+                    <suki:SettingsLayoutItem
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:TimerSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ScheduleSettings}}" />
                     <suki:SettingsLayoutItem
