@@ -83,7 +83,8 @@ public class MaaProcessor
         UiLogLevel Level,
         string CleanContent,
         IBrush Brush,
-        IBrush BackgroundBrush);
+        IBrush BackgroundBrush,
+        bool LockColor);
 
     private sealed record LogEntryRecord(
         UiLogLevel Level,
@@ -444,50 +445,52 @@ public class MaaProcessor
         // });
     }
 
+    /// <summary>
+    /// 按固定顺序逐层剥离日志前缀，后匹配到的前缀决定等级和颜色，例如 info:error:x 按 Error 处理。
+    /// trace/debug/success/warning/error 前缀使用固定颜色，此时 <see cref="ParsedLogEntry.LockColor"/> 为 true。
+    /// </summary>
     public static ParsedLogEntry ParseLogEntry(string content, IBrush? defaultBrush = null)
     {
         var brush = defaultBrush ?? Brushes.Black;
         var backGroundBrush = Brushes.Transparent;
+        var level = UiLogLevel.Info;
+        var matchedPrefix = false;
+        var lockColor = false;
         const StringComparison comparison = StringComparison.Ordinal;
 
         if (content.StartsWith(TRACE, comparison))
         {
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Trace,
-                content.Substring(TRACE.Length).TrimStart(),
-                Brushes.MediumAquamarine,
-                backGroundBrush);
+            level = UiLogLevel.Trace;
+            brush = Brushes.MediumAquamarine;
+            content = content.Substring(TRACE.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(DEBUG, comparison))
         {
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Debug,
-                content.Substring(DEBUG.Length).TrimStart(),
-                Brushes.DeepSkyBlue,
-                backGroundBrush);
+            level = UiLogLevel.Debug;
+            brush = Brushes.DeepSkyBlue;
+            content = content.Substring(DEBUG.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(SUCCESS, comparison))
         {
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Success,
-                content.Substring(SUCCESS.Length).TrimStart(),
-                Brushes.LimeGreen,
-                backGroundBrush);
+            level = UiLogLevel.Success;
+            brush = Brushes.LimeGreen;
+            content = content.Substring(SUCCESS.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(INFO, comparison))
         {
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Info,
-                content.Substring(INFO.Length).TrimStart(),
-                brush,
-                backGroundBrush);
+            // info: 本身不指定颜色，剥离后继续匹配 warning:/error: 等前缀
+            level = UiLogLevel.Info;
+            content = content.Substring(INFO.Length).TrimStart();
+            matchedPrefix = true;
         }
 
         var warnPrefix = WARNING.FirstOrDefault(prefix =>
@@ -495,12 +498,11 @@ public class MaaProcessor
         );
         if (warnPrefix != null)
         {
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Warning,
-                content.Substring(warnPrefix.Length).TrimStart(),
-                Brushes.Orange,
-                backGroundBrush);
+            level = UiLogLevel.Warning;
+            brush = Brushes.Orange;
+            content = content.Substring(warnPrefix.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         var errorPrefix = ERROR.FirstOrDefault(prefix =>
@@ -508,12 +510,11 @@ public class MaaProcessor
         );
         if (errorPrefix != null)
         {
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Error,
-                content.Substring(errorPrefix.Length).TrimStart(),
-                Brushes.OrangeRed,
-                backGroundBrush);
+            level = UiLogLevel.Error;
+            brush = Brushes.OrangeRed;
+            content = content.Substring(errorPrefix.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(CRITICAL, comparison))
@@ -524,15 +525,13 @@ public class MaaProcessor
             brush = color != null
                 ? DispatcherHelper.RunOnMainThread(() => new SolidColorBrush(color.Value))
                 : Brushes.White;
-            return new ParsedLogEntry(
-                true,
-                UiLogLevel.Critical,
-                content.Substring(CRITICAL.Length).TrimStart(),
-                brush,
-                Brushes.OrangeRed);
+            backGroundBrush = Brushes.OrangeRed;
+            level = UiLogLevel.Critical;
+            content = content.Substring(CRITICAL.Length).TrimStart();
+            matchedPrefix = true;
         }
 
-        return new ParsedLogEntry(false, UiLogLevel.Info, content, brush, backGroundBrush);
+        return new ParsedLogEntry(matchedPrefix, level, content, brush, backGroundBrush, lockColor);
     }
 
     public static bool CheckShouldLog(string content)
@@ -548,10 +547,8 @@ public class MaaProcessor
         bool useMarkdown = false)
     {
         var parsed = ParseLogEntry(content, brush);
-        if (parsed.MatchedPrefix && parsed.Level is UiLogLevel.Trace or UiLogLevel.Debug or UiLogLevel.Success or UiLogLevel.Warning or UiLogLevel.Error)
-        {
+        if (parsed.LockColor)
             changeColor = false;
-        }
 
         var recordTime = DateTime.Now.ToString("HH':'mm':'ss");
         var record = new LogEntryRecord(
