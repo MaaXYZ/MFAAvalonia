@@ -137,20 +137,22 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         if (taskQueueViewModel.CurrentResources.Count > 0 && taskQueueViewModel.CurrentResources.All(r => r.Name != taskQueueViewModel.CurrentResource))
             taskQueueViewModel.CurrentResource = taskQueueViewModel.CurrentResources[0].Name ?? "Default";
 
-        // 初始化 global_option 的 SelectOptions（同时填充 Interface.GlobalSelectOptions 供 OptionParameterMerger.MergeScopes 使用）
+        // 初始化 global_option 与 setting 的 SelectOptions（存放于当前实例的 TaskQueueViewModel，展示于设置页）
         InitializeGlobalSelectOptions();
+        InitializeSettingSectionOptions();
 
         // 初始化当前控制器的 SelectOptions（供 OptionParameterMerger.MergeScopes 使用）
         InitializeControllerSelectOptions();
     }
 
     /// <summary>
-    /// 初始化 global_option 的 SelectOptions，并同步到 Interface.GlobalSelectOptions
+    /// 初始化 global_option 的 SelectOptions，写入当前实例并同步到 Interface.GlobalSelectOptions
     /// </summary>
     private void InitializeGlobalSelectOptions()
     {
         if (maaInterface == null || maaInterface.GlobalOption == null || maaInterface.GlobalOption.Count == 0)
         {
+            taskQueueViewModel.GlobalSelectOptions = [];
             if (maaInterface != null)
                 maaInterface.GlobalSelectOptions = null;
             return;
@@ -163,10 +165,12 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         var savedDict = savedGlobalOptions?.ToDictionary(o => o.Name ?? string.Empty)
             ?? new Dictionary<string, MaaInterface.MaaInterfaceSelectOption>();
 
-        var existingDict = maaInterface.GlobalSelectOptions?.ToDictionary(o => o.Name ?? string.Empty)
-            ?? new Dictionary<string, MaaInterface.MaaInterfaceSelectOption>();
+        var existingDict = (taskQueueViewModel.GlobalSelectOptions ?? [])
+            .Where(o => !string.IsNullOrWhiteSpace(o.Name))
+            .GroupBy(o => o.Name!)
+            .ToDictionary(g => g.Key, g => g.First());
 
-        maaInterface.GlobalSelectOptions = maaInterface.GlobalOption.Select(optionName =>
+        var initialized = maaInterface.GlobalOption.Select(optionName =>
         {
             if (savedDict.TryGetValue(optionName, out var saved))
             {
@@ -191,6 +195,90 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
             PrepareOption(maaInterface, opt);
             return opt;
         }).ToList();
+
+        taskQueueViewModel.GlobalSelectOptions = initialized;
+        maaInterface.GlobalSelectOptions = initialized;
+    }
+
+    /// <summary>
+    /// 初始化 PI v2.8.0 setting 分区中未归属于 global_option 的专属选项（线程安全，不触碰 UI）
+    /// </summary>
+    private void InitializeSettingSectionOptions()
+    {
+        if (maaInterface?.Setting is not { Count: > 0 })
+        {
+            taskQueueViewModel.SettingSectionOptions = new Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>>(StringComparer.Ordinal);
+            return;
+        }
+
+        var globalOptionNames = new HashSet<string>(maaInterface.GlobalOption ?? [], StringComparer.Ordinal);
+        var config = taskQueueViewModel.Processor.InstanceConfiguration;
+        var savedBuckets = config.GetValue(
+            ConfigurationKeys.ResourceOptionItems,
+            new Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>>());
+
+        var nextSections = new Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>>(StringComparer.Ordinal);
+
+        foreach (var setting in maaInterface.Setting)
+        {
+            if (string.IsNullOrWhiteSpace(setting.Name) || setting.Option is not { Count: > 0 })
+                continue;
+
+            var settingOnlyNames = setting.Option
+                .Where(name => !string.IsNullOrWhiteSpace(name) && !globalOptionNames.Contains(name))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (settingOnlyNames.Count == 0)
+                continue;
+
+            var bucketKey = $"__Setting__{setting.Name}";
+            Dictionary<string, MaaInterface.MaaInterfaceSelectOption>? savedDict = null;
+            if (savedBuckets.TryGetValue(bucketKey, out var savedList) && savedList != null)
+            {
+                savedDict = savedList
+                    .Where(o => !string.IsNullOrWhiteSpace(o.Name))
+                    .GroupBy(o => o.Name!)
+                    .ToDictionary(g => g.Key, g => g.First());
+            }
+
+            Dictionary<string, MaaInterface.MaaInterfaceSelectOption>? existingDict = null;
+            if (taskQueueViewModel.SettingSectionOptions?.TryGetValue(setting.Name, out var existingList) == true)
+            {
+                existingDict = existingList
+                    .Where(o => !string.IsNullOrWhiteSpace(o.Name))
+                    .GroupBy(o => o.Name!)
+                    .ToDictionary(g => g.Key, g => g.First());
+            }
+
+            nextSections[setting.Name] = settingOnlyNames.Select(optionName =>
+            {
+                if (savedDict?.TryGetValue(optionName, out var saved) == true)
+                {
+                    var cloned = new MaaInterface.MaaInterfaceSelectOption
+                    {
+                        Name = saved.Name,
+                        Index = saved.Index,
+                        SelectedCases = saved.SelectedCases != null ? new List<string>(saved.SelectedCases) : null,
+                        SubOptions = saved.SubOptions != null ? CloneSubOptions(saved.SubOptions) : null,
+                    };
+                    cloned.CopySelectionFrom(saved);
+                    cloned.CopyInputDataFrom(saved);
+                    PrepareOption(maaInterface, cloned);
+                    return cloned;
+                }
+                if (existingDict?.TryGetValue(optionName, out var existing) == true)
+                {
+                    PrepareOption(maaInterface, existing);
+                    return existing;
+                }
+                var opt = new MaaInterface.MaaInterfaceSelectOption { Name = optionName };
+                PrepareOption(maaInterface, opt);
+                return opt;
+            }).ToList();
+        }
+
+        taskQueueViewModel.SettingSectionOptions = nextSections;
     }
 
     /// <summary>
@@ -365,25 +453,10 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         var currentResource = taskQueueViewModel.CurrentResources
             .FirstOrDefault(r => r.Name == currentResourceName);
 
-        // 创建最终的任务列表
+        // 创建最终的任务列表（setting 与 global_option 已迁移至设置页，任务列表仅保留 resource.option、controller.option 与普通任务）
         var finalItems = new List<DragItemViewModel>();
 
-        // PI v2.8.0 setting：复用现有 option 渲染器生成独立设置分区。
-        foreach (var setting in maaInterface?.Setting ?? [])
-        {
-            var settingItem = CreateSettingItem(setting, drags);
-            if (settingItem != null) finalItems.Add(settingItem);
-        }
-
-        // 如果有 global_option，置顶显示一个全局设置项（包含所有全局选项）
-        if (maaInterface?.GlobalOption is { Count: > 0 } && maaInterface.GlobalSelectOptions is { Count: > 0 })
-        {
-            var globalOptionItem = CreateGlobalOptionItem(drags);
-            if (globalOptionItem != null)
-                finalItems.Add(globalOptionItem);
-        }
-
-        // 如果当前资源有 option 配置，在全局选项后添加资源设置项
+        // 如果当前资源有 option 配置，置顶添加资源设置项
         if (currentResource?.Option is {Count: > 0})
         {
             var resourceOptionItem = CreateResourceOptionItem(currentResource, drags);
@@ -421,67 +494,6 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
             // 根据当前资源更新任务的可见性
             taskQueueViewModel.UpdateTasksForResource(currentResourceName);
         });
-    }
-
-    private DragItemViewModel? CreateSettingItem(MaaInterface.MaaInterfaceSetting setting, IList<DragItemViewModel>? existingDrags)
-    {
-        if (setting.Option is not { Count: > 0 }) return null;
-        var syntheticName = $"__Setting__{setting.Name}";
-        var existing = existingDrags?.FirstOrDefault(d => d.IsResourceOptionItem && d.ResourceItem?.Name == syntheticName);
-        if (existing != null) return existing;
-
-        var saved = taskQueueViewModel.Processor.InstanceConfiguration.GetValue(
-            ConfigurationKeys.ResourceOptionItems,
-            new Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>>());
-        var savedOptions = saved.GetValueOrDefault(syntheticName)?.ToDictionary(x => x.Name ?? string.Empty);
-        var options = setting.Option.Select(name =>
-        {
-            var value = savedOptions?.GetValueOrDefault(name) ?? new MaaInterface.MaaInterfaceSelectOption { Name = name };
-            PrepareOption(maaInterface, value);
-            return value;
-        }).ToList();
-        var synthetic = new MaaInterface.MaaInterfaceResource
-        {
-            Name = syntheticName,
-            Label = setting.Label ?? setting.Name,
-            Description = setting.Description,
-            Icon = setting.Icon,
-            SelectOptions = options
-        };
-        synthetic.InitializeDisplayName();
-        return new DragItemViewModel(synthetic)
-        {
-            OwnerViewModel = taskQueueViewModel,
-            IsVisible = true,
-            EnableSetting = setting.DefaultExpand ?? true
-        };
-    }
-
-    /// <summary>
-    /// 创建 global_option 的置顶任务项（包含所有全局选项，与资源选项项行为一致）
-    /// </summary>
-    private DragItemViewModel? CreateGlobalOptionItem(IList<DragItemViewModel>? existingDrags)
-    {
-        if (maaInterface?.GlobalSelectOptions == null || maaInterface.GlobalSelectOptions.Count == 0)
-            return null;
-
-        // 检查是否已存在全局选项项
-        var existing = existingDrags?.FirstOrDefault(d =>
-            d.IsResourceOptionItem && d.ResourceItem?.Name == "__GlobalOption__");
-        if (existing != null)
-            return existing;
-
-        // 创建合成资源，Name 固定为 "__GlobalOption__"，由 DragItemViewModel 按 Name 处理 i18n 显示
-        var syntheticResource = new MaaInterface.MaaInterfaceResource
-        {
-            Name = "__GlobalOption__",
-            SelectOptions = maaInterface.GlobalSelectOptions,
-        };
-        syntheticResource.InitializeDisplayName();
-
-        var item = new DragItemViewModel(syntheticResource) { OwnerViewModel = taskQueueViewModel };
-        item.IsVisible = true;
-        return item;
     }
 
     /// <summary>

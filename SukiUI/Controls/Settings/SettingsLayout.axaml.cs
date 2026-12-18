@@ -234,6 +234,10 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
                     }
                 }
             };
+            border.Bind(Visual.IsVisibleProperty, new Binding(nameof(Visual.IsVisible))
+            {
+                Source = item
+            });
 
             borders.Add(border);
             stackItems.Children.Add(border);
@@ -246,6 +250,10 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
                     "MenuChip"
                 }
             };
+            summaryButton.Bind(Visual.IsVisibleProperty, new Binding(nameof(Visual.IsVisible))
+            {
+                Source = item
+            });
 
             var summaryButtonTop = new RadioButton
             {
@@ -255,6 +263,10 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
                     "MenuChipTop"
                 }
             };
+            summaryButtonTop.Bind(Visual.IsVisibleProperty, new Binding(nameof(Visual.IsVisible))
+            {
+                Source = item
+            });
 
             summaryButton.Click += async (sender, args) =>
             {
@@ -293,11 +305,15 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
 
             var l = borders.Select(b =>
             {
+                if (!b.IsVisible)
+                    return double.MaxValue;
                 var point = b.TranslatePoint(new Point(), stackItems);
                 return point.HasValue ? Math.Abs(point.Value.Y - OffsetY) : double.MaxValue;
             }).ToList();
 
             var minValue = l.Min();
+            if (minValue >= double.MaxValue)
+                return;
             var minIndex = l.IndexOf(minValue);
 
             if (minIndex >= 0 && minIndex < radios.Count)

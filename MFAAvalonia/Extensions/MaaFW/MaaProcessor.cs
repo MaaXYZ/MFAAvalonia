@@ -2549,6 +2549,18 @@ public class MaaProcessor
                 Version = "1.0",
                 Name = "Debug",
                 Task = [],
+                GlobalOption = ["测试"],
+                Setting =
+                [
+                    new MaaInterface.MaaInterfaceSetting
+                    {
+                        Name = "default_setting",
+                        Label = "默认设置",
+                        Description = "全局设置示例",
+                        DefaultExpand = true,
+                        Option = ["测试"]
+                    }
+                ],
                 Resource =
                 [
                     new MaaInterface.MaaInterfaceResource()
@@ -2867,14 +2879,21 @@ public class MaaProcessor
 
     private string BuildPreTaskOptionJson(IEnumerable<string> optionNames, string? controllerName, string? resourceName)
     {
-        var selected = ViewModel?.TaskItemViewModels
-            .SelectMany(item => item.IsResourceOptionItem
-                ? item.ResourceItem?.SelectOptions ?? []
-                : item.InterfaceItem?.Option ?? [])
+        var allOptions = Enumerable.Empty<MaaInterface.MaaInterfaceSelectOption>();
+        if (ViewModel != null)
+        {
+            allOptions = allOptions
+                .Concat(ViewModel.GlobalSelectOptions ?? [])
+                .Concat((ViewModel.SettingSectionOptions?.Values ?? Enumerable.Empty<List<MaaInterface.MaaInterfaceSelectOption>>()).SelectMany(list => list))
+                .Concat(ViewModel.TaskItemViewModels.SelectMany(item => item.IsResourceOptionItem
+                    ? item.ResourceItem?.SelectOptions ?? []
+                    : item.InterfaceItem?.Option ?? []));
+        }
+
+        var selected = allOptions
             .Where(option => !string.IsNullOrWhiteSpace(option.Name))
             .GroupBy(option => option.Name!)
-            .ToDictionary(group => group.Key, group => group.First())
-            ?? new Dictionary<string, MaaInterface.MaaInterfaceSelectOption>();
+            .ToDictionary(group => group.Key, group => group.First());
 
         return OptionParameterMerger.BuildPreTaskOptionJson(Interface, selected, optionNames, controllerName, resourceName);
     }
@@ -3570,45 +3589,58 @@ public class MaaProcessor
     private Task StartInternal(List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, bool ignoreCheckedState = false)
     {
         using var logScope = BeginInstanceLogScope("StartTask", "Worker");
-        // 保存当前的任务列表，以便在重新加载时保留用户调整的顺序和 check 状态
-        var currentTasks = new Collection<DragItemViewModel>(ViewModel?.TaskItemViewModels.ToList() ?? new List<DragItemViewModel>());
-
-        if (InitializeData(currentTasks))
+        var handedOffToTaskChain = false;
+        try
         {
-            List<DragItemViewModel> tasks;
-            var retainCompletedStates = false;
-            IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks = [];
-            if (dragItemViewModels == null)
-            {
-                tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
-                // 上一轮队列被中止且仍有未完成任务时，从首个未完成任务续跑，
-                // 跳过的已完成任务在界面保留其完成徽标
-                tasks = FilterResumableTasks(tasks, out retainCompletedStates, out retainedCompletedTasks);
-            }
-            else
-            {
-                // Reloading may replace row objects and resource entries. Rebind each requested
-                // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
-                var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
-                var rebound = new List<DragItemViewModel>();
-                foreach (var requested in dragItemViewModels)
-                {
-                    var name = requested.InterfaceItem?.Name;
-                    var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
-                        && item.InterfaceItem?.Name == name).ToList();
-                    var occurrence = oldMatches.IndexOf(requested);
-                    var replacement = occurrence >= 0
-                        ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
-                    if (replacement != null) rebound.Add(replacement);
-                }
-                tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
-            }
+            // 保存当前的任务列表，以便在重新加载时保留用户调整的顺序和 check 状态
+            var currentTasks = new Collection<DragItemViewModel>(ViewModel?.TaskItemViewModels.ToList() ?? new List<DragItemViewModel>());
 
-            _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
-            return Task.CompletedTask;
+            if (InitializeData(currentTasks))
+            {
+                List<DragItemViewModel> tasks;
+                var retainCompletedStates = false;
+                IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks = [];
+                if (dragItemViewModels == null)
+                {
+                    tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
+                    // 上一轮队列被中止且仍有未完成任务时，从首个未完成任务续跑，
+                    // 跳过的已完成任务在界面保留其完成徽标
+                    tasks = FilterResumableTasks(tasks, out retainCompletedStates, out retainedCompletedTasks);
+                }
+                else
+                {
+                    // Reloading may replace row objects and resource entries. Rebind each requested
+                    // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
+                    var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
+                    var rebound = new List<DragItemViewModel>();
+                    foreach (var requested in dragItemViewModels)
+                    {
+                        var name = requested.InterfaceItem?.Name;
+                        var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
+                            && item.InterfaceItem?.Name == name).ToList();
+                        var occurrence = oldMatches.IndexOf(requested);
+                        var replacement = occurrence >= 0
+                            ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
+                        if (replacement != null) rebound.Add(replacement);
+                    }
+                    tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
+                }
+
+                _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
+                handedOffToTaskChain = true;
+                return Task.CompletedTask;
+            }
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Error($"任务链启动初始化异常：reason={ex.Message}", ex);
+        }
+        finally
+        {
+            if (!handedOffToTaskChain)
+                EndTaskRun();
         }
 
-        EndTaskRun();
         return Task.CompletedTask;
     }
 
@@ -3682,9 +3714,17 @@ public class MaaProcessor
             var result = definition.ValidateAllInputs(value.Data);
             return result.IsValid ? null : result.ErrorMessage;
         }
-        if (Interface?.Option != null && (ViewModel?.TaskItemViewModels ?? [])
+        var sharedOptionGroups = new List<List<MaaInterface.MaaInterfaceSelectOption>?>();
+        if (ViewModel?.GlobalSelectOptions is { Count: > 0 } globalOpts)
+            sharedOptionGroups.Add(globalOpts);
+        if (ViewModel?.SettingSectionOptions is { Count: > 0 } settingOpts)
+            sharedOptionGroups.AddRange(settingOpts.Values);
+        sharedOptionGroups.AddRange((ViewModel?.TaskItemViewModels ?? [])
             .Where(item => item.IsResourceOptionItem)
-            .Any(item => !OptionSelection.ValidateActive(Interface.Option, item.ResourceItem?.SelectOptions, out _, Applicable, InputError)))
+            .Select(item => item.ResourceItem?.SelectOptions));
+
+        if (Interface?.Option != null && sharedOptionGroups
+            .Any(options => !OptionSelection.ValidateActive(Interface.Option, options, out _, Applicable, InputError)))
         {
             LoggerHelper.Warning("全局或资源选项无效，已阻止任务执行，请在选项面板重新选择。");
             var blockedNames = candidates.Where(task => !task.IsResourceOptionItem
@@ -3969,9 +4009,12 @@ public class MaaProcessor
         })).ToMaaToken();
 
         // PI v2.3.0 合并顺序：global_option < resource.option < controller.option < task.option
+        var globalOptions = ViewModel?.GlobalSelectOptions is { Count: > 0 } instanceGlobals
+            ? instanceGlobals
+            : Interface?.GlobalSelectOptions;
         OptionParameterMerger.MergeScopes(taskModels, Interface,
             GetCurrentControllerNameForOptionMerge(), ViewModel?.CurrentResource,
-            Interface?.GlobalSelectOptions,
+            globalOptions,
             GetCurrentResourceSelectOptions(),
             GetCurrentInterfaceController()?.SelectOptions,
             task.InterfaceItem?.Option);

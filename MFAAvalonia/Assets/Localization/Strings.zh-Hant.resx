@@ -876,6 +876,9 @@
     <data name="AutoConnectAfterRefresh" xml:space="preserve">
         <value>重新整理裝置列表後自動連線</value>
     </data>
+    <data name="ProjectSettings" xml:space="preserve">
+        <value>專案設定</value>
+    </data>
     <data name="RunningSettings" xml:space="preserve">
         <value>執行設定</value>
     </data>

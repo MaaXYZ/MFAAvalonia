@@ -164,12 +164,14 @@ public partial class MobileSettingsView : UserControl
         InstanceModeValue.Text = MobileLocalization.Get("SingleActiveConfiguration", language);
         InstanceNameEditor.Watermark = MobileLocalization.Get("ConfigurationName", language);
         VersionTitle.Text = GetDesktopLabel(LangKeys.UpdateSettings, "Version settings", language);
+        InterfaceSettingsTitle.Text = GetDesktopLabel(LangKeys.ProjectSettings, "Project settings", language);
         ExternalNotificationTitle.Text = GetDesktopLabel(
             LangKeys.ExternalNotificationSettings,
             "External notifications",
             language);
         AboutTitle.Text = GetDesktopLabel(LangKeys.About, "About", language);
         VersionBackText.Text = GetDesktopLabel(LangKeys.Back, "Back", language);
+        InterfaceSettingsBackText.Text = VersionBackText.Text;
         AboutBackText.Text = VersionBackText.Text;
         ExternalNotificationBackText.Text = VersionBackText.Text;
         LightThemeItem.Content = MobileLocalization.Get("Light", language);
@@ -198,9 +200,19 @@ public partial class MobileSettingsView : UserControl
         }
     }
 
+    private void OpenInterfaceSettings(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        SettingsList.IsVisible = false;
+        InterfaceSettingsPage.IsVisible = true;
+        VersionSettingsPage.IsVisible = false;
+        AboutPage.IsVisible = false;
+        ExternalNotificationPage.IsVisible = false;
+    }
+
     private void OpenVersionSettings(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         SettingsList.IsVisible = false;
+        InterfaceSettingsPage.IsVisible = false;
         VersionSettingsPage.IsVisible = true;
         AboutPage.IsVisible = false;
         ExternalNotificationPage.IsVisible = false;
@@ -209,6 +221,7 @@ public partial class MobileSettingsView : UserControl
     private void OpenExternalNotifications(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         SettingsList.IsVisible = false;
+        InterfaceSettingsPage.IsVisible = false;
         VersionSettingsPage.IsVisible = false;
         AboutPage.IsVisible = false;
         ExternalNotificationPage.IsVisible = true;
@@ -217,6 +230,7 @@ public partial class MobileSettingsView : UserControl
     private void OpenAbout(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         SettingsList.IsVisible = false;
+        InterfaceSettingsPage.IsVisible = false;
         VersionSettingsPage.IsVisible = false;
         ExternalNotificationPage.IsVisible = false;
         AboutPage.IsVisible = true;
@@ -224,6 +238,7 @@ public partial class MobileSettingsView : UserControl
 
     private void CloseSubPage(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
+        InterfaceSettingsPage.IsVisible = false;
         VersionSettingsPage.IsVisible = false;
         ExternalNotificationPage.IsVisible = false;
         AboutPage.IsVisible = false;
