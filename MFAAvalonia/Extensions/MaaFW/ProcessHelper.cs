@@ -28,27 +28,35 @@ public static class ProcessHelper
     /// <summary>等待其他实例完成 ADB 重连的上限；等不到就跳过本次重连。</summary>
     private static readonly TimeSpan AdbReconnectGateTimeout = TimeSpan.FromSeconds(5);
 
-    /// <summary>多实例同时刷新设备时串行执行重连，避免并发操作同一个 adb server。</summary>
+    /// <summary>多实例同时刷新设备或重启 ADB 时串行执行，避免并发操作同一个 adb server。</summary>
     private static readonly SemaphoreSlim AdbReconnectGate = new(1, 1);
 
     /// <summary>
     /// 重启 ADB 服务
     /// </summary>
-    public static void RestartAdb(string adbPath)
+    public static void RestartAdb(string adbPath, CancellationToken token = default)
     {
-        RestartAdbAsync(adbPath).GetAwaiter().GetResult();
+        RestartAdbAsync(adbPath, token).GetAwaiter().GetResult();
     }
 
     /// <summary>
     /// 重启 ADB 服务（异步版本）
     /// </summary>
-    public static async Task RestartAdbAsync(string adbPath)
+    public static async Task RestartAdbAsync(string adbPath, CancellationToken token = default)
     {
         if (string.IsNullOrEmpty(adbPath))
             return;
 
-        await RunAdbCommandAsync(adbPath, "kill-server").ConfigureAwait(false);
-        await RunAdbCommandAsync(adbPath, "start-server").ConfigureAwait(false);
+        await AdbReconnectGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await RunAdbCommandAsync(adbPath, "kill-server", token).ConfigureAwait(false);
+            await RunAdbCommandAsync(adbPath, "start-server", token).ConfigureAwait(false);
+        }
+        finally
+        {
+            AdbReconnectGate.Release();
+        }
     }
 
     /// <summary>

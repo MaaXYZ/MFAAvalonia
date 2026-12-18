@@ -4930,6 +4930,8 @@ public class MaaProcessor
 
     public async Task WaitSoftware()
     {
+        var token = CancellationTokenSource?.Token ?? CancellationToken.None;
+        token.ThrowIfCancellationRequested();
         var beforeTask = InstanceConfiguration.GetValue(ConfigurationKeys.BeforeTask, "None");
         var isStartupMode = beforeTask.Contains("Startup", StringComparison.OrdinalIgnoreCase);
 
@@ -4938,10 +4940,11 @@ public class MaaProcessor
             await StartSoftware();
         }
 
+        token.ThrowIfCancellationRequested();
         if (ViewModel?.IsConnected != true)
         {
             var allowAutoDetect = InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true);
-            ViewModel?.TryReadAdbDeviceFromConfig(false, false, allowAutoDetect, false, isStartupMode);
+            ViewModel?.TryReadAdbDeviceFromConfig(false, false, allowAutoDetect, false, isStartupMode, token);
         }
     }
     private CancellationTokenSource? _emulatorCancellationTokenSource;
