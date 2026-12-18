@@ -604,11 +604,12 @@ internal static class AndroidCurrentScreenOverlay
             return;
 
         var multiple = string.Equals(instanceId, "multiple", StringComparison.Ordinal);
-        // 逐实例重放后各实例的记录不再按时间交错排列，multiple 模式下按时间合并显示
+        // 逐实例重放后各实例的记录不再按时间交错排列，multiple 模式下按日志产生时刻合并显示
+        //（稳定排序，同一时刻的记录保持事件顺序；Timestamp 是完整日期时间，跨零点也不会乱序）
         var matching = LogEntries.Where(entry => multiple
             || string.Equals(entry.InstanceId, instanceId, StringComparison.Ordinal));
         if (multiple)
-            matching = matching.OrderBy(entry => entry.Time, StringComparer.Ordinal);
+            matching = matching.OrderBy(entry => entry.Timestamp);
         var entries = matching.ToArray();
         _logList.RemoveAllViews();
         if (entries.Length == 0)

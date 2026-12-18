@@ -442,7 +442,7 @@ public static class AgentHelper
                             errorDetails.AppendLine($"标准错误输出：{stderr}");
                             using (PushAgentLogContext(processor, "StdErr"))
                                 LoggerHelper.Error(stderr);
-                            processor.AddLog($"Agent Error: {stderr}", Avalonia.Media.Brushes.OrangeRed, changeColor: false,
+                            processor.AddLog($"Agent Error: {stderr}", UiLogLevel.Error, Avalonia.Media.Brushes.OrangeRed, changeColor: false,
                                 useMarkdown: true);
                         }
                         if (!string.IsNullOrWhiteSpace(stdout))
@@ -466,7 +466,7 @@ public static class AgentHelper
                                 errorDetails.AppendLine($"标准错误输出：{stderr}");
                                 using (PushAgentLogContext(processor, "StdErr"))
                                     LoggerHelper.Error(stderr);
-                                processor.AddLog($"Agent Error: {stderr}", Avalonia.Media.Brushes.OrangeRed, changeColor: false,
+                                processor.AddLog($"Agent Error: {stderr}", UiLogLevel.Error, Avalonia.Media.Brushes.OrangeRed, changeColor: false,
                                     useMarkdown: true);
                                 if (!string.IsNullOrWhiteSpace(stdout))
                                 {

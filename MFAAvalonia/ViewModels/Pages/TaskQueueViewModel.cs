@@ -1368,6 +1368,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         Processor.AddMarkdown(key, brush, changeColor, transformKey, formatArgsKeys);
     }
 
+    public void AddMarkdown(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
+        Processor.AddMarkdown(key, level, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
     #endregion
 
     #region 连接

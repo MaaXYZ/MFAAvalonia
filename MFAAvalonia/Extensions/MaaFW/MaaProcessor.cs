@@ -98,7 +98,8 @@ public class MaaProcessor
         bool UseMarkdown,
         bool UseKey,
         bool TransformKey,
-        string[]? FormatArgsKeys)
+        string[]? FormatArgsKeys,
+        long Timestamp)
     {
         /// <summary>
         /// 该记录当前在面板中显示的日志项；为 null 表示未显示。
@@ -122,7 +123,7 @@ public class MaaProcessor
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
     }
 
-    private void PublishPlatformLog(LogItemViewModel log)
+    private void PublishPlatformLog(LogEntryRecord record, LogItemViewModel log)
     {
         static uint ToArgb(IBrush? brush, uint fallback)
         {
@@ -139,7 +140,8 @@ public class MaaProcessor
             log.UseMarkdown,
             log.ShowTime,
             ToArgb(log.Color, 0xffffffff),
-            ToArgb(log.BackgroundColor, 0x00000000)));
+            ToArgb(log.BackgroundColor, 0x00000000),
+            record.Timestamp));
     }
 
     private IDisposable BeginInstanceLogScope(string operation, string source = "Runtime")
@@ -235,12 +237,13 @@ public class MaaProcessor
     public void RefreshVisibleLogs()
     {
         var minLevel = GetEffectiveMinLogLevel();
+        // DisposableObservableCollection 在 Clear 时会释放其中的日志项，取消它们的事件订阅
+        LogItemViewModels.Clear();
         foreach (var record in _logHistory)
         {
             record.ViewModel = null;
         }
 
-        LogItemViewModels.Clear();
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
 
         // 降低显示等级后符合条件的记录可能超过面板上限，此时只保留最新的 MaxLogCount 条
@@ -269,7 +272,7 @@ public class MaaProcessor
         var log = CreateLogItemViewModel(record);
         record.ViewModel = log;
         LogItemViewModels.Add(log);
-        PublishPlatformLog(log);
+        PublishPlatformLog(record, log);
     }
 
     private static LogItemViewModel CreateLogItemViewModel(LogEntryRecord record)
@@ -534,12 +537,37 @@ public class MaaProcessor
         return new ParsedLogEntry(matchedPrefix, level, content, brush, backGroundBrush, lockColor);
     }
 
+    /// <summary>
+    /// 判断文本是否带有受支持的日志前缀。只做字符串判断，不解析颜色：
+    /// 该方法会在 Agent 输出读取等后台线程上调用，不能同步等待 UI 线程。
+    /// </summary>
     public static bool CheckShouldLog(string content)
     {
-        return ParseLogEntry(content).MatchedPrefix;
+        const StringComparison comparison = StringComparison.Ordinal;
+        return content.StartsWith(TRACE, comparison)
+               || content.StartsWith(DEBUG, comparison)
+               || content.StartsWith(SUCCESS, comparison)
+               || content.StartsWith(INFO, comparison)
+               || WARNING.Any(prefix => !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison))
+               || ERROR.Any(prefix => !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison))
+               || content.StartsWith(CRITICAL, comparison);
     }
 
     public void AddLog(string content,
+        IBrush? brush,
+        string weight = "Regular",
+        bool changeColor = true,
+        bool showTime = true,
+        bool useMarkdown = false)
+    {
+        AddLog(content, UiLogLevel.Info, brush, weight, changeColor, showTime, useMarkdown);
+    }
+
+    /// <summary>
+    /// 按指定等级添加日志。文本自带 info: / error: 等前缀时以前缀的等级为准，否则使用 <paramref name="level"/>。
+    /// </summary>
+    public void AddLog(string content,
+        UiLogLevel level,
         IBrush? brush,
         string weight = "Regular",
         bool changeColor = true,
@@ -550,11 +578,11 @@ public class MaaProcessor
         if (parsed.LockColor)
             changeColor = false;
 
-        var recordTime = DateTime.Now.ToString("HH':'mm':'ss");
+        var recordTime = DateTime.Now;
         var record = new LogEntryRecord(
-            parsed.Level,
+            parsed.MatchedPrefix ? parsed.Level : level,
             parsed.CleanContent,
-            recordTime,
+            recordTime.ToString("HH':'mm':'ss"),
             parsed.Brush,
             parsed.BackgroundBrush,
             weight,
@@ -563,13 +591,14 @@ public class MaaProcessor
             useMarkdown,
             UseKey: false,
             TransformKey: true,
-            FormatArgsKeys: null);
+            FormatArgsKeys: null,
+            Timestamp: recordTime.Ticks);
 
         DispatcherHelper.PostOnMainThread(() =>
         {
             AppendLogRecord(record);
             using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-            WriteRecordToFile(parsed.Level, parsed.CleanContent);
+            WriteRecordToFile(record.Level, parsed.CleanContent);
         });
     }
 
@@ -599,10 +628,11 @@ public class MaaProcessor
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
+                var recordTime = DateTime.Now;
                 var record = new LogEntryRecord(
                     level,
                     key,
-                    DateTime.Now.ToString("HH':'mm':'ss"),
+                    recordTime.ToString("HH':'mm':'ss"),
                     brush,
                     Brushes.Transparent,
                     "Regular",
@@ -611,7 +641,8 @@ public class MaaProcessor
                     UseMarkdown: false,
                     UseKey: true,
                     TransformKey: transformKey,
-                    FormatArgsKeys: formatArgsKeys);
+                    FormatArgsKeys: formatArgsKeys,
+                    Timestamp: recordTime.Ticks);
 
                 AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
@@ -643,10 +674,11 @@ public class MaaProcessor
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
+                var recordTime = DateTime.Now;
                 var record = new LogEntryRecord(
                     level,
                     key,
-                    DateTime.Now.ToString("HH':'mm':'ss"),
+                    recordTime.ToString("HH':'mm':'ss"),
                     brush,
                     Brushes.Transparent,
                     "Regular",
@@ -655,7 +687,8 @@ public class MaaProcessor
                     UseMarkdown: true,
                     UseKey: true,
                     TransformKey: transformKey,
-                    FormatArgsKeys: formatArgsKeys);
+                    FormatArgsKeys: formatArgsKeys,
+                    Timestamp: recordTime.Ticks);
 
                 AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorMarkdown", "Monitor");
@@ -751,6 +784,8 @@ public class MaaProcessor
         {
             _detachedScreenshotTaskers.Clear();
         }
+        // 实例不再使用，同时清除它在平台端（Android 悬浮面板）的日志，避免已删除实例的日志一直留着
+        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
         DispatcherHelper.RunOnMainThread(() => Processors.Remove(this));
         StopCommandThread();
     }
@@ -3649,12 +3684,12 @@ public class MaaProcessor
         switch (elapsedMilliseconds)
         {
             case >= 800:
-                AddLogByKey(LangKeys.ScreencapErrorTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
+                AddLogByKey(LangKeys.ScreencapErrorTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
                     ScreenshotType());
                 break;
 
             case >= 400:
-                AddLogByKey(LangKeys.ScreencapWarningTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
+                AddLogByKey(LangKeys.ScreencapWarningTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
                     ScreenshotType());
                 break;
 
@@ -3687,12 +3722,12 @@ public class MaaProcessor
         switch (avgElapsed)
         {
             case >= 800:
-                AddLogByKey(LangKeys.ScreencapErrorTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
+                AddLogByKey(LangKeys.ScreencapErrorTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
                     ScreenshotType());
                 break;
 
             case >= 400:
-                AddLogByKey(LangKeys.ScreencapWarningTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
+                AddLogByKey(LangKeys.ScreencapWarningTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
                     ScreenshotType());
                 break;
 
