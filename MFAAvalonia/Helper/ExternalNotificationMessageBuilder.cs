@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 
 namespace MFAAvalonia.Helper;
 
@@ -33,7 +35,9 @@ public sealed record ExternalNotificationLabels(
 public static class ExternalNotificationMessageBuilder
 {
     public const int MaxItemsPerSection = 20;
+    public const int MaxTaskNameLength = 60;
     public const int MaxErrorLength = 80;
+    public const int MaxTotalMessageLength = 1800;
 
     private static readonly string[] SupportedPlaceholders =
     [
@@ -57,30 +61,51 @@ public static class ExternalNotificationMessageBuilder
             ? (isSuccess ? options.CustomSuccessText : options.CustomFailureText) ?? string.Empty
             : (isSuccess ? labels.DefaultSuccessHeader : labels.DefaultFailureHeader);
 
+        if (options.EnabledCustom && summary != null && ContainsAnyPlaceholder(baseText))
+        {
+            return ApplyMaxMessageLength(ReplacePlaceholders(baseText, summary, labels));
+        }
+
         if (summary == null || !options.IncludeTaskList)
-            return baseText;
+            return ApplyMaxMessageLength(baseText);
 
         var detailsBlock = BuildDetailsBlock(summary, labels);
 
         if (options.EnabledCustom)
         {
-            if (ContainsAnyPlaceholder(baseText))
-            {
-                return ReplacePlaceholders(baseText, summary, labels);
-            }
-
             var headerWithInstance = PrependInstanceName(baseText, summary.InstanceName);
-            return string.IsNullOrEmpty(detailsBlock)
+            var combined = string.IsNullOrEmpty(detailsBlock)
                 ? headerWithInstance
                 : string.IsNullOrEmpty(headerWithInstance)
                     ? detailsBlock
                     : $"{headerWithInstance}\n\n{detailsBlock}";
+            return ApplyMaxMessageLength(combined);
         }
 
         var header = PrependInstanceName(baseText, summary.InstanceName);
-        return string.IsNullOrEmpty(detailsBlock)
+        var defaultCombined = string.IsNullOrEmpty(detailsBlock)
             ? header
             : $"{header}\n{detailsBlock}";
+        return ApplyMaxMessageLength(defaultCombined);
+    }
+
+    public static string BuildCustomWebhookPayload(string? payloadTemplate, string info, string? contentType)
+    {
+        var safeInfo = info ?? string.Empty;
+        var mediaType = string.IsNullOrWhiteSpace(contentType) ? "application/json" : contentType;
+
+        if (string.IsNullOrWhiteSpace(payloadTemplate))
+        {
+            return JsonSerializer.Serialize(
+                new { message = safeInfo },
+                new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        }
+
+        var replacement = mediaType.Contains("json", StringComparison.OrdinalIgnoreCase)
+            ? JsonEncodedText.Encode(safeInfo, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).Value
+            : safeInfo;
+
+        return payloadTemplate.Replace("{message}", replacement, StringComparison.Ordinal);
     }
 
     private static bool ContainsAnyPlaceholder(string text)
@@ -162,7 +187,7 @@ public static class ExternalNotificationMessageBuilder
                 sb.Append('\n');
 
             var item = items[i];
-            var name = string.IsNullOrWhiteSpace(item.Name) ? "Unknown" : item.Name.Trim();
+            var name = TruncateSingleLine(string.IsNullOrWhiteSpace(item.Name) ? "Unknown" : item.Name, MaxTaskNameLength) ?? "Unknown";
             sb.Append("- ").Append(name);
 
             if (includeError)
@@ -183,11 +208,14 @@ public static class ExternalNotificationMessageBuilder
     }
 
     public static string? SummarizeError(string? errorMessage)
+        => TruncateSingleLine(errorMessage, MaxErrorLength);
+
+    private static string? TruncateSingleLine(string? text, int maxLength)
     {
-        if (string.IsNullOrWhiteSpace(errorMessage))
+        if (string.IsNullOrWhiteSpace(text))
             return null;
 
-        var firstLine = errorMessage
+        var firstLine = text
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim())
             .FirstOrDefault(line => !string.IsNullOrEmpty(line));
@@ -195,9 +223,19 @@ public static class ExternalNotificationMessageBuilder
         if (string.IsNullOrEmpty(firstLine))
             return null;
 
-        return firstLine.Length <= MaxErrorLength
+        return firstLine.Length <= maxLength
             ? firstLine
-            : string.Concat(firstLine.AsSpan(0, MaxErrorLength - 3), "...");
+            : string.Concat(firstLine.AsSpan(0, maxLength - 3), "...");
+    }
+
+    private static string ApplyMaxMessageLength(string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.Length <= MaxTotalMessageLength)
+            return text;
+
+        const string suffix = "\n...";
+        var cutLength = MaxTotalMessageLength - suffix.Length;
+        return string.Concat(text.AsSpan(0, cutLength).TrimEnd(), suffix);
     }
 
     private static string PrependInstanceName(string text, string? instanceName)

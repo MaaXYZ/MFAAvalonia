@@ -882,16 +882,11 @@ public static class ExternalNotificationHelper
 
                 using var client = VersionChecker.CreateHttpClientWithProxy();
 
-                // 处理payload模板，将{message}替换为实际消息
-                var payload = string.IsNullOrWhiteSpace(payloadTemplate)
-                    ? JsonConvert.SerializeObject(new
-                    {
-                        message = info
-                    })
-                    : payloadTemplate.Replace("{message}", info.Replace("\"", "\\\""));
-
                 // 确定Content-Type
                 var mediaType = string.IsNullOrWhiteSpace(contentType) ? "application/json" : contentType;
+
+                // 处理payload模板，将{message}替换为实际消息（JSON 内容类型下进行完整 JSON 转义）
+                var payload = ExternalNotificationMessageBuilder.BuildCustomWebhookPayload(payloadTemplate, info, mediaType);
                 var content = new StringContent(payload, Encoding.UTF8, mediaType);
 
                 var response = await client.PostAsync(webhookUrl, content, cancellationToken);

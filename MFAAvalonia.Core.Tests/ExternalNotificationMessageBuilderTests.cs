@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using MFAAvalonia.Helper;
 using Xunit;
 
@@ -173,5 +174,67 @@ public class ExternalNotificationMessageBuilderTests
         Assert.Contains($"... 等共 {failedTasks.Count} 项", result);
         Assert.DoesNotContain($"- 任务{ExternalNotificationMessageBuilder.MaxItemsPerSection + 1}", result);
         Assert.Contains(new string('x', ExternalNotificationMessageBuilder.MaxErrorLength - 3) + "...", result);
+    }
+
+    [Fact]
+    public void Build_IncludeTaskListDisabled_StillReplacesCustomPlaceholders()
+    {
+        var summary = new TaskRunSummary(
+            IsSuccess: true,
+            SucceededTasks: [new TaskRunSummaryItem("签到")],
+            FailedTasks: [],
+            SkippedTasks: [],
+            Elapsed: new TimeSpan(0, 1, 5),
+            InstanceName: "主账号");
+
+        var options = new ExternalNotificationMessageOptions(
+            IncludeTaskList: false,
+            EnabledCustom: true,
+            CustomSuccessText: "[{instance}] 完成 {success_count} 项 ({duration})",
+            CustomFailureText: string.Empty);
+
+        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+
+        Assert.Equal("[主账号] 完成 1 项 (0h 1m 5s)", result);
+    }
+
+    [Fact]
+    public void Build_TruncatesLongTaskNameAndTotalMessageLength()
+    {
+        var longName = new string('A', ExternalNotificationMessageBuilder.MaxTaskNameLength + 30);
+        var manyTasks = Enumerable.Range(1, ExternalNotificationMessageBuilder.MaxItemsPerSection)
+            .Select(i => new TaskRunSummaryItem($"{i}-{longName}", new string('E', ExternalNotificationMessageBuilder.MaxErrorLength)))
+            .ToList();
+
+        var summary = new TaskRunSummary(
+            IsSuccess: false,
+            SucceededTasks: [],
+            FailedTasks: manyTasks,
+            SkippedTasks: []);
+
+        var options = new ExternalNotificationMessageOptions(
+            IncludeTaskList: true,
+            EnabledCustom: false,
+            CustomSuccessText: string.Empty,
+            CustomFailureText: string.Empty);
+
+        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+
+        Assert.True(result.Length <= ExternalNotificationMessageBuilder.MaxTotalMessageLength);
+        Assert.EndsWith("\n...", result);
+        Assert.DoesNotContain(longName, result);
+    }
+
+    [Fact]
+    public void BuildCustomWebhookPayload_JsonContentType_EscapesNewlinesAndQuotes()
+    {
+        var info = "[主账号] 任务失败！\n失败 (1):\n- \"肉鸽\" (path\\to\\file)";
+        var payload = ExternalNotificationMessageBuilder.BuildCustomWebhookPayload(
+            "{\"message\": \"{message}\"}",
+            info,
+            "application/json");
+
+        using var doc = JsonDocument.Parse(payload);
+        Assert.Equal(info, doc.RootElement.GetProperty("message").GetString());
     }
 }

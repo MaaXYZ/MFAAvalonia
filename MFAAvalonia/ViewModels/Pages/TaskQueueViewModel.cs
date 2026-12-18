@@ -281,6 +281,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                         break;
                     case TaskRunState.Queued:
                     case TaskRunState.Skipped:
+                    case TaskRunState.Stopped:
                         skipped.Add(new TaskRunSummaryItem(localizedName));
                         break;
                 }

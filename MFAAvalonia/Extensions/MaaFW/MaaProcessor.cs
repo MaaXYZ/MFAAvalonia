@@ -3635,6 +3635,8 @@ public class MaaProcessor
         });
     }
 
+    private long _currentRunId;
+
     private async Task RunTaskChainAsync(List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate,
         bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
@@ -3650,7 +3652,13 @@ public class MaaProcessor
         {
             Status = MFATask.MFATaskStatus.FAILED;
             LoggerHelper.Error($"任务链执行异常：reason={ex.Message}", ex);
-            Stop(Status, true, onlyStart);
+            var runSummary = !onlyStart && _currentRunId > 0
+                ? ViewModel?.BuildTaskRunSummary(
+                    _currentRunId,
+                    false,
+                    _startTime is { } startTime ? DateTime.Now - startTime : null)
+                : null;
+            Stop(Status, true, onlyStart, runSummary: runSummary);
         }
         finally
         {
@@ -3797,11 +3805,13 @@ public class MaaProcessor
         }
 
         var runId = 0L;
+        _currentRunId = 0L;
         if (!onlyStart)
         {
             tasks ??= new List<DragItemViewModel>();
             _tempTasks = tasks;
             runId = ViewModel?.BeginTaskRun(tasks, retainCompletedStates, retainedCompletedTasks) ?? 0;
+            _currentRunId = runId;
             LoggerHelper.Info($"准备执行任务队列：任务数量={tasks.Count}");
             var taskAndParams = tasks.Select((task, index) => CreateNodeAndParam(task, index + 1, runId)).ToList();
             InitializeConnectionTasksAsync(token);
@@ -4776,9 +4786,13 @@ public class MaaProcessor
                 ((int)elapsed.TotalSeconds % 60).ToString())
             : LangKeys.TaskAllCompleted.ToLocalization();
 
+        var failureHeader = summary?.Elapsed is { } failElapsed
+            ? $"{LangKeys.TaskFailed.ToLocalization()} ({(int)failElapsed.TotalHours}h {failElapsed.Minutes}m {failElapsed.Seconds}s)"
+            : LangKeys.TaskFailed.ToLocalization();
+
         var labels = new ExternalNotificationLabels(
             DefaultSuccessHeader: successHeader,
-            DefaultFailureHeader: LangKeys.TaskFailed.ToLocalization(),
+            DefaultFailureHeader: failureHeader,
             SucceededLabel: LangKeys.ExternalNotificationSucceededTasks.ToLocalization(),
             FailedLabel: LangKeys.ExternalNotificationFailedTasks.ToLocalization(),
             SkippedLabel: LangKeys.ExternalNotificationSkippedTasks.ToLocalization(),
