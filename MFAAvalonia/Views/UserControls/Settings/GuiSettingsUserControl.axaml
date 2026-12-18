@@ -483,6 +483,30 @@
                 </StackPanel>
             </DockPanel>
         </suki:GlassCard>
+        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
+            <DockPanel>
+                <ComboBox
+                    extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
+                    DockPanel.Dock="Right"
+                    ItemsSource="{Binding MinLogLevelOptions}"
+                    DisplayMemberBinding="{Binding Name}"
+                    SelectedValue="{Binding MinLogLevel}"
+                    SelectedValueBinding="{Binding Other}"
+                    VerticalAlignment="Center"
+                    Width="215" />
+                <StackPanel HorizontalAlignment="Left">
+                    <TextBlock
+                        FontSize="16"
+                        FontWeight="SemiBold"
+                        Text="{markup:I18n {x:Static helper:LangKeys.MinLogLevelTitle}}" />
+                    <TextBlock
+                        Foreground="{DynamicResource SukiLowText}"
+                        Margin="0,12,70,0"
+                        Text="{markup:I18n {x:Static helper:LangKeys.MinLogLevelDescription}}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </DockPanel>
+        </suki:GlassCard>
     </StackPanel>
 
 </UserControl>

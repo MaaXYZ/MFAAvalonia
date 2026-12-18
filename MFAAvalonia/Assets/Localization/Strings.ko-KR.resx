@@ -2282,6 +2282,9 @@
   <data name="ExportLogSplitArchive" xml:space="preserve">
       <value>로그를 분할 아카이브로 내보내기</value>
   </data>
+  <data name="MinLogLevelTitle" xml:space="preserve"><value>최소 표시 로그 수준</value></data>
+  <data name="MinLogLevelDescription" xml:space="preserve"><value>UI 로그 패널에 표시할 최소 로그 수준을 필터링합니다(디버그 모드에서는 자동으로 Debug를 포함하며, 전체 로그는 파일에 계속 저장됩니다)</value></data>
+  <data name="LogLevelFollowDefault" xml:space="preserve"><value>기본값 따르기</value></data>
 </root>
 
 

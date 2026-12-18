@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using MFAAvalonia.Configuration;
 using Serilog;
+using Serilog.Core;
 using Serilog.Events;
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,7 @@ public static class LoggerHelper
 {
     private static volatile Serilog.Core.Logger? _logger;
     private static readonly object LoggerLock = new();
+    private static readonly LoggingLevelSwitch LevelSwitch = new(LogEventLevel.Information);
     private static readonly List<(LogEventLevel level, string message, Exception? exception)> _logCache = [];
     private static readonly AsyncLocal<LogContextFrame?> CurrentContext = new();
 
@@ -51,7 +53,7 @@ public static class LoggerHelper
             AppPaths.Initialize();
             Directory.CreateDirectory(AppPaths.LogsDirectory);
             var logger = new LoggerConfiguration()
-                .MinimumLevel.Information()
+                .MinimumLevel.ControlledBy(LevelSwitch)
                 .WriteTo.File(
                     Path.Combine(AppPaths.LogsDirectory, "log-.log"),
                     rollingInterval: RollingInterval.Day,
@@ -119,9 +121,16 @@ public static class LoggerHelper
         Write(LogEventLevel.Information, message);
     }
 
+    public static void SetDebugLoggingEnabled(bool enabled)
+    {
+        LevelSwitch.MinimumLevel = enabled ? LogEventLevel.Debug : LogEventLevel.Information;
+    }
+
     public static void Info(object? message) => Write(LogEventLevel.Information, message);
 
     public static void Debug(object? message) => Write(LogEventLevel.Debug, message);
+
+    public static void Trace(object? message) => Write(LogEventLevel.Verbose, message);
 
     public static void Error(object? message)
     {

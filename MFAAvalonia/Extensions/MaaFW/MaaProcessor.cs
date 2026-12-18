@@ -75,6 +75,28 @@ public class MaaProcessor
     private const int MaxLogCount = 150;
     private const int LogCleanupBatchSize = 30;
     public DisposableObservableCollection<LogItemViewModel> LogItemViewModels { get; } = new();
+    private readonly List<LogEntryRecord> _logHistory = [];
+
+    public readonly record struct ParsedLogEntry(
+        bool MatchedPrefix,
+        UiLogLevel Level,
+        string CleanContent,
+        IBrush Brush,
+        IBrush BackgroundBrush);
+
+    private sealed record LogEntryRecord(
+        UiLogLevel Level,
+        string Content,
+        string Time,
+        IBrush Brush,
+        IBrush BackgroundBrush,
+        string Weight,
+        bool ChangeColor,
+        bool ShowTime,
+        bool UseMarkdown,
+        bool UseKey,
+        bool TransformKey,
+        string[]? FormatArgsKeys);
 
     public const string INFO = "info:";
     public static readonly string[] ERROR = ["err:", "error:"];
@@ -86,6 +108,7 @@ public class MaaProcessor
 
     public void ClearLogs()
     {
+        _logHistory.Clear();
         LogItemViewModels.Clear();
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
     }
@@ -121,6 +144,12 @@ public class MaaProcessor
 
     private void TrimExcessLogs()
     {
+        if (_logHistory.Count > MaxLogCount)
+        {
+            var historyRemoveCount = Math.Min(LogCleanupBatchSize, _logHistory.Count - MaxLogCount + LogCleanupBatchSize);
+            _logHistory.RemoveRange(0, historyRemoveCount);
+        }
+
         if (LogItemViewModels.Count <= MaxLogCount) return;
 
         var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
@@ -134,6 +163,109 @@ public class MaaProcessor
         catch (Exception ex)
         {
             LoggerHelper.Warning($"清理字体缓存失败: {ex.Message}");
+        }
+    }
+
+    public static UiLogLevel GetEffectiveMinLogLevel()
+    {
+        var userSetting = ConfigurationManager.Current.GetValue(
+            ConfigurationKeys.MinLogLevel,
+            UiLogLevelFilterSetting.FollowDefault,
+            UiLogLevelFilterSetting.FollowDefault,
+            new UniversalEnumConverter<UiLogLevelFilterSetting>());
+        var isDebugMode = Instances.IsResolved<ViewModels.Windows.RootViewModel>() && Instances.RootViewModel.IsDebugMode;
+        return UiLogLevelHelper.ResolveEffectiveMinLevel(userSetting, Interface?.DefaultLogLevel, isDebugMode);
+    }
+
+    public static void RefreshAllVisibleLogs()
+    {
+        DispatcherHelper.PostOnMainThread(() =>
+        {
+            foreach (var processor in Processors)
+            {
+                processor.RefreshVisibleLogs();
+            }
+        });
+    }
+
+    public void RefreshVisibleLogs()
+    {
+        var minLevel = GetEffectiveMinLogLevel();
+        LogItemViewModels.Clear();
+        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
+
+        foreach (var record in _logHistory)
+        {
+            if (!UiLogLevelHelper.ShouldDisplay(record.Level, minLevel))
+                continue;
+
+            var log = CreateLogItemViewModel(record);
+            LogItemViewModels.Add(log);
+            PublishPlatformLog(log);
+        }
+    }
+
+    private static LogItemViewModel CreateLogItemViewModel(LogEntryRecord record)
+    {
+        var log = record.UseKey
+            ? new LogItemViewModel(
+                record.Content,
+                record.Brush,
+                record.Weight,
+                useKey: true,
+                dateFormat: "HH':'mm':'ss",
+                changeColor: record.ChangeColor,
+                showTime: record.ShowTime,
+                transformKey: record.TransformKey,
+                record.FormatArgsKeys ?? [])
+            : new LogItemViewModel(
+                record.Content,
+                record.Brush,
+                record.Weight,
+                "HH':'mm':'ss",
+                showTime: record.ShowTime,
+                changeColor: record.ChangeColor);
+
+        log.Time = record.Time;
+        log.BackgroundColor = record.BackgroundBrush;
+        log.UseMarkdown = record.UseMarkdown;
+        return log;
+    }
+
+    private void AppendLogRecord(LogEntryRecord record)
+    {
+        _logHistory.Add(record);
+        if (UiLogLevelHelper.ShouldDisplay(record.Level, GetEffectiveMinLogLevel()))
+        {
+            var log = CreateLogItemViewModel(record);
+            LogItemViewModels.Add(log);
+            PublishPlatformLog(log);
+        }
+
+        TrimExcessLogs();
+    }
+
+    private static void WriteRecordToFile(UiLogLevel level, string content, string operation = "MonitorLog")
+    {
+        var message = operation == "MonitorLog" ? $"[Record] {content}" : content;
+        switch (level)
+        {
+            case UiLogLevel.Trace:
+                LoggerHelper.Trace(message);
+                break;
+            case UiLogLevel.Debug:
+                LoggerHelper.Debug(message);
+                break;
+            case UiLogLevel.Warning:
+                LoggerHelper.Warning(message);
+                break;
+            case UiLogLevel.Error:
+            case UiLogLevel.Critical:
+                LoggerHelper.Error(message);
+                break;
+            default:
+                LoggerHelper.Info(message);
+                break;
         }
     }
 
@@ -250,28 +382,50 @@ public class MaaProcessor
         // });
     }
 
-    public static bool CheckShouldLog(string content)
+    public static ParsedLogEntry ParseLogEntry(string content, IBrush? defaultBrush = null)
     {
+        var brush = defaultBrush ?? Brushes.Black;
+        var backGroundBrush = Brushes.Transparent;
         const StringComparison comparison = StringComparison.Ordinal;
 
         if (content.StartsWith(TRACE, comparison))
         {
-            return true;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Trace,
+                content.Substring(TRACE.Length).TrimStart(),
+                Brushes.MediumAquamarine,
+                backGroundBrush);
         }
 
         if (content.StartsWith(DEBUG, comparison))
         {
-            return true;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Debug,
+                content.Substring(DEBUG.Length).TrimStart(),
+                Brushes.DeepSkyBlue,
+                backGroundBrush);
         }
 
         if (content.StartsWith(SUCCESS, comparison))
         {
-            return true;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Success,
+                content.Substring(SUCCESS.Length).TrimStart(),
+                Brushes.LimeGreen,
+                backGroundBrush);
         }
 
         if (content.StartsWith(INFO, comparison))
         {
-            return true;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Info,
+                content.Substring(INFO.Length).TrimStart(),
+                brush,
+                backGroundBrush);
         }
 
         var warnPrefix = WARNING.FirstOrDefault(prefix =>
@@ -279,23 +433,49 @@ public class MaaProcessor
         );
         if (warnPrefix != null)
         {
-            return true;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Warning,
+                content.Substring(warnPrefix.Length).TrimStart(),
+                Brushes.Orange,
+                backGroundBrush);
         }
 
         var errorPrefix = ERROR.FirstOrDefault(prefix =>
             !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison)
         );
-
         if (errorPrefix != null)
         {
-            return true;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Error,
+                content.Substring(errorPrefix.Length).TrimStart(),
+                Brushes.OrangeRed,
+                backGroundBrush);
         }
 
         if (content.StartsWith(CRITICAL, comparison))
         {
-            return true;
+            var color = DispatcherHelper.RunOnMainThread(() => MFAExtensions.FindSukiUiResource<Color>(
+                "SukiLightBorderBrush"
+            ));
+            brush = color != null
+                ? DispatcherHelper.RunOnMainThread(() => new SolidColorBrush(color.Value))
+                : Brushes.White;
+            return new ParsedLogEntry(
+                true,
+                UiLogLevel.Critical,
+                content.Substring(CRITICAL.Length).TrimStart(),
+                brush,
+                Brushes.OrangeRed);
         }
-        return false;
+
+        return new ParsedLogEntry(false, UiLogLevel.Info, content, brush, backGroundBrush);
+    }
+
+    public static bool CheckShouldLog(string content)
+    {
+        return ParseLogEntry(content).MatchedPrefix;
     }
 
     public void AddLog(string content,
@@ -305,85 +485,32 @@ public class MaaProcessor
         bool showTime = true,
         bool useMarkdown = false)
     {
-        brush ??= Brushes.Black;
-
-        var backGroundBrush = Brushes.Transparent;
-        const StringComparison comparison = StringComparison.Ordinal;
-
-        if (content.StartsWith(TRACE, comparison))
+        var parsed = ParseLogEntry(content, brush);
+        if (parsed.MatchedPrefix && parsed.Level is UiLogLevel.Trace or UiLogLevel.Debug or UiLogLevel.Success or UiLogLevel.Warning or UiLogLevel.Error)
         {
-            brush = Brushes.MediumAquamarine;
-            content = content.Substring(TRACE.Length).TrimStart();
             changeColor = false;
         }
 
-        if (content.StartsWith(DEBUG, comparison))
-        {
-            brush = Brushes.DeepSkyBlue;
-            content = content.Substring(DEBUG.Length).TrimStart();
-            changeColor = false;
-        }
-
-        if (content.StartsWith(SUCCESS, comparison))
-        {
-            brush = Brushes.LimeGreen;
-            content = content.Substring(SUCCESS.Length).TrimStart();
-            changeColor = false;
-        }
-
-        if (content.StartsWith(INFO, comparison))
-        {
-            content = content.Substring(INFO.Length).TrimStart();
-        }
-
-        var warnPrefix = WARNING.FirstOrDefault(prefix =>
-            !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison)
-        );
-        if (warnPrefix != null)
-        {
-            brush = Brushes.Orange;
-            content = content.Substring(warnPrefix.Length).TrimStart();
-            changeColor = false;
-        }
-
-        var errorPrefix = ERROR.FirstOrDefault(prefix =>
-            !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison)
-        );
-
-        if (errorPrefix != null)
-        {
-            brush = Brushes.OrangeRed;
-            content = content.Substring(errorPrefix.Length).TrimStart();
-            changeColor = false;
-        }
-
-        if (content.StartsWith(CRITICAL, comparison))
-        {
-            var color = DispatcherHelper.RunOnMainThread(() => MFAExtensions.FindSukiUiResource<Color>(
-                "SukiLightBorderBrush"
-            ));
-            if (color != null)
-                brush = DispatcherHelper.RunOnMainThread(() => new SolidColorBrush(color.Value));
-            else
-                brush = Brushes.White;
-            backGroundBrush = Brushes.OrangeRed;
-            content = content.Substring(CRITICAL.Length).TrimStart();
-        }
+        var recordTime = DateTime.Now.ToString("HH':'mm':'ss");
+        var record = new LogEntryRecord(
+            parsed.Level,
+            parsed.CleanContent,
+            recordTime,
+            parsed.Brush,
+            parsed.BackgroundBrush,
+            weight,
+            changeColor,
+            showTime,
+            useMarkdown,
+            UseKey: false,
+            TransformKey: true,
+            FormatArgsKeys: null);
 
         DispatcherHelper.PostOnMainThread(() =>
         {
-            var log = new LogItemViewModel(content, brush, weight, "HH':'mm':'ss",
-                showTime: showTime, changeColor: changeColor)
-            {
-                BackgroundColor = backGroundBrush,
-                UseMarkdown = useMarkdown
-            };
-            LogItemViewModels.Add(log);
-            PublishPlatformLog(log);
+            AppendLogRecord(record);
             using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-            LoggerHelper.Info($"[Record] {content}");
-
-            TrimExcessLogs();
+            WriteRecordToFile(parsed.Level, parsed.CleanContent);
         });
     }
 
@@ -405,12 +532,24 @@ public class MaaProcessor
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
-                var log = new LogItemViewModel(key, brush, "Regular", true, "HH':'mm':'ss", changeColor: changeColor, showTime: true, transformKey: transformKey, formatArgsKeys);
-                LogItemViewModels.Add(log);
-                PublishPlatformLog(log);
+                var record = new LogEntryRecord(
+                    UiLogLevel.Info,
+                    key,
+                    DateTime.Now.ToString("HH':'mm':'ss"),
+                    brush,
+                    Brushes.Transparent,
+                    "Regular",
+                    changeColor,
+                    ShowTime: true,
+                    UseMarkdown: false,
+                    UseKey: true,
+                    TransformKey: transformKey,
+                    FormatArgsKeys: formatArgsKeys);
+
+                AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-                LoggerHelper.Info(log.Content);
-                TrimExcessLogs();
+                var rendered = CreateLogItemViewModel(record).Content;
+                WriteRecordToFile(UiLogLevel.Info, rendered, "MonitorKeyLog");
             });
         });
     }
@@ -428,15 +567,24 @@ public class MaaProcessor
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
-                var log = new LogItemViewModel(key, brush, "Regular", true, "HH':'mm':'ss", changeColor: changeColor, showTime: true, transformKey: transformKey, formatArgsKeys)
-                {
-                    UseMarkdown = true
-                };
-                LogItemViewModels.Add(log);
-                PublishPlatformLog(log);
+                var record = new LogEntryRecord(
+                    UiLogLevel.Info,
+                    key,
+                    DateTime.Now.ToString("HH':'mm':'ss"),
+                    brush,
+                    Brushes.Transparent,
+                    "Regular",
+                    changeColor,
+                    ShowTime: true,
+                    UseMarkdown: true,
+                    UseKey: true,
+                    TransformKey: transformKey,
+                    FormatArgsKeys: formatArgsKeys);
+
+                AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorMarkdown", "Monitor");
-                LoggerHelper.Info(log.Content);
-                TrimExcessLogs();
+                var rendered = CreateLogItemViewModel(record).Content;
+                WriteRecordToFile(UiLogLevel.Info, rendered, "MonitorMarkdown");
             });
         });
     }

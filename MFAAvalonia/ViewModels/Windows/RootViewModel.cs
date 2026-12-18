@@ -213,6 +213,8 @@ public partial class RootViewModel : ViewModelBase
     
     partial void OnIsDebugModeChanged(bool value)
     {
+        LoggerHelper.SetDebugLoggingEnabled(value);
+        MaaProcessor.RefreshAllVisibleLogs();
         if (value)
             CheckDebug();
     }
