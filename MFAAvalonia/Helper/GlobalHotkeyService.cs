@@ -162,11 +162,11 @@ public static class GlobalHotkeyService
         var h = Normalize(e.Data.KeyCode, e.RawEvent.Mask);
         bool localRegistered = _commands.ContainsKey(h);
         bool remoteRegistered = _server?.HasSubscription(h) == true;
-        
-        LoggerHelper.Debug($"全局热键服务：检测到按键={h}，本地已注册={localRegistered}，远程已订阅={remoteRegistered}");
-        
+
         if (localRegistered || remoteRegistered)
         {
+            // 只记录已注册的热键：调试模式下 Debug 日志会写入文件，不能留下未注册的按键
+            LoggerHelper.Debug($"全局热键服务：检测到按键={h}，本地已注册={localRegistered}，远程已订阅={remoteRegistered}");
             LoggerHelper.Info($"全局热键服务：已触发热键 {h}。");
             // 如果本地注册了，执行本地命令
             if (localRegistered)

@@ -20,6 +20,9 @@ public partial class RootViewModel : ViewModelBase
 
     protected override void Initialize()
     {
+        // 启动时调试模式可能已经开启，此时不会触发 OnIsDebugModeChanged，需要主动同步文件日志阈值
+        LoggerHelper.SetDebugLoggingEnabled(IsDebugMode);
+
         if (OperatingSystem.IsAndroid())
         {
             return;

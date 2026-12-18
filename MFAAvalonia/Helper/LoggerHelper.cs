@@ -123,7 +123,8 @@ public static class LoggerHelper
 
     public static void SetDebugLoggingEnabled(bool enabled)
     {
-        LevelSwitch.MinimumLevel = enabled ? LogEventLevel.Debug : LogEventLevel.Information;
+        // 调试模式下放宽到 Verbose，界面 Trace 记录（LoggerHelper.Trace）才能写入文件
+        LevelSwitch.MinimumLevel = enabled ? LogEventLevel.Verbose : LogEventLevel.Information;
     }
 
     public static void Info(object? message) => Write(LogEventLevel.Information, message);

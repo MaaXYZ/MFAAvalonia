@@ -76,6 +76,7 @@ public class MaaProcessor
     private const int LogCleanupBatchSize = 30;
     public DisposableObservableCollection<LogItemViewModel> LogItemViewModels { get; } = new();
     private readonly List<LogEntryRecord> _logHistory = [];
+    // LogItemViewModels 中的日志项与 _logHistory 中 ViewModel 不为空的记录一一对应且顺序一致
 
     public readonly record struct ParsedLogEntry(
         bool MatchedPrefix,
@@ -96,7 +97,14 @@ public class MaaProcessor
         bool UseMarkdown,
         bool UseKey,
         bool TransformKey,
-        string[]? FormatArgsKeys);
+        string[]? FormatArgsKeys)
+    {
+        /// <summary>
+        /// 该记录当前在面板中显示的日志项；为 null 表示未显示。
+        /// 仍在显示的记录不会被历史淘汰，这样同一阈值下按历史重建可见列表前后的内容一致。
+        /// </summary>
+        public LogItemViewModel? ViewModel { get; set; }
+    }
 
     public const string INFO = "info:";
     public static readonly string[] ERROR = ["err:", "error:"];
@@ -144,25 +152,47 @@ public class MaaProcessor
 
     private void TrimExcessLogs()
     {
-        if (_logHistory.Count > MaxLogCount)
+        if (LogItemViewModels.Count > MaxLogCount)
         {
-            var historyRemoveCount = Math.Min(LogCleanupBatchSize, _logHistory.Count - MaxLogCount + LogCleanupBatchSize);
-            _logHistory.RemoveRange(0, historyRemoveCount);
+            var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
+
+            // 被移出面板的日志项对应的记录随之不再占用历史配额
+            var hidden = 0;
+            for (var i = 0; i < _logHistory.Count && hidden < removeCount; i++)
+            {
+                if (_logHistory[i].ViewModel == null) continue;
+                _logHistory[i].ViewModel = null;
+                hidden++;
+            }
+
+            LogItemViewModels.RemoveRange(0, removeCount);
+
+            try
+            {
+                FontService.Instance.ClearFontCache();
+                LoggerHelper.Info("[内存优化] 已清理字体缓存");
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"清理字体缓存失败: {ex.Message}");
+            }
         }
 
-        if (LogItemViewModels.Count <= MaxLogCount) return;
+        if (_logHistory.Count <= MaxLogCount) return;
 
-        var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
-        LogItemViewModels.RemoveRange(0, removeCount);
+        // 只淘汰未显示的记录，仍在面板中的记录保留在历史里，刷新前后面板内容才一致
+        var historyRemoveCount = Math.Min(LogCleanupBatchSize, _logHistory.Count - MaxLogCount + LogCleanupBatchSize);
+        var removed = 0;
+        for (var i = 0; i < _logHistory.Count && removed < historyRemoveCount;)
+        {
+            if (_logHistory[i].ViewModel != null)
+            {
+                i++;
+                continue;
+            }
 
-        try
-        {
-            FontService.Instance.ClearFontCache();
-            LoggerHelper.Info("[内存优化] 已清理字体缓存");
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"清理字体缓存失败: {ex.Message}");
+            _logHistory.RemoveAt(i);
+            removed++;
         }
     }
 
@@ -191,18 +221,27 @@ public class MaaProcessor
     public void RefreshVisibleLogs()
     {
         var minLevel = GetEffectiveMinLogLevel();
+        foreach (var record in _logHistory)
+        {
+            record.ViewModel = null;
+        }
+
         LogItemViewModels.Clear();
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
 
         foreach (var record in _logHistory)
         {
-            if (!UiLogLevelHelper.ShouldDisplay(record.Level, minLevel))
-                continue;
-
-            var log = CreateLogItemViewModel(record);
-            LogItemViewModels.Add(log);
-            PublishPlatformLog(log);
+            if (UiLogLevelHelper.ShouldDisplay(record.Level, minLevel))
+                ShowLogRecord(record);
         }
+    }
+
+    private void ShowLogRecord(LogEntryRecord record)
+    {
+        var log = CreateLogItemViewModel(record);
+        record.ViewModel = log;
+        LogItemViewModels.Add(log);
+        PublishPlatformLog(log);
     }
 
     private static LogItemViewModel CreateLogItemViewModel(LogEntryRecord record)
@@ -236,11 +275,7 @@ public class MaaProcessor
     {
         _logHistory.Add(record);
         if (UiLogLevelHelper.ShouldDisplay(record.Level, GetEffectiveMinLogLevel()))
-        {
-            var log = CreateLogItemViewModel(record);
-            LogItemViewModels.Add(log);
-            PublishPlatformLog(log);
-        }
+            ShowLogRecord(record);
 
         TrimExcessLogs();
     }
@@ -527,13 +562,21 @@ public class MaaProcessor
 
     public void AddLogByKey(string key, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
+        AddLogByKey(key, UiLogLevel.Info, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
+    /// <summary>
+    /// 按指定等级添加键值日志。失败类提示应传入 <see cref="UiLogLevel.Error"/>，避免最低显示等级较高时被过滤掉。
+    /// </summary>
+    public void AddLogByKey(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
         brush ??= Brushes.Black;
         Task.Run(() =>
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
                 var record = new LogEntryRecord(
-                    UiLogLevel.Info,
+                    level,
                     key,
                     DateTime.Now.ToString("HH':'mm':'ss"),
                     brush,
@@ -548,8 +591,9 @@ public class MaaProcessor
 
                 AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-                var rendered = CreateLogItemViewModel(record).Content;
-                WriteRecordToFile(UiLogLevel.Info, rendered, "MonitorKeyLog");
+                // 只为渲染写入文件的文本而创建，用完即释放，避免遗留事件订阅
+                using var fileLog = CreateLogItemViewModel(record);
+                WriteRecordToFile(level, fileLog.Content, "MonitorKeyLog");
             });
         });
     }
@@ -562,13 +606,21 @@ public class MaaProcessor
 
     public void AddMarkdown(string key, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
+        AddMarkdown(key, UiLogLevel.Info, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
+    /// <summary>
+    /// 按指定等级添加 Markdown 日志，等级含义与 <see cref="AddLogByKey(string, UiLogLevel, IBrush?, bool, bool, string[])"/> 相同。
+    /// </summary>
+    public void AddMarkdown(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
         brush ??= Brushes.Black;
         Task.Run(() =>
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
                 var record = new LogEntryRecord(
-                    UiLogLevel.Info,
+                    level,
                     key,
                     DateTime.Now.ToString("HH':'mm':'ss"),
                     brush,
@@ -583,8 +635,9 @@ public class MaaProcessor
 
                 AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorMarkdown", "Monitor");
-                var rendered = CreateLogItemViewModel(record).Content;
-                WriteRecordToFile(UiLogLevel.Info, rendered, "MonitorMarkdown");
+                // 只为渲染写入文件的文本而创建，用完即释放，避免遗留事件订阅
+                using var fileLog = CreateLogItemViewModel(record);
+                WriteRecordToFile(level, fileLog.Content, "MonitorMarkdown");
             });
         });
     }
@@ -1404,7 +1457,7 @@ public class MaaProcessor
 
         _agentStarted = false;
         LoggerHelper.Error("Agent 通道已断开，已取消当前任务队列。");
-        AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+        AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
         CancellationTokenSource?.SafeCancel();
         _emulatorCancellationTokenSource?.SafeCancel();
     }
@@ -2188,7 +2241,7 @@ public class MaaProcessor
                 }
                 catch (Exception ex)
                 {
-                    AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+                    AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                     LoggerHelper.Error($"启动 Agent 失败：reason={ex.Message}", ex);
                     var isNullReference = ex is NullReferenceException
                         || ex.Message.Contains("Object reference not set to an instance of an object.", StringComparison.OrdinalIgnoreCase);
@@ -4459,7 +4512,7 @@ public class MaaProcessor
             LoggerHelper.Info("处理连接失败时发现令牌已取消，跳过 Stop 调用。");
             return;
         }
-        AddLogByKey(LangKeys.ConnectFailed, (IBrush?)null);
+        AddLogByKey(LangKeys.ConnectFailed, UiLogLevel.Error, (IBrush?)null);
         ViewModel?.SetConnected(false);
         var targetKey = controllerType switch
         {
@@ -4841,7 +4894,7 @@ public class MaaProcessor
         if (status == MFATask.MFATaskStatus.FAILED)
         {
             ToastHelper.Info(LangKeys.TaskFailed.ToLocalization());
-            AddLogByKey(LangKeys.TaskFailed, (IBrush?)null);
+            AddLogByKey(LangKeys.TaskFailed, UiLogLevel.Error, (IBrush?)null);
             ExternalNotificationHelper.ExternalNotificationAsync(Instances.ExternalNotificationSettingsUserControlModel.EnabledCustom
                 ? Instances.ExternalNotificationSettingsUserControlModel.CustomFailureText
                 : LangKeys.TaskFailed.ToLocalization());

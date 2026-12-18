@@ -510,6 +510,11 @@ public static partial class Instances
                     gui.EnableToastNotification = ConfigurationManager.Current.GetValue(ConfigurationKeys.EnableToastNotification, true);
                     gui.ApplyBackgroundSettings();
                     gui.FontScale = ConfigurationManager.Current.GetValue(ConfigurationKeys.FontScale, FontService.DefaultScale);
+                    gui.MinLogLevel = ConfigurationManager.Current.GetValue(
+                        ConfigurationKeys.MinLogLevel,
+                        UiLogLevelFilterSetting.FollowDefault,
+                        UiLogLevelFilterSetting.FollowDefault,
+                        new Converters.UniversalEnumConverter<UiLogLevelFilterSetting>());
 
                     gui.CurrentColorTheme = GuiSettingsUserControlModel.FindColorThemeFromConfig();
                     gui.BaseTheme = ConfigurationManager.Current.GetValue(ConfigurationKeys.BaseTheme, Avalonia.Styling.ThemeVariant.Light, new System.Collections.Generic.Dictionary<object, Avalonia.Styling.ThemeVariant>
@@ -758,6 +763,9 @@ public static partial class Instances
 
                 task.Processor.SetTasker();
             });
+
+            // 切换后最低日志等级和资源默认值都可能变化，按新的有效等级重建可见日志
+            MaaProcessor.RefreshAllVisibleLogs();
         }
         await UpdateProgressAsync(95);
     }
