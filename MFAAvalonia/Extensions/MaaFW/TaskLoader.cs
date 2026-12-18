@@ -211,7 +211,7 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
             return;
         }
 
-        var globalOptionNames = new HashSet<string>(maaInterface.GlobalOption ?? [], StringComparer.Ordinal);
+        var claimedOptionNames = new HashSet<string>(maaInterface.GlobalOption ?? [], StringComparer.Ordinal);
         var config = taskQueueViewModel.Processor.InstanceConfiguration;
         var savedBuckets = config.GetValue(
             ConfigurationKeys.ResourceOptionItems,
@@ -225,8 +225,7 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
                 continue;
 
             var settingOnlyNames = setting.Option
-                .Where(name => !string.IsNullOrWhiteSpace(name) && !globalOptionNames.Contains(name))
-                .Distinct(StringComparer.Ordinal)
+                .Where(name => !string.IsNullOrWhiteSpace(name) && claimedOptionNames.Add(name))
                 .ToList();
 
             if (settingOnlyNames.Count == 0)

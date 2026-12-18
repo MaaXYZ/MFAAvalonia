@@ -2879,21 +2879,37 @@ public class MaaProcessor
 
     private string BuildPreTaskOptionJson(IEnumerable<string> optionNames, string? controllerName, string? resourceName)
     {
-        var allOptions = Enumerable.Empty<MaaInterface.MaaInterfaceSelectOption>();
-        if (ViewModel != null)
+        // 与 MergeScopes 保持相同的作用域优先级：global_option / setting < resource.option < controller.option < task.option
+        var selected = new Dictionary<string, MaaInterface.MaaInterfaceSelectOption>(StringComparer.Ordinal);
+        void PutRange(IEnumerable<MaaInterface.MaaInterfaceSelectOption>? options)
         {
-            allOptions = allOptions
-                .Concat(ViewModel.GlobalSelectOptions ?? [])
-                .Concat((ViewModel.SettingSectionOptions?.Values ?? Enumerable.Empty<List<MaaInterface.MaaInterfaceSelectOption>>()).SelectMany(list => list))
-                .Concat(ViewModel.TaskItemViewModels.SelectMany(item => item.IsResourceOptionItem
-                    ? item.ResourceItem?.SelectOptions ?? []
-                    : item.InterfaceItem?.Option ?? []));
+            if (options == null) return;
+            foreach (var option in options)
+            {
+                if (!string.IsNullOrWhiteSpace(option.Name))
+                    selected[option.Name] = option;
+            }
         }
 
-        var selected = allOptions
-            .Where(option => !string.IsNullOrWhiteSpace(option.Name))
-            .GroupBy(option => option.Name!)
-            .ToDictionary(group => group.Key, group => group.First());
+        if (ViewModel != null)
+        {
+            PutRange(GetEffectiveGlobalSelectOptions());
+
+            var resourceItems = ViewModel.TaskItemViewModels
+                .Where(item => item.IsResourceOptionItem && item.ResourceItem?.Name?.StartsWith("__ControllerOption__", StringComparison.Ordinal) != true)
+                .SelectMany(item => item.ResourceItem?.SelectOptions ?? []);
+            PutRange(resourceItems);
+
+            var controllerItems = ViewModel.TaskItemViewModels
+                .Where(item => item.IsResourceOptionItem && item.ResourceItem?.Name?.StartsWith("__ControllerOption__", StringComparison.Ordinal) == true)
+                .SelectMany(item => item.ResourceItem?.SelectOptions ?? []);
+            PutRange(controllerItems);
+
+            var taskItems = ViewModel.TaskItemViewModels
+                .Where(item => !item.IsResourceOptionItem)
+                .SelectMany(item => item.InterfaceItem?.Option ?? []);
+            PutRange(taskItems);
+        }
 
         return OptionParameterMerger.BuildPreTaskOptionJson(Interface, selected, optionNames, controllerName, resourceName);
     }
@@ -3633,7 +3649,10 @@ public class MaaProcessor
         }
         catch (Exception ex)
         {
+            Status = MFATask.MFATaskStatus.FAILED;
             LoggerHelper.Error($"任务链启动初始化异常：reason={ex.Message}", ex);
+            if (ViewModel != null)
+                AddLog($"任务启动初始化失败: {ex.Message}", Brushes.OrangeRed, changeColor: false);
         }
         finally
         {
@@ -4008,13 +4027,10 @@ public class MaaProcessor
             DefaultValueHandling = DefaultValueHandling.Ignore
         })).ToMaaToken();
 
-        // PI v2.3.0 合并顺序：global_option < resource.option < controller.option < task.option
-        var globalOptions = ViewModel?.GlobalSelectOptions is { Count: > 0 } instanceGlobals
-            ? instanceGlobals
-            : Interface?.GlobalSelectOptions;
+        // PI v2.3.0 合并顺序：global_option(+setting) < resource.option < controller.option < task.option
         OptionParameterMerger.MergeScopes(taskModels, Interface,
             GetCurrentControllerNameForOptionMerge(), ViewModel?.CurrentResource,
-            globalOptions,
+            GetEffectiveGlobalSelectOptions(),
             GetCurrentResourceSelectOptions(),
             GetCurrentInterfaceController()?.SelectOptions,
             task.InterfaceItem?.Option);
@@ -4045,6 +4061,37 @@ public class MaaProcessor
             SourceItem = task,
             RunId = runId
         };
+    }
+
+    /// <summary>
+    /// 当前实例生效的全局级选项：合并 global_option 与仅在 setting.option 声明的选项（按名称去重，global_option 优先）
+    /// </summary>
+    private List<MaaInterface.MaaInterfaceSelectOption>? GetEffectiveGlobalSelectOptions()
+    {
+        var baseGlobals = ViewModel?.GlobalSelectOptions is { Count: > 0 } instanceGlobals
+            ? instanceGlobals
+            : Interface?.GlobalSelectOptions;
+        var settingBuckets = ViewModel?.SettingSectionOptions;
+
+        if (settingBuckets is not { Count: > 0 })
+            return baseGlobals;
+
+        var merged = new List<MaaInterface.MaaInterfaceSelectOption>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var opt in baseGlobals ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(opt.Name) && seen.Add(opt.Name))
+                merged.Add(opt);
+        }
+        foreach (var bucket in settingBuckets.Values)
+        {
+            foreach (var opt in bucket)
+            {
+                if (!string.IsNullOrWhiteSpace(opt.Name) && seen.Add(opt.Name))
+                    merged.Add(opt);
+            }
+        }
+        return merged.Count > 0 ? merged : null;
     }
 
     /// <summary>

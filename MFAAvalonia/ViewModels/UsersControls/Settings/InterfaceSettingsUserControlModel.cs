@@ -130,11 +130,10 @@ public partial class InterfaceSettingsUserControlModel : ViewModelBase
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
             var resolvedOptions = new List<MaaInterface.MaaInterfaceSelectOption>();
-            var seenInSection = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var optionName in setting.Option)
             {
-                if (string.IsNullOrWhiteSpace(optionName) || !seenInSection.Add(optionName))
+                if (string.IsNullOrWhiteSpace(optionName) || placedOptionNames.Contains(optionName))
                     continue;
                 if (!IsApplicable(optionName))
                     continue;

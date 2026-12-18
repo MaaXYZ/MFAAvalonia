@@ -60,8 +60,8 @@ public class InterfaceSettingsRefactorTests
                     DefaultCases = ["S1"],
                     Cases =
                     [
-                        new() { Name = "S1" },
-                        new() { Name = "S2" }
+                        new() { Name = "S1", PipelineOverride = new Dictionary<string, JToken> { ["SettingNode"] = JObject.Parse("{\"s\":\"S1\"}") } },
+                        new() { Name = "S2", PipelineOverride = new Dictionary<string, JToken> { ["SettingNode"] = JObject.Parse("{\"s\":\"S2\"}") } }
                     ]
                 },
                 ["res_opt"] = new()
@@ -137,6 +137,17 @@ public class InterfaceSettingsRefactorTests
         Assert.Same(sharedGlobal, general.Options[0]);
         Assert.Same(settingOnly, general.Options[1]);
 
+        // Cross-section deduplication: a second setting referencing the same setting_only option must not duplicate it
+        maaInterface.Setting!.Add(new MaaInterface.MaaInterfaceSetting
+        {
+            Name = "duplicate_section",
+            Label = "Duplicate",
+            Option = ["setting_only"]
+        });
+        vm.SettingSectionOptions["duplicate_section"] = [new MaaInterface.MaaInterfaceSelectOption { Name = "setting_only", SelectedCase = "S1" }];
+        var sectionsWithDup = InterfaceSettingsUserControlModel.BuildSections(vm, maaInterface);
+        Assert.DoesNotContain(sectionsWithDup, s => s.Key == "duplicate_section");
+
         // Second section: fallback ungrouped global_option only (shared_global is NOT duplicated)
         var fallback = sections[1];
         Assert.Equal("__GlobalOption__", fallback.Key);
@@ -169,17 +180,23 @@ public class InterfaceSettingsRefactorTests
     }
 
     [Fact]
-    public void BuildPreTaskOptionJsonIncludesSettingOnlyAndGlobalOptions()
+    public void BuildPreTaskOptionJsonRespectsScopePrecedenceAndIncludesSettingOnly()
     {
         var maaInterface = CreateTestInterface();
         var processor = (MaaProcessor)RuntimeHelpers.GetUninitializedObject(typeof(MaaProcessor));
         var vm = (TaskQueueViewModel)RuntimeHelpers.GetUninitializedObject(typeof(TaskQueueViewModel));
-        vm.GlobalSelectOptions = [new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "B" }];
+        vm.GlobalSelectOptions = [new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "A" }];
         vm.SettingSectionOptions = new Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>>(StringComparer.Ordinal)
         {
             ["general"] = [new MaaInterface.MaaInterfaceSelectOption { Name = "setting_only", SelectedCase = "S2" }]
         };
-        vm.TaskItemViewModels = new ObservableCollection<DragItemViewModel>();
+        // Resource option overrides global_option for the same option name "shared_global"
+        var resourceOverrideRow = new DragItemViewModel(new MaaInterface.MaaInterfaceResource
+        {
+            Name = "ResMain",
+            SelectOptions = [new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "B" }]
+        });
+        vm.TaskItemViewModels = new ObservableCollection<DragItemViewModel> { resourceOverrideRow };
 
         var instanceId = $"test_pretask_{Guid.NewGuid():N}";
         typeof(MaaProcessor).GetField("<InstanceId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(processor, instanceId);
@@ -197,6 +214,14 @@ public class InterfaceSettingsRefactorTests
             var obj = JObject.Parse(json);
             Assert.Equal("B", obj["shared_global"]?.Value<string>());
             Assert.Equal("S2", obj["setting_only"]?.Value<string>());
+
+            // Verify GetEffectiveGlobalSelectOptions merges setting-only options into pipeline overrides
+            var effectiveMethod = typeof(MaaProcessor).GetMethod("GetEffectiveGlobalSelectOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var effectiveGlobals = (List<MaaInterface.MaaInterfaceSelectOption>?)effectiveMethod.Invoke(processor, null);
+            var merged = new Dictionary<string, JToken>().ToMaaToken();
+            OptionParameterMerger.MergeScopes(merged, maaInterface, "CtrlAdb", "ResMain", effectiveGlobals, null, null, null);
+            var mergedJson = JArray.Parse(merged.ToString());
+            Assert.Equal("S2", mergedJson.First(t => t["SettingNode"] != null)["SettingNode"]?["s"]?.Value<string>());
         }
         finally
         {
@@ -213,12 +238,24 @@ public class InterfaceSettingsRefactorTests
         var isActiveField = typeof(MaaProcessor).GetField("_isTaskRunActive", BindingFlags.Instance | BindingFlags.NonPublic)!;
         isActiveField.SetValue(processor, 1);
 
-        // With uninitialized InstanceConfiguration/ViewModel, InitializeData or surrounding logic will fail;
-        // StartInternal must catch and release _isTaskRunActive via EndTaskRun().
-        var startInternal = typeof(MaaProcessor).GetMethod("StartInternal", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var task = (Task)startInternal.Invoke(processor, [null, false, false, false])!;
-        await task;
+        // Force InitializeData to throw deterministically (Interface is null, so ReadInterface hits uninitialized state);
+        // StartInternal must enter the catch block, mark Status = FAILED, and release _isTaskRunActive via EndTaskRun().
+        var interfaceField = typeof(MaaProcessor).GetField("<Interface>k__BackingField", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var previousInterface = MaaProcessor.Interface;
+        try
+        {
+            interfaceField.SetValue(null, CreateTestInterface());
+            var startInternal = typeof(MaaProcessor).GetMethod("StartInternal", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var task = (Task)startInternal.Invoke(processor, [null, false, false, false])!;
+            await task;
+        }
+        finally
+        {
+            interfaceField.SetValue(null, previousInterface);
+        }
 
+        var statusField = typeof(MaaProcessor).GetField("Status", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.Equal(MFATask.MFATaskStatus.FAILED, (MFATask.MFATaskStatus)statusField.GetValue(processor)!);
         Assert.Equal(0, (int)isActiveField.GetValue(processor)!);
     }
 
