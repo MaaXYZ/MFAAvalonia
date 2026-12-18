@@ -58,8 +58,7 @@ public static class AdbDeviceDiscovery
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(JsonConvert.DeserializeObject<string>(result));
 
-            return JsonConvert.DeserializeObject<List<AdbDeviceInfo>>(result)
-                ?? throw new InvalidOperationException("ADB 扫描进程返回了无效结果。");
+            return AdbDeviceWire.Deserialize(result);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested)
         {
@@ -95,7 +94,7 @@ public static class AdbDeviceDiscovery
             var toolkit = new MaaToolkit(true, dataRoot);
             var devices = toolkit.AdbDevice.Find().ToList();
             Console.WriteLine();
-            Console.WriteLine(ResultPrefix + JsonConvert.SerializeObject(devices));
+            Console.WriteLine(ResultPrefix + AdbDeviceWire.Serialize(devices));
         }
         catch (Exception ex)
         {

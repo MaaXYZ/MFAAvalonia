@@ -1502,9 +1502,13 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             {
                 currentDevices = await AdbDeviceDiscovery.FindAsync(token);
             }
-            catch (TimeoutException ex)
+            catch (OperationCanceledException)
             {
-                LoggerHelper.Warning(ex.Message);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"同步已连接 ADB 设备选择时扫描失败，保留当前连接状态：{ex.Message}");
                 return;
             }
             matchedDevice = currentDevices.FirstOrDefault(device =>
@@ -3006,8 +3010,14 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             {
                 AutoDetectDevice(linked.Token, showToast, strictLaunchTarget, selectionVersion);
             }
-            catch (TimeoutException ex)
+            catch (OperationCanceledException)
             {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 扫描超时之外的失败（扫描进程启动失败、异常退出）同样只提示：
+                // 原有设备列表与连接状态都还在，不能因此中断启动流程。
                 LoggerHelper.Warning(ex.Message);
                 if (showToast)
                     ToastHelper.Warn(ex.Message);
