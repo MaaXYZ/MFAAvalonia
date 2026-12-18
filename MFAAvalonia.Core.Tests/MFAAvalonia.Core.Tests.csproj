@@ -19,5 +19,7 @@
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/QueueHold.cs" Link="QueueHold.cs" />
     <Compile Include="../MFAAvalonia/Helper/DownloadStreamCopier.cs" Link="DownloadStreamCopier.cs" />
     <Compile Include="../MFAAvalonia/Helper/TaskManager.cs" Link="TaskManager.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskRunGate.cs" Link="TaskRunGate.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/SingleFlight.cs" Link="SingleFlight.cs" />
   </ItemGroup>
 </Project>

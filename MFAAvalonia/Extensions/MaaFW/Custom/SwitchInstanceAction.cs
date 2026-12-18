@@ -107,6 +107,10 @@ public class SwitchInstanceAction : IMaaCustomAction
             if (target.IsTaskRunActive)
             {
                 LoggerHelper.Info($"[SwitchInstanceAction] 目标实例 {targetId} 正在运行，已跳过启动");
+                // 接力没有发生，必须让用户在界面上看得到，否则只会表现为“切过去什么都没跑”。
+                const string skipped = "[切换实例] 目标实例正在运行，已跳过启动";
+                from.AddLog(skipped);
+                target.AddLog(skipped);
                 return;
             }
 

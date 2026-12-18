@@ -8,6 +8,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Management;
 
@@ -21,22 +22,21 @@ public static class ProcessHelper
 {
     #region ADB 进程管理
 
+    /// <summary>单条 adb 客户端命令的等待上限。adb 没有超时参数，server 无响应时客户端会一直阻塞。</summary>
+    private static readonly TimeSpan AdbCommandTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>等待其他实例完成 ADB 重连的上限；等不到就跳过本次重连。</summary>
+    private static readonly TimeSpan AdbReconnectGateTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>多实例同时刷新设备时串行执行重连，避免并发操作同一个 adb server。</summary>
+    private static readonly SemaphoreSlim AdbReconnectGate = new(1, 1);
+
     /// <summary>
     /// 重启 ADB 服务
     /// </summary>
     public static void RestartAdb(string adbPath)
     {
-        if (string.IsNullOrEmpty(adbPath))
-            return;
-
-        if (OperatingSystem.IsWindows())
-        {
-            RestartAdbWindows(adbPath);
-        }
-        else
-        {
-            RestartAdbUnix(adbPath);
-        }
+        RestartAdbAsync(adbPath).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -47,53 +47,8 @@ public static class ProcessHelper
         if (string.IsNullOrEmpty(adbPath))
             return;
 
-        if (OperatingSystem.IsWindows())
-        {
-            await Task.Run(() =>
-            {
-                if (OperatingSystem.IsWindows()) RestartAdbWindows(adbPath);
-            });
-        }
-        else
-        {
-            await RestartAdbUnixAsync(adbPath);
-        }
-    }
-
-    [SupportedOSPlatform("windows")]
-    private static void RestartAdbWindows(string adbPath)
-    {
-        var processStartInfo = new ProcessStartInfo
-        {
-            FileName = "cmd.exe",
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-        };
-
-        using var process = new Process
-        {
-            StartInfo = processStartInfo
-        };
-        process.Start();
-        process.StandardInput.WriteLine($"\"{adbPath}\" kill-server");
-        process.StandardInput.WriteLine($"\"{adbPath}\" start-server");
-        process.StandardInput.WriteLine("exit");
-        process.WaitForExit();
-    }
-
-    private static void RestartAdbUnix(string adbPath)
-    {
-        // 在 Unix 上直接执行 adb 命令
-        ExecuteCommand(adbPath, "kill-server");
-        ExecuteCommand(adbPath, "start-server");
-    }
-
-    private static async Task RestartAdbUnixAsync(string adbPath)
-    {
-        await ExecuteCommandAsync(adbPath, "kill-server");
-        await ExecuteCommandAsync(adbPath, "start-server");
+        await RunAdbCommandAsync(adbPath, "kill-server").ConfigureAwait(false);
+        await RunAdbCommandAsync(adbPath, "start-server").ConfigureAwait(false);
     }
 
     /// <summary>
@@ -101,17 +56,7 @@ public static class ProcessHelper
     /// </summary>
     public static void ReconnectByAdb(string adbPath, string address)
     {
-        if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(address))
-            return;
-
-        if (OperatingSystem.IsWindows())
-        {
-            ReconnectByAdbWindows(adbPath, address);
-        }
-        else
-        {
-            ReconnectByAdbUnix(adbPath, address);
-        }
+        ReconnectByAdbAsync(adbPath, address).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -122,53 +67,78 @@ public static class ProcessHelper
         if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(address))
             return;
 
-        if (OperatingSystem.IsWindows())
+        // 重连只是刷新设备前的优化，等不到其他实例就让过，不值得拖住调用方（可能是任务链线程）。
+        if (!await AdbReconnectGate.WaitAsync(AdbReconnectGateTimeout).ConfigureAwait(false))
         {
-            await Task.Run(() =>
+            LoggerHelper.Info($"等待其他实例完成 ADB 重连超时，跳过本次重新连接：{address}");
+            return;
+        }
+
+        try
+        {
+            await RunAdbCommandAsync(adbPath, $"disconnect {address}").ConfigureAwait(false);
+            await RunAdbCommandAsync(adbPath, $"connect {address}").ConfigureAwait(false);
+        }
+        finally
+        {
+            AdbReconnectGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// 执行一条 adb 客户端命令并限时等待退出。
+    /// 直接启动 adb 而不经过 cmd.exe：超时时只结束本次启动的客户端进程，不影响 adb server 和其他实例。
+    /// </summary>
+    private static async Task RunAdbCommandAsync(string adbPath, string arguments)
+    {
+        try
+        {
+            var processStartInfo = new ProcessStartInfo
             {
-                if (OperatingSystem.IsWindows())
-                    ReconnectByAdbWindows(adbPath, address);
-            });
+                FileName = adbPath,
+                Arguments = arguments,
+                // 不重定向输出：重定向的管道写满后子进程会阻塞在写端永远无法退出，
+                // 而 adb server 一旦继承了管道句柄，读取端也会一直等不到结束。
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            using var process = new Process
+            {
+                StartInfo = processStartInfo
+            };
+            if (!process.Start())
+                return;
+
+            using var timeout = new CancellationTokenSource(AdbCommandTimeout);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                LoggerHelper.Warning($"adb 命令超时，已结束本次启动的 adb 客户端：args={arguments}，上限={AdbCommandTimeout.TotalSeconds:0} 秒");
+                TerminateAdbClient(process);
+            }
         }
-        else
+        catch (Exception ex)
         {
-            await ReconnectByAdbUnixAsync(adbPath, address);
+            LoggerHelper.Warning($"执行 adb 命令失败：file={adbPath}, args={arguments}，原因：{ex.Message}");
         }
     }
 
-    [SupportedOSPlatform("windows")]
-    private static void ReconnectByAdbWindows(string adbPath, string address)
+    private static void TerminateAdbClient(Process process)
     {
-        var processStartInfo = new ProcessStartInfo
+        try
         {
-            FileName = "cmd.exe",
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            CreateNoWindow = true,
-            UseShellExecute = false,
-        };
-
-        using var process = new Process
+            if (!process.HasExited)
+                process.Kill();
+            process.WaitForExit(5000);
+        }
+        catch (Exception ex)
         {
-            StartInfo = processStartInfo
-        };
-        process.Start();
-        process.StandardInput.WriteLine($"\"{adbPath}\" disconnect {address}");
-        process.StandardInput.WriteLine($"\"{adbPath}\" connect {address}");
-        process.StandardInput.WriteLine("exit");
-        process.WaitForExit();
-    }
-
-    private static void ReconnectByAdbUnix(string adbPath, string address)
-    {
-        ExecuteCommand(adbPath, $"disconnect {address}");
-        ExecuteCommand(adbPath, $"connect {address}");
-    }
-
-    private static async Task ReconnectByAdbUnixAsync(string adbPath, string address)
-    {
-        await ExecuteCommandAsync(adbPath, $"disconnect {address}");
-        await ExecuteCommandAsync(adbPath, $"connect {address}");
+            LoggerHelper.Warning($"结束 adb 客户端进程失败：原因={ex.Message}");
+        }
     }
 
     /// <summary>

@@ -47,7 +47,7 @@ public class MaaProcessor
 
     private static readonly Random Random = new();
     private int _taskQueueTotal;
-    private int _isTaskRunActive;
+    private readonly TaskRunGate _taskRunGate = new();
     private readonly BlockingCollection<Func<Task>> _commandQueue = new();
     private readonly object _commandThreadLock = new();
     private readonly CancellationTokenSource _commandThreadCts = new();
@@ -60,6 +60,10 @@ public class MaaProcessor
     // which throws an uncaught native std::filesystem exception and aborts the process.
     public static MaaToolkit Toolkit { get; } = new(true, AppPaths.DataRoot);
     public static MaaGlobal Global { get; } = new();
+    /// <summary>ADB 设备发现是进程级共享的原生调用：多实例并发刷新时共用同一次调用，避免同时争抢同一个 adb server。</summary>
+    private static readonly SingleFlight<List<AdbDeviceInfo>> AdbDeviceDiscovery = new();
+    /// <summary>设备发现的等待上限。原生调用不可取消，卡住时按「未发现设备」继续，不能拖死调用它的任务链。</summary>
+    public static readonly TimeSpan AdbDeviceDiscoveryTimeout = TimeSpan.FromSeconds(20);
     public string InstanceId { get; }
     public InstanceConfiguration InstanceConfiguration { get; }
     public MaaFWConfiguration Config { get; } = new();
@@ -965,6 +969,24 @@ public class MaaProcessor
         return task.Result;
     }
 
+    /// <summary>
+    /// 发现 ADB 设备（全进程单飞，带超时）。返回本次调用独占的列表，调用方可直接修改；
+    /// 发现超时按「未发现设备」处理，原生异常原样抛出。
+    /// </summary>
+    internal static List<AdbDeviceInfo> FindAdbDevices()
+    {
+        var discovery = AdbDeviceDiscovery.GetOrStart(() => Toolkit.AdbDevice.Find().ToList());
+        try
+        {
+            return new List<AdbDeviceInfo>(discovery.WaitAsync(AdbDeviceDiscoveryTimeout).GetAwaiter().GetResult());
+        }
+        catch (TimeoutException)
+        {
+            LoggerHelper.Warning($"ADB 设备发现超时（上限 {AdbDeviceDiscoveryTimeout.TotalSeconds:0} 秒），本次按未发现设备继续。");
+            return [];
+        }
+    }
+
     private bool HasReusableMainTasker()
     {
         var tasker = MaaTasker;
@@ -1269,7 +1291,8 @@ public class MaaProcessor
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
     private bool _suppressConnectionAttemptErrorToast;
     public bool IsConnecting => _isConnecting != 0;
-    public bool IsTaskRunActive => Volatile.Read(ref _isTaskRunActive) != 0;
+    // 测试夹具会绕过字段初始化创建实例（RuntimeHelpers.GetUninitializedObject），此时视为空闲。
+    public bool IsTaskRunActive => _taskRunGate?.IsActive == true;
 
     private MaaController? GetScreenshotController(bool test)
     {
@@ -1989,6 +2012,15 @@ public class MaaProcessor
                 tasker.Dispose();
                 TelemetryService.RecordTaskFailure(InstanceId, "controller_link_start_failed", "controller", linkStatus.ToString());
                 return (null, InvalidResource, ShouldRetry);
+            }
+
+            // LinkStart 是不响应取消的同步等待：等待期间这条链路可能已被停止并强制释放了运行态。
+            if (IsAmbientTaskRunAbandoned())
+            {
+                LoggerHelper.Info($"任务链已释放（run={AmbientTaskRunId.Value}），放弃本次连接结果，不再启动 Agent。");
+                tasker.Dispose();
+                ShouldRetry = false;
+                throw new OperationCanceledException();
             }
 
             tasker.Releasing += (_, _) =>
@@ -3379,16 +3411,27 @@ public class MaaProcessor
         }
     }
 
-    private void EnqueueCommand(Func<Task> command)
+    /// <returns>命令已入队时为 true；命令队列已停止时为 false。</returns>
+    private bool EnqueueCommand(Func<Task> command)
     {
         if (_commandThreadCts.IsCancellationRequested || _commandQueue.IsAddingCompleted)
         {
             LoggerHelper.Info("命令队列已停止，已忽略本次请求。");
-            return;
+            return false;
         }
 
         EnsureCommandThread();
-        _commandQueue.Add(command);
+        try
+        {
+            _commandQueue.Add(command);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException or OperationCanceledException)
+        {
+            // 检查与入队之间队列被关闭（实例释放）。
+            LoggerHelper.Info($"命令队列已停止，已忽略本次请求：{ex.Message}");
+            return false;
+        }
     }
 
     private void StopCommandThread()
@@ -3549,72 +3592,85 @@ public class MaaProcessor
 
     public void Start(bool onlyStart = false, bool checkUpdate = false)
     {
-        if (!TryBeginTaskRun())
+        if (!TryBeginTaskRun(out var runId))
         {
             LoggerHelper.Info("任务启动请求已忽略：当前已有任务链正在启动或运行。");
             return;
         }
-        EnqueueCommand(() => StartInternal(null, onlyStart, checkUpdate));
+        if (!EnqueueCommand(() => StartInternal(runId, null, onlyStart, checkUpdate)))
+            EndTaskRun(runId);
     }
 
     public void Start(List<DragItemViewModel> dragItemViewModels, bool onlyStart = false, bool checkUpdate = false, bool ignoreCheckedState = false)
     {
-        if (!TryBeginTaskRun())
+        if (!TryBeginTaskRun(out var runId))
         {
             LoggerHelper.Info("任务启动请求已忽略：当前已有任务链正在启动或运行。");
             return;
         }
-        EnqueueCommand(() => StartInternal(dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState));
+        if (!EnqueueCommand(() => StartInternal(runId, dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState)))
+            EndTaskRun(runId);
     }
 
-    private Task StartInternal(List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, bool ignoreCheckedState = false)
+    private Task StartInternal(long runId, List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, bool ignoreCheckedState = false)
     {
-        using var logScope = BeginInstanceLogScope("StartTask", "Worker");
-        // 保存当前的任务列表，以便在重新加载时保留用户调整的顺序和 check 状态
-        var currentTasks = new Collection<DragItemViewModel>(ViewModel?.TaskItemViewModels.ToList() ?? new List<DragItemViewModel>());
-
-        if (InitializeData(currentTasks))
+        try
         {
-            List<DragItemViewModel> tasks;
-            var retainCompletedStates = false;
-            IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks = [];
-            if (dragItemViewModels == null)
+            using var logScope = BeginInstanceLogScope("StartTask", "Worker");
+            // 保存当前的任务列表，以便在重新加载时保留用户调整的顺序和 check 状态
+            var currentTasks = new Collection<DragItemViewModel>(ViewModel?.TaskItemViewModels.ToList() ?? new List<DragItemViewModel>());
+
+            if (InitializeData(currentTasks))
             {
-                tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
-                // 上一轮队列被中止且仍有未完成任务时，从首个未完成任务续跑，
-                // 跳过的已完成任务在界面保留其完成徽标
-                tasks = FilterResumableTasks(tasks, out retainCompletedStates, out retainedCompletedTasks);
-            }
-            else
-            {
-                // Reloading may replace row objects and resource entries. Rebind each requested
-                // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
-                var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
-                var rebound = new List<DragItemViewModel>();
-                foreach (var requested in dragItemViewModels)
+                List<DragItemViewModel> tasks;
+                var retainCompletedStates = false;
+                IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks = [];
+                if (dragItemViewModels == null)
                 {
-                    var name = requested.InterfaceItem?.Name;
-                    var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
-                        && item.InterfaceItem?.Name == name).ToList();
-                    var occurrence = oldMatches.IndexOf(requested);
-                    var replacement = occurrence >= 0
-                        ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
-                    if (replacement != null) rebound.Add(replacement);
+                    tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
+                    // 上一轮队列被中止且仍有未完成任务时，从首个未完成任务续跑，
+                    // 跳过的已完成任务在界面保留其完成徽标
+                    tasks = FilterResumableTasks(tasks, out retainCompletedStates, out retainedCompletedTasks);
                 }
-                tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
+                else
+                {
+                    // Reloading may replace row objects and resource entries. Rebind each requested
+                    // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
+                    var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
+                    var rebound = new List<DragItemViewModel>();
+                    foreach (var requested in dragItemViewModels)
+                    {
+                        var name = requested.InterfaceItem?.Name;
+                        var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
+                            && item.InterfaceItem?.Name == name).ToList();
+                        var occurrence = oldMatches.IndexOf(requested);
+                        var replacement = occurrence >= 0
+                            ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
+                        if (replacement != null) rebound.Add(replacement);
+                    }
+                    tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
+                }
+
+                _ = RunTaskChainAsync(runId, tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
+                return Task.CompletedTask;
             }
 
-            _ = RunTaskChainAsync(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
-            return Task.CompletedTask;
+            LoggerHelper.Warning($"任务未启动：任务数据加载失败，运行态已释放（run={runId}），详见上方日志。");
+        }
+        catch (Exception ex)
+        {
+            // RunTaskChainAsync 接手之前的失败（如任务数据加载异常）由这里收尾，运行态不能一直被占用。
+            LoggerHelper.Error($"任务链启动失败：run={runId}，reason={ex.Message}", ex);
+            Status = MFATask.MFATaskStatus.FAILED;
         }
 
-        EndTaskRun();
+        EndTaskRun(runId);
         return Task.CompletedTask;
     }
 
-    private bool TryBeginTaskRun()
+    private bool TryBeginTaskRun(out long runId)
     {
-        if (Interlocked.CompareExchange(ref _isTaskRunActive, 1, 0) != 0)
+        if (!_taskRunGate.TryBegin(out runId))
             return false;
 
         DispatcherHelper.PostOnMainThread(() =>
@@ -3625,36 +3681,66 @@ public class MaaProcessor
         return true;
     }
 
-    private void EndTaskRun()
+    /// <summary>
+    /// 结束指定运行并释放占用。运行态已被强制释放、或已被新一轮占用时不做任何事，
+    /// 因此被放弃的旧链路事后收尾不会影响新一轮任务。
+    /// </summary>
+    private void EndTaskRun(long runId)
     {
-        Interlocked.Exchange(ref _isTaskRunActive, 0);
+        if (!_taskRunGate.TryEnd(runId))
+            return;
+
         DispatcherHelper.PostOnMainThread(() =>
         {
             if (ViewModel != null)
-                ViewModel.IsRunning = TaskQueue.Count > 0;
+                ViewModel.IsRunning = IsTaskRunActive || TaskQueue.Count > 0;
         });
     }
 
-    private async Task RunTaskChainAsync(List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate,
+    /// <summary>未经 Start 占用的直接调用（taskRunId 为 0）始终视为当前运行。</summary>
+    private bool IsCurrentTaskRun(long taskRunId)
+    {
+        return taskRunId == 0 || _taskRunGate.IsCurrent(taskRunId);
+    }
+
+    /// <summary>当前异步调用链所属的任务链运行号（由 RunTaskChainAsync 设置）；0 表示不在任务链内。</summary>
+    private static readonly AsyncLocal<long> AmbientTaskRunId = new();
+
+    /// <summary>
+    /// 调用链所属的任务链已被强制释放（停止后超时未退出）。
+    /// 链路从不响应取消的同步调用里醒来后，新一轮可能已经在使用共享的 Tasker / Agent，不能再往下改动它们。
+    /// </summary>
+    private bool IsAmbientTaskRunAbandoned()
+    {
+        var runId = AmbientTaskRunId.Value;
+        return runId != 0 && !_taskRunGate.IsCurrent(runId);
+    }
+
+    private async Task RunTaskChainAsync(long runId, List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate,
         bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
+        AmbientTaskRunId.Value = runId;
         try
         {
-            await StartTask(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
+            await StartTask(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks, runId);
         }
         catch (OperationCanceledException)
         {
-            Status = MFATask.MFATaskStatus.STOPPED;
+            if (IsCurrentTaskRun(runId))
+                Status = MFATask.MFATaskStatus.STOPPED;
         }
         catch (Exception ex)
         {
-            Status = MFATask.MFATaskStatus.FAILED;
             LoggerHelper.Error($"任务链执行异常：reason={ex.Message}", ex);
+            // 运行态已被强制释放（停止后超时未退出）：这条链路已不属于当前状态，不能再改状态或补发停止。
+            if (!IsCurrentTaskRun(runId))
+                return;
+            Status = MFATask.MFATaskStatus.FAILED;
             Stop(Status, true, onlyStart);
         }
         finally
         {
-            EndTaskRun();
+            EndTaskRun(runId);
         }
     }
 
@@ -3771,6 +3857,13 @@ public class MaaProcessor
     public async Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart = false, bool checkUpdate = false,
         bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
+        await StartTask(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks, taskRunId: 0);
+    }
+
+    /// <param name="taskRunId">占用运行态的运行号（见 TaskRunGate）；为 0 时不做运行号校验。</param>
+    private async Task StartTask(List<DragItemViewModel>? tasks, bool onlyStart, bool checkUpdate,
+        bool retainCompletedStates, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks, long taskRunId)
+    {
         using var logScope = BeginInstanceLogScope("ExecuteTaskQueue", "Worker");
         ResetActionFailedCount();
         ResetQueueHoldRunState();
@@ -3836,20 +3929,27 @@ public class MaaProcessor
         {
             await TaskManager.RunTaskAsync(async () =>
             {
-                var queueResult = await ExecuteTasks(token);
+                var queueResult = await ExecuteTasks(token, taskRunId);
+                if (!IsCurrentTaskRun(taskRunId))
+                    return;
                 // 完成提示、完成后操作与 --quit-after-run 都排在 Stop 之后，先让窗口收尾完成。
                 await ReleaseQueueHoldAndWaitAsync("queue_end", token);
-                Stop(Status, true, onlyStart, queueCompleted: queueResult.QueueCompleted);
+                if (IsCurrentTaskRun(taskRunId))
+                    Stop(Status, true, onlyStart, queueCompleted: queueResult.QueueCompleted);
             }, token: token, name: "启动任务");
         }
         finally
         {
-            // 取消、异常等提前退出的路径同样不能留下占位。
-            await ReleaseQueueHoldAndWaitAsync("queue_exit", token);
-            if (!onlyStart)
+            // 运行态已被强制释放时不再触碰共享的队列占位、遥测与进度条，避免误伤已启动的新一轮任务。
+            if (IsCurrentTaskRun(taskRunId))
             {
-                TelemetryService.FinishRun(InstanceId, Status);
-                ViewModel?.FinalizeTaskRun(runId);
+                // 取消、异常等提前退出的路径同样不能留下占位。
+                await ReleaseQueueHoldAndWaitAsync("queue_exit", token);
+                if (!onlyStart)
+                {
+                    TelemetryService.FinishRun(InstanceId, Status);
+                    ViewModel?.FinalizeTaskRun(runId);
+                }
             }
         }
 
@@ -3857,7 +3957,7 @@ public class MaaProcessor
 
     private readonly record struct TaskQueueResult(bool QueueCompleted);
 
-    async private Task<TaskQueueResult> ExecuteTasks(CancellationToken token)
+    async private Task<TaskQueueResult> ExecuteTasks(CancellationToken token, long taskRunId)
     {
         var completedWithFailures = false;
         while (!token.IsCancellationRequested && TaskQueue.TryDequeue(out var task))
@@ -3875,6 +3975,10 @@ public class MaaProcessor
             if (token.IsCancellationRequested) break;
 
             var result = await task.Run(token);
+            // 运行态已被强制释放（停止后超时未退出）：这条链路不能再改写状态或补发停止，以免影响新一轮任务。
+            if (!IsCurrentTaskRun(taskRunId))
+                return new TaskQueueResult(false);
+
             if (result.Status == MFATask.MFATaskStatus.FAILED)
             {
                 completedWithFailures = true;
@@ -3888,6 +3992,9 @@ public class MaaProcessor
                 return new TaskQueueResult(false);
             }
         }
+        if (!IsCurrentTaskRun(taskRunId))
+            return new TaskQueueResult(false);
+
         if (Status == MFATask.MFATaskStatus.NOT_STARTED)
             Status = token.IsCancellationRequested
                 ? MFATask.MFATaskStatus.STOPPED
@@ -4152,6 +4259,9 @@ public class MaaProcessor
                     });
             }
 
+            if (IsAmbientTaskRunAbandoned())
+                throw new OperationCanceledException();
+
             if (!connected)
             {
                 _suppressConnectionAttemptErrorToast = previousSuppressConnectionAttemptErrorToast;
@@ -4283,7 +4393,8 @@ public class MaaProcessor
         await action();
         if (token.IsCancellationRequested)
         {
-            Stop(MFATask.MFATaskStatus.STOPPED);
+            if (!IsAmbientTaskRunAbandoned())
+                Stop(MFATask.MFATaskStatus.STOPPED);
             return false;
         }
         other?.Invoke();
@@ -4537,6 +4648,14 @@ public class MaaProcessor
         EnqueueCommand(() => StopInternal(status, finished, onlyStart, queueCompleted, action));
     }
 
+    /// <summary>
+    /// 停止后等待任务链退出的上限；超过即视为卡在不响应取消的调用里，强制释放运行态。
+    /// 正常停止在毫秒到几秒内完成。有界的设备发现最坏约 45 秒，若恰好在其中途停止会在这里被提前释放，
+    /// 旧链路随后自行退出（见 IsCurrentTaskRun 守卫），不会影响新一轮。
+    /// </summary>
+    private static readonly TimeSpan TaskRunUnwindTimeout = TimeSpan.FromSeconds(30);
+    private long _watchedUnwindRunId;
+
     private Task StopInternal(MFATask.MFATaskStatus status, bool finished, bool onlyStart,
         bool queueCompleted, Action? action)
     {
@@ -4548,6 +4667,11 @@ public class MaaProcessor
         lock (_stopLock)
         {
             LoggerHelper.Info("停止前状态：" + Status);
+            // 用户主动停止时盯住当前任务链：取消只是通知，链路可能卡在不响应取消的调用里，
+            // 否则运行态会一直被占用，之后的启动请求全部被忽略。
+            var taskRunId = _taskRunGate.ActiveRunId;
+            if (!finished && taskRunId != 0)
+                WatchTaskRunUnwind(taskRunId);
             if (Status == MFATask.MFATaskStatus.STOPPING)
                 return Task.CompletedTask;
             Status = MFATask.MFATaskStatus.STOPPING;
@@ -4629,6 +4753,59 @@ public class MaaProcessor
             AgentHelper.KillAllAgents(_agentContexts);
             _agentContexts = [];
         }
+    }
+
+    /// <summary>停止后限时等待任务链退出；超时则强制释放运行态。</summary>
+    private void WatchTaskRunUnwind(long taskRunId)
+    {
+        if (Interlocked.Exchange(ref _watchedUnwindRunId, taskRunId) == taskRunId)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var stopwatch = Stopwatch.StartNew();
+                while (_taskRunGate.IsCurrent(taskRunId))
+                {
+                    if (stopwatch.Elapsed >= TaskRunUnwindTimeout)
+                    {
+                        AbandonTaskRun(taskRunId);
+                        return;
+                    }
+                    await Task.Delay(200).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"等待任务链退出时发生异常：reason={ex.Message}");
+            }
+        });
+    }
+
+    /// <summary>
+    /// 停止后任务链超时未退出（卡在不响应取消的调用里）：释放运行态，让实例可以重新启动。
+    /// 被放弃的链路事后醒来时运行号已失效，不会再改写状态或补发停止。
+    /// </summary>
+    private void AbandonTaskRun(long taskRunId)
+    {
+        if (!_taskRunGate.TryEnd(taskRunId))
+            return;
+
+        Status = MFATask.MFATaskStatus.STOPPED;
+        LoggerHelper.Error(
+            $"任务链在停止后 {TaskRunUnwindTimeout.TotalSeconds:0} 秒内未退出，已强制释放运行状态：run={taskRunId}。" +
+            "卡住的调用仍占用后台线程，相关连接可能不可用；若无法重新启动请重启软件。");
+        AddLog("任务链未在停止后及时退出，已强制释放；若无法重新启动，请重启软件。", Brushes.Orange);
+        DispatcherHelper.PostOnMainThread(() =>
+        {
+            if (ViewModel != null)
+            {
+                ViewModel.IsRunning = IsTaskRunActive || TaskQueue.Count > 0;
+                if (!IsTaskRunActive)
+                    ViewModel.ToggleEnable = true;
+            }
+        });
     }
 
     private bool ShouldProcessStop(bool finished)

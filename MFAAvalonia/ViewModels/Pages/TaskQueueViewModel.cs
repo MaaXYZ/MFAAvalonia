@@ -770,7 +770,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (failedTasks.Count > 0)
         {
             ToastHelper.Warn(LangKeys.Tip.ToLocalization(), string.Join("\n", failedTasks));
-            if (hasSharedValidationError) return;
+            if (hasSharedValidationError)
+            {
+                LogStartBlocked($"启动任务被拒绝：任务参数校验失败 [{string.Join("; ", failedTasks)}]");
+                return;
+            }
         }
 
         if (PlatformControllerFactory.CanInitializeWithoutDevice && Processor.MaaTasker?.Controller == null)
@@ -1484,7 +1488,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
         if (matchedDevice == null)
         {
-            var currentDevices = MaaProcessor.Toolkit.AdbDevice.Find();
+            var currentDevices = MaaProcessor.FindAdbDevices();
             matchedDevice = currentDevices.FirstOrDefault(device =>
                 string.Equals(device.AdbPath, Processor.Config.AdbDevice.AdbPath, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(device.AdbSerial, Processor.Config.AdbDevice.AdbSerial, StringComparison.OrdinalIgnoreCase));
@@ -1498,7 +1502,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                     _suppressAutoConnect = true;
                     try
                     {
-                        Devices = new ObservableCollection<object>(currentDevices);
+                        Devices = new ObservableCollection<object>(currentDevices.OfType<object>());
                     }
                     finally
                     {
@@ -2206,7 +2210,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             ProcessHelper.ReconnectByAdb(Processor.Config.AdbDevice.AdbPath, savedSerial);
         }
 
-        var devices = MaaProcessor.Toolkit.AdbDevice.Find().ToList();
+        var devices = MaaProcessor.FindAdbDevices();
         var index = CalculateAdbDeviceIndex(devices, strictLaunchTarget);
         return (new(devices), index);
     }
