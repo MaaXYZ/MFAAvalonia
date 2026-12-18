@@ -60,6 +60,24 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
     [ObservableProperty] private bool _enableToastNotification = ConfigurationManager.Current.GetValue(ConfigurationKeys.EnableToastNotification, true);
     partial void OnEnableToastNotificationChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.EnableToastNotification, value);
 
+    [ObservableProperty] private UiLogLevelFilterSetting _minLogLevel =
+        ConfigurationManager.Current.GetValue(
+            ConfigurationKeys.MinLogLevel,
+            UiLogLevelFilterSetting.FollowDefault,
+            UiLogLevelFilterSetting.FollowDefault,
+            new UniversalEnumConverter<UiLogLevelFilterSetting>());
+
+    public ObservableCollection<LocalizationViewModel> MinLogLevelOptions { get; } =
+    [
+        new(LangKeys.LogLevelFollowDefault) { Other = UiLogLevelFilterSetting.FollowDefault },
+        new("Trace") { Other = UiLogLevelFilterSetting.Trace },
+        new("Debug") { Other = UiLogLevelFilterSetting.Debug },
+        new("Info") { Other = UiLogLevelFilterSetting.Info },
+        new("Warning") { Other = UiLogLevelFilterSetting.Warning },
+        new("Error") { Other = UiLogLevelFilterSetting.Error },
+        new("Critical") { Other = UiLogLevelFilterSetting.Critical },
+    ];
+
     // Background Image properties
     private bool _applyingBackground;
     private string? _loadedBackgroundPath;
@@ -360,6 +378,12 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
     partial void OnBackgroundStyleChanged(SukiBackgroundStyle value) => HandlePropertyChanged(ConfigurationKeys.BackgroundStyle, value.ToString());
 
     partial void OnCurrentLanguageChanged(string value) => HandlePropertyChanged(ConfigurationKeys.CurrentLanguage, value, LanguageHelper.ChangeLanguage);
+
+    partial void OnMinLogLevelChanged(UiLogLevelFilterSetting value)
+    {
+        HandlePropertyChanged(ConfigurationKeys.MinLogLevel, value.ToString());
+        Extensions.MaaFW.MaaProcessor.RefreshAllVisibleLogs();
+    }
 
     public void AddOtherColor(SukiColorTheme color)
     {

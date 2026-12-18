@@ -1747,6 +1747,10 @@ public partial class MaaInterface
     [JsonProperty("license")]
     public string? License { get; set; }
 
+    /// <summary>资源默认的最低界面日志显示等级（trace/debug/info/warning/error/critical）</summary>
+    [JsonProperty("default_log_level")]
+    public string? DefaultLogLevel { get; set; }
+
 
     /// <summary>
     /// 替换单个字符串中的 {PROJECT_DIR} 占位符，并标准化为当前系统的路径格式

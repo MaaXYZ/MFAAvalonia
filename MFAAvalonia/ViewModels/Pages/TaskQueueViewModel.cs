@@ -1353,6 +1353,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         Processor.AddLogByKey(key, brush, changeColor, transformKey, formatArgsKeys);
     }
 
+    public void AddLogByKey(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
+        Processor.AddLogByKey(key, level, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
     public void AddLogByKey(string key, string color, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
         Processor.AddLogByKey(key, color, changeColor, transformKey, formatArgsKeys);
@@ -1361,6 +1366,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     public void AddMarkdown(string key, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
         Processor.AddMarkdown(key, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
+    public void AddMarkdown(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
+        Processor.AddMarkdown(key, level, brush, changeColor, transformKey, formatArgsKeys);
     }
 
     #endregion
@@ -3476,11 +3486,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 {
                     if (shouldAbort)
                     {
-                        AddLogByKey(LangKeys.ScreencapTimeoutAbort, Brushes.OrangeRed, changeColor: false);
+                        AddLogByKey(LangKeys.ScreencapTimeoutAbort, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                     }
                     if (shouldDisconnected)
                     {
-                        AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, Brushes.OrangeRed, changeColor: false);
+                        AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                     }
                 });
             }
@@ -3511,7 +3521,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                             SetConnected(false);
                             DispatcherHelper.PostOnMainThread(() =>
                             {
-                                AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, Brushes.OrangeRed, changeColor: false);
+                                AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                             });
                         }
 

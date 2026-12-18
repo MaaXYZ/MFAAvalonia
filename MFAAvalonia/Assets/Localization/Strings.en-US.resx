@@ -2326,6 +2326,9 @@ Update using this archive?</value>
   <data name="ExportLogSplitArchive" xml:space="preserve">
       <value>Export log as split archive</value>
   </data>
+  <data name="MinLogLevelTitle" xml:space="preserve"><value>Minimum Display Log Level</value></data>
+  <data name="MinLogLevelDescription" xml:space="preserve"><value>Filter the minimum log level shown in the UI log panel (automatically includes Debug in debug mode). This filter only affects the panel and does not remove records already written to file; Debug and Trace records are still only saved to the log file in debug mode</value></data>
+  <data name="LogLevelFollowDefault" xml:space="preserve"><value>Follow Default</value></data>
 </root>
 
 

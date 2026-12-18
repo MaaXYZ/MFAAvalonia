@@ -766,6 +766,9 @@ public static class LangKeys
 	public static readonly string TaskSkippedInvalidOptions = "TaskSkippedInvalidOptions";
 	
 	public static readonly string ExportLogSplitArchive = "ExportLogSplitArchive";
+	public static readonly string MinLogLevelTitle = "MinLogLevelTitle";
+	public static readonly string MinLogLevelDescription = "MinLogLevelDescription";
+	public static readonly string LogLevelFollowDefault = "LogLevelFollowDefault";
 }
 
 
