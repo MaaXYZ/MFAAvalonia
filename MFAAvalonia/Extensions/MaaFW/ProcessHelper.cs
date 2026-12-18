@@ -54,21 +54,21 @@ public static class ProcessHelper
     /// <summary>
     /// 通过 ADB 重新连接
     /// </summary>
-    public static void ReconnectByAdb(string adbPath, string address)
+    public static void ReconnectByAdb(string adbPath, string address, CancellationToken token = default)
     {
-        ReconnectByAdbAsync(adbPath, address).GetAwaiter().GetResult();
+        ReconnectByAdbAsync(adbPath, address, token).GetAwaiter().GetResult();
     }
 
     /// <summary>
     /// 通过 ADB 重新连接（异步版本）
     /// </summary>
-    public static async Task ReconnectByAdbAsync(string adbPath, string address)
+    public static async Task ReconnectByAdbAsync(string adbPath, string address, CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(adbPath) || string.IsNullOrWhiteSpace(address))
             return;
 
         // 重连只是刷新设备前的优化，等不到其他实例就让过，不值得拖住调用方（可能是任务链线程）。
-        if (!await AdbReconnectGate.WaitAsync(AdbReconnectGateTimeout).ConfigureAwait(false))
+        if (!await AdbReconnectGate.WaitAsync(AdbReconnectGateTimeout, token).ConfigureAwait(false))
         {
             LoggerHelper.Info($"等待其他实例完成 ADB 重连超时，跳过本次重新连接：{address}");
             return;
@@ -76,8 +76,8 @@ public static class ProcessHelper
 
         try
         {
-            await RunAdbCommandAsync(adbPath, $"disconnect {address}").ConfigureAwait(false);
-            await RunAdbCommandAsync(adbPath, $"connect {address}").ConfigureAwait(false);
+            await RunAdbCommandAsync(adbPath, $"disconnect {address}", token).ConfigureAwait(false);
+            await RunAdbCommandAsync(adbPath, $"connect {address}", token).ConfigureAwait(false);
         }
         finally
         {
@@ -89,8 +89,9 @@ public static class ProcessHelper
     /// 执行一条 adb 客户端命令并限时等待退出。
     /// 直接启动 adb 而不经过 cmd.exe：超时时只结束本次启动的客户端进程，不影响 adb server 和其他实例。
     /// </summary>
-    private static async Task RunAdbCommandAsync(string adbPath, string arguments)
+    private static async Task RunAdbCommandAsync(string adbPath, string arguments, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         try
         {
             var processStartInfo = new ProcessStartInfo
@@ -110,18 +111,20 @@ public static class ProcessHelper
             if (!process.Start())
                 return;
 
-            using var timeout = new CancellationTokenSource(AdbCommandTimeout);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(AdbCommandTimeout);
             try
             {
                 await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                LoggerHelper.Warning($"adb 命令超时，已结束本次启动的 adb 客户端：args={arguments}，上限={AdbCommandTimeout.TotalSeconds:0} 秒");
                 TerminateAdbClient(process);
+                token.ThrowIfCancellationRequested();
+                LoggerHelper.Warning($"adb 命令超时：args={arguments}，上限={AdbCommandTimeout.TotalSeconds:0} 秒");
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LoggerHelper.Warning($"执行 adb 命令失败：file={adbPath}, args={arguments}，原因：{ex.Message}");
         }

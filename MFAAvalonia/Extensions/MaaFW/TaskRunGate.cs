@@ -4,7 +4,7 @@ namespace MFAAvalonia.Extensions.MaaFW;
 
 /// <summary>
 /// 「任务链启动中/运行中」的占用状态。占用以运行号表示：0 为空闲，非 0 为持有者的运行号。
-/// 释放必须带上运行号：被强制释放的旧链路事后收尾时不会误清新一轮的占用。
+/// 释放必须带上运行号，避免迟到的收尾清除另一轮的占用。
 /// </summary>
 public sealed class TaskRunGate
 {

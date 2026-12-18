@@ -49,6 +49,24 @@ namespace MFAAvalonia.Core.Tests
             Assert.DoesNotContain(LoggerHelper.Messages.Value, message => message.Contains("完成"));
         }
 
+        [Fact]
+        public async Task CancellableAsyncWorkKeepsCallerWaitingThroughCleanup()
+        {
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var cleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var token = TestContext.Current.CancellationToken;
+            var run = TaskManager.RunCancellableTaskAsync(async () =>
+            {
+                entered.SetResult();
+                await cleanup.Task.WaitAsync(token);
+            }, token: token);
+
+            await entered.Task.WaitAsync(token);
+            Assert.False(run.IsCompleted);
+            cleanup.SetResult();
+            await run.WaitAsync(token);
+        }
+
         private sealed class IOExceptionForTest : Exception;
     }
 }
