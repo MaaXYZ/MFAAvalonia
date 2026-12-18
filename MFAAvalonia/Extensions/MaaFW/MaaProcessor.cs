@@ -3530,14 +3530,15 @@ public class MaaProcessor
         }
     }
 
+    // 两者都作为任务链里的恢复操作执行：带上任务链的令牌，停止时等待串行门和 adb 命令都能立即中断。
     public async Task RestartAdb()
     {
-        await ProcessHelper.RestartAdbAsync(Config.AdbDevice.AdbPath);
+        await ProcessHelper.RestartAdbAsync(Config.AdbDevice.AdbPath, CancellationTokenSource?.Token ?? CancellationToken.None);
     }
 
     public async Task ReconnectByAdb()
     {
-        await ProcessHelper.ReconnectByAdbAsync(Config.AdbDevice.AdbPath, Config.AdbDevice.AdbSerial);
+        await ProcessHelper.ReconnectByAdbAsync(Config.AdbDevice.AdbPath, Config.AdbDevice.AdbSerial, CancellationTokenSource?.Token ?? CancellationToken.None);
     }
 
     public async Task HardRestartAdb()
