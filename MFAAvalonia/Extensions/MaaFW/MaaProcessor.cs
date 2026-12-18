@@ -155,17 +155,7 @@ public class MaaProcessor
         if (LogItemViewModels.Count > MaxLogCount)
         {
             var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
-
-            // 被移出面板的日志项对应的记录随之不再占用历史配额
-            var hidden = 0;
-            for (var i = 0; i < _logHistory.Count && hidden < removeCount; i++)
-            {
-                if (_logHistory[i].ViewModel == null) continue;
-                _logHistory[i].ViewModel = null;
-                hidden++;
-            }
-
-            LogItemViewModels.RemoveRange(0, removeCount);
+            RemoveOldestDisplayedLogs(removeCount);
 
             try
             {
@@ -178,12 +168,13 @@ public class MaaProcessor
             }
         }
 
-        if (_logHistory.Count <= MaxLogCount) return;
+        // 低于显示等级的隐藏记录单独占用一份配额：面板占满时它们仍有保留空间，降低显示等级后可以找回
+        var hiddenCount = _logHistory.Count - LogItemViewModels.Count;
+        if (hiddenCount <= MaxLogCount) return;
 
-        // 只淘汰未显示的记录，仍在面板中的记录保留在历史里，刷新前后面板内容才一致
-        var historyRemoveCount = Math.Min(LogCleanupBatchSize, _logHistory.Count - MaxLogCount + LogCleanupBatchSize);
-        var removed = 0;
-        for (var i = 0; i < _logHistory.Count && removed < historyRemoveCount;)
+        // 超出的部分连同一批最旧的隐藏记录一起淘汰，避免每来一条就淘汰一次
+        var historyRemoveCount = hiddenCount - MaxLogCount + LogCleanupBatchSize;
+        for (var i = 0; i < _logHistory.Count && historyRemoveCount > 0;)
         {
             if (_logHistory[i].ViewModel != null)
             {
@@ -192,8 +183,30 @@ public class MaaProcessor
             }
 
             _logHistory.RemoveAt(i);
+            historyRemoveCount--;
+        }
+    }
+
+    /// <summary>
+    /// 从面板和历史中移除最旧的 <paramref name="count"/> 条已显示记录。
+    /// 移出面板的记录不再保留在历史里，否则降低显示等级后它们会重新出现。
+    /// </summary>
+    private void RemoveOldestDisplayedLogs(int count)
+    {
+        // 面板中的日志项与历史中的已显示记录顺序一致，最旧的 count 条即历史中靠前的 count 条已显示记录
+        for (int i = 0, removed = 0; i < _logHistory.Count && removed < count;)
+        {
+            if (_logHistory[i].ViewModel == null)
+            {
+                i++;
+                continue;
+            }
+
+            _logHistory.RemoveAt(i);
             removed++;
         }
+
+        LogItemViewModels.RemoveRange(0, count);
     }
 
     public static UiLogLevel GetEffectiveMinLogLevel()
@@ -229,11 +242,25 @@ public class MaaProcessor
         LogItemViewModels.Clear();
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
 
+        // 降低显示等级后符合条件的记录可能超过面板上限，此时只保留最新的 MaxLogCount 条
+        var shown = 0;
+        for (var i = _logHistory.Count - 1; i >= 0; i--)
+        {
+            if (!UiLogLevelHelper.ShouldDisplay(_logHistory[i].Level, minLevel))
+                continue;
+
+            if (++shown > MaxLogCount)
+                _logHistory.RemoveAt(i);
+        }
+
         foreach (var record in _logHistory)
         {
             if (UiLogLevelHelper.ShouldDisplay(record.Level, minLevel))
                 ShowLogRecord(record);
         }
+
+        // 提高显示等级后，原先显示的记录会转为隐藏记录，可能超出隐藏记录的配额
+        TrimExcessLogs();
     }
 
     private void ShowLogRecord(LogEntryRecord record)
