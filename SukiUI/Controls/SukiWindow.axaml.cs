@@ -625,6 +625,13 @@ public class SukiWindow : Window, IDisposable
 
         if (e.NameScope.Find<Button>("PART_CloseButton") is { } close)
         {
+            if (OperatingSystem.IsMacOS() &&
+                e.NameScope.Find<StackPanel>("PART_StandardWindowControls") is { } controls &&
+                controls.Children.IndexOf(close) is > 0 and var closeIndex)
+            {
+                controls.Children.Move(closeIndex, 0);
+            }
+
             close.Click += OnCloseButtonClicked;
             _disposeActions.Add(() => close.Click -= OnCloseButtonClicked);
         }
