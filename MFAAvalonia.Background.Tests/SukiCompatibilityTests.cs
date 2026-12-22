@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Threading.Tasks;
 using System.Linq;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia;
@@ -309,6 +310,50 @@ public class SukiCompatibilityTests
         Assert.NotNull(stack.FindControl<DockPanel>("DP"));
         Assert.Same(picker, stack.InitialContent);
         Assert.Equal("Value", picker.DisplayContent);
+    });
+
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void SideMenuClicksNavigateBetweenMainPagesAndFooter(bool expanded, bool touch) => WithSuki((_, window) =>
+    {
+        var menu = new SukiSideMenu { IsMenuExpanded = expanded, OpenPaneLength = 150 };
+        var home = new SukiSideMenuItem { Header = "Home", PageContent = new Border() };
+        var monitor = new SukiSideMenuItem { Header = "Monitor", PageContent = new Border() };
+        var capture = new SukiSideMenuItem { Header = "Capture", PageContent = new Border() };
+        var settings = new SukiSideMenuItem { Header = "Settings", PageContent = new Border() };
+        menu.Items.Add(home);
+        menu.Items.Add(monitor);
+        menu.Items.Add(capture);
+        menu.FooterMenuItems.Add(settings);
+        window.Content = menu;
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var presenter = menu.GetVisualDescendants().OfType<SukiTransitioningContentControl>().Single();
+        Assert.Same(home.PageContent, presenter.Content);
+        foreach (var item in new[] { monitor, capture, capture, home, settings, home, monitor })
+        {
+            var center = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
+            if (touch)
+            {
+                using var contact = window.TouchBegin(center, RawInputModifiers.None);
+                window.TouchEnd(contact, center, RawInputModifiers.None);
+            }
+            else
+            {
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseUp(center, MouseButton.Left);
+            }
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            Assert.True(item.IsSelected, item.Header);
+            Assert.Same(item, menu.SelectedItem);
+            Assert.Same(item.PageContent, presenter.Content);
+            Assert.Same(window, TopLevel.GetTopLevel((Control)item.PageContent));
+            Assert.Single(new[] { home, monitor, capture, settings }, i => i.IsSelected);
+        }
     });
 
     [AvaloniaFact]

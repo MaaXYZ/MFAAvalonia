@@ -14,9 +14,8 @@ public class SukiSideMenuItem : TreeViewItem
 
     private Border? _border;
 
-    private static readonly Point s_invalidPoint = new Point(double.NaN, double.NaN);
-    private Point _pointerDownPoint = s_invalidPoint;
-    
+    private Point? _footerPress;
+
     public object? Icon
     {
         get => GetValue(IconProperty);
@@ -70,76 +69,45 @@ public class SukiSideMenuItem : TreeViewItem
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        base.OnPointerPressed(e);
-
-        _pointerDownPoint = s_invalidPoint;
-
-        if (e.Handled)
-            return;
-        var parent = this.FindAncestorOfType<SukiSideMenu>();
-        if (!e.Handled && parent is SukiSideMenu owner)
+        _footerPress = null;
+        var owner = this.FindAncestorOfType<SukiSideMenu>();
+        if (owner == null || !owner.FooterMenuItems.Contains(this))
         {
-            var p = e.GetCurrentPoint(this);
-
-            if (p.Properties.PointerUpdateKind is PointerUpdateKind.LeftButtonPressed or
-                PointerUpdateKind.RightButtonPressed)
-            {
-                if (p.Pointer.Type == PointerType.Mouse)
-                {
-                    // If the pressed point comes from a mouse, perform the selection immediately.
-                    e.Handled = owner.UpdateSelectionFromPointerEvent(this);
-                }
-                else
-                {
-                    // Otherwise perform the selection when the pointer is released as to not
-                    // interfere with gestures.
-                    _pointerDownPoint = p.Position;
-
-                    // Ideally we'd set handled here, but that would prevent the scroll gesture
-                    // recognizer from working.
-                    ////e.Handled = true;
-                }
-            }
+            base.OnPointerPressed(e);
+            return;
         }
+
+        // TreeViewItem would consume the press, but the footer isn't in TreeView.Items.
+        var point = e.GetCurrentPoint(this);
+        if (e.Handled || point.Properties.PointerUpdateKind is not
+            (PointerUpdateKind.LeftButtonPressed or PointerUpdateKind.RightButtonPressed))
+            return;
+
+        if (point.Pointer.Type == PointerType.Mouse)
+            e.Handled = owner.UpdateSelectionFromPointerEvent(this);
+        else
+            _footerPress = point.Position; // Wait for release to distinguish a tap from scrolling.
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
-        base.OnPointerReleased(e);
-
-        if (!e.Handled && 
-            !double.IsNaN(_pointerDownPoint.X) &&
-            e.InitialPressMouseButton is MouseButton.Left or MouseButton.Right)
+        if (_footerPress is not { } press)
         {
-            var point = e.GetCurrentPoint(this);
-            var settings = Application.Current?.PlatformSettings;
-            var tapSize = settings?.GetTapSize(point.Pointer.Type) ?? new Size(4, 4);
-            var tapRect = new Rect(_pointerDownPoint, new Size())
-                .Inflate(new Thickness(tapSize.Width, tapSize.Height));
-            var parent = this.FindAncestorOfType<SukiSideMenu>();
-            if (new Rect(Bounds.Size).ContainsExclusive(point.Position) &&
-                tapRect.ContainsExclusive(point.Position) &&
-                parent is SukiSideMenu owner)
-            {
-                if (owner.UpdateSelectionFromPointerEvent(this))
-                {
-                    // As we only update selection from touch/pen on pointer release, we need to raise
-                    // the pointer event on the owner to trigger a commit.
-                    if (e.Pointer.Type != PointerType.Mouse)
-                    {
-                        var sourceBackup = e.Source;
-                        owner.RaiseEvent(e);
-                        e.Source = sourceBackup;
-                    }
-                
-                    e.Handled = true;
-                }
-            }
+            base.OnPointerReleased(e);
+            return;
         }
+        _footerPress = null;
+        if (e.Handled || e.InitialPressMouseButton is not (MouseButton.Left or MouseButton.Right))
+            return;
 
-        _pointerDownPoint = s_invalidPoint;
+        var point = e.GetCurrentPoint(this);
+        var tapSize = Application.Current?.PlatformSettings?.GetTapSize(point.Pointer.Type) ?? new Size(4, 4);
+        var tapRect = new Rect(press, new Size()).Inflate(new Thickness(tapSize.Width, tapSize.Height));
+        if (new Rect(Bounds.Size).ContainsExclusive(point.Position) && tapRect.ContainsExclusive(point.Position) &&
+            this.FindAncestorOfType<SukiSideMenu>() is { } owner)
+            e.Handled = owner.UpdateSelectionFromPointerEvent(this);
     }
-    
+
     public static readonly StyledProperty<bool> IsContentMovableProperty =
         AvaloniaProperty.Register<SukiSideMenuItem, bool>(nameof(IsContentMovable), defaultValue: true);
 

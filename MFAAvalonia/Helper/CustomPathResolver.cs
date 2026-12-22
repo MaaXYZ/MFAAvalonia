@@ -21,8 +21,8 @@ namespace MFAAvalonia.Helper;
 /// </summary>
 public class CustomPathResolver : IPathResolver
 {
-    // 优化HttpClient配置：设置连接池和超时，避免连接耗尽
-    private static readonly HttpClient _httpClient;
+    // 仅网络图片需要初始化代理配置，本地资源不依赖设置页的初始化。
+    private static readonly Lazy<HttpClient> _httpClient = new(() => VersionChecker.CreateHttpClientWithProxy());
 
     /// <summary>
     /// 内存图片存储：用于 maa://image/{key} 协议，避免 base64 编码开销
@@ -34,12 +34,6 @@ public class CustomPathResolver : IPathResolver
     // 保留原属性
     public string? AssetPathRoot { set; private get; }
     public IEnumerable<string>? CallerAssemblyNames { set; private get; }
-
-    // 静态构造函数：初始化HttpClient（全局唯一，避免频繁创建）
-    static CustomPathResolver()
-    {
-        _httpClient = VersionChecker.CreateHttpClientWithProxy();
-    }
 
     /// <summary>
     /// 存储图片数据并返回 maa://image/{key} URL
@@ -89,9 +83,8 @@ public class CustomPathResolver : IPathResolver
 
         try
         {
-            // 第一步：使用新的ResolveUrl解析路径（核心修改点）
             var root = AssetPathRoot ?? AppPaths.DataRoot;
-            string resolvedPath = relativeOrAbsolutePath.ResolveUrl(root);
+            var resolvedPath = ResolveImagePath(relativeOrAbsolutePath, root);
             if (string.IsNullOrWhiteSpace(resolvedPath))
                 return null;
 
@@ -156,6 +149,27 @@ public class CustomPathResolver : IPathResolver
         }
     }
 
+    private static string ResolveImagePath(string path, string root)
+    {
+        // 旧包以 resource/ 为根，新包可直接引用 interface.json 同级的 tasks/、announcement/。
+        // 两个目录都先按完整相对路径匹配，避免旧的递归文件名查找误选其他任务的同名图片。
+        if (!Path.IsPathRooted(path) && !Uri.TryCreate(path, UriKind.Absolute, out _) &&
+            (root == AppPaths.ResourceDirectory || root == AppPaths.DataRoot))
+        {
+            var primary = Path.GetFullPath(path, root);
+            if (File.Exists(primary))
+                return primary;
+
+            var alternateRoot = root == AppPaths.ResourceDirectory ? AppPaths.DataRoot : AppPaths.ResourceDirectory;
+            var alternate = Path.GetFullPath(path, alternateRoot);
+            if (alternate.StartsWith(alternateRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+                File.Exists(alternate))
+                return alternate;
+        }
+
+        return path.ResolveUrl(root);
+    }
+
     #region 原有流处理逻辑（保留并优化）
 
     /// <summary>
@@ -210,7 +224,7 @@ public class CustomPathResolver : IPathResolver
 
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));
 
-            response = await _httpClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
+            response = await _httpClient.Value.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
             // 严格校验状态码（包括301/302重定向，自动跟随）
             response.EnsureSuccessStatusCode();
 

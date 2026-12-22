@@ -183,22 +183,12 @@ public class SukiSideMenu : TreeView
         }
     }
 
-    public static readonly StyledProperty<SukiSideMenuItem?> SelectedItemProperty =
-        AvaloniaProperty.Register<SukiSideMenu, SukiSideMenuItem?>(nameof(SelectedItem));
-
-    public SukiSideMenuItem? SelectedItem
+    // TreeView processes pointer and keyboard selection itself. Use the same property
+    // for navigation so the highlighted item and the displayed page cannot diverge.
+    public new SukiSideMenuItem? SelectedItem
     {
-        get => GetValue(SelectedItemProperty);
-        set
-        {
-            if (value != null)
-            {
-                if (GetValue(SelectedItemProperty) is SukiSideMenuItem oldValue)
-                    oldValue.IsSelected = false;
-                value.IsSelected = true;
-            }
-            SetValue(SelectedItemProperty, value);
-        }
+        get => base.SelectedItem as SukiSideMenuItem;
+        set => base.SelectedItem = value;
     }
 
     private static void OnFooterMenuItemsSourceChanged(object? sender, IEnumerable<SukiSideMenuItem>? newValue)
@@ -332,6 +322,14 @@ public class SukiSideMenu : TreeView
         if (change.Property == FooterMenuItemsSourceProperty)
         {
             OnFooterMenuItemsSourceChanged(this, change.NewValue as IEnumerable<SukiSideMenuItem>);
+        }
+        if (change.Property == SelectedItemProperty)
+        {
+            // Footer items are rendered by a separate ItemsControl, outside TreeView's containers.
+            if (change.OldValue is SukiSideMenuItem previous && FooterMenuItems.Contains(previous))
+                previous.IsSelected = false;
+            if (change.NewValue is SukiSideMenuItem current && FooterMenuItems.Contains(current))
+                current.IsSelected = true;
         }
         if (change.Property == UseCustomContentProperty ||
             (change.Property == ContentProperty && UseCustomContent) ||

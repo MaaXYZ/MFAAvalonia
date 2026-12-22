@@ -117,7 +117,7 @@ public class InterfaceSettingsRefactorTests
         var vm = (TaskQueueViewModel)RuntimeHelpers.GetUninitializedObject(typeof(TaskQueueViewModel));
         typeof(TaskQueueViewModel).GetField("_currentResource", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, "ResMain");
 
-        var sharedGlobal = new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "B" };
+        var sharedGlobal = new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "A" };
         var ungroupedGlobal = new MaaInterface.MaaInterfaceSelectOption { Name = "ungrouped_global" };
         var settingOnly = new MaaInterface.MaaInterfaceSelectOption { Name = "setting_only", SelectedCase = "S2" };
 
@@ -161,7 +161,8 @@ public class InterfaceSettingsRefactorTests
         Assert.Same(ungroupedGlobal, fallback.Options[0]);
 
         // Editing through the setting section mutates the same object merged by OptionParameterMerger
-        sharedGlobal.SelectedCase = "B";
+        general.Options[0].SelectedCase = "B";
+        Assert.Equal("B", sharedGlobal.SelectedCase);
         var merged = new Dictionary<string, JToken>().ToMaaToken();
         OptionParameterMerger.MergeScopes(merged, maaInterface, null, "ResMain", vm.GlobalSelectOptions, null, null, null);
         var mergedJson = JArray.Parse(merged.ToString());
@@ -193,7 +194,12 @@ public class InterfaceSettingsRefactorTests
         vm.GlobalSelectOptions = [new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "A" }];
         vm.SettingSectionOptions = new Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>>(StringComparer.Ordinal)
         {
-            ["general"] = [new MaaInterface.MaaInterfaceSelectOption { Name = "setting_only", SelectedCase = "S2" }]
+            // Old configurations can contain a second, stale value for the same global option.
+            ["general"] =
+            [
+                new MaaInterface.MaaInterfaceSelectOption { Name = "shared_global", SelectedCase = "B" },
+                new MaaInterface.MaaInterfaceSelectOption { Name = "setting_only", SelectedCase = "S2" }
+            ]
         };
         // Resource option overrides global_option for the same option name "shared_global"
         var resourceOverrideRow = new DragItemViewModel(new MaaInterface.MaaInterfaceResource
@@ -223,6 +229,7 @@ public class InterfaceSettingsRefactorTests
             // Verify GetEffectiveGlobalSelectOptions merges setting-only options into pipeline overrides
             var effectiveMethod = typeof(MaaProcessor).GetMethod("GetEffectiveGlobalSelectOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
             var effectiveGlobals = (List<MaaInterface.MaaInterfaceSelectOption>?)effectiveMethod.Invoke(processor, null);
+            Assert.Same(vm.GlobalSelectOptions[0], Assert.Single(effectiveGlobals!, o => o.Name == "shared_global"));
             var merged = new Dictionary<string, JToken>().ToMaaToken();
             OptionParameterMerger.MergeScopes(merged, maaInterface, "CtrlAdb", "ResMain", effectiveGlobals, null, null, null);
             var mergedJson = JArray.Parse(merged.ToString());
