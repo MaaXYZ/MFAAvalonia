@@ -401,7 +401,10 @@ public class SukiCompatibilityTests
         Assert.Same(home.PageContent, presenter.Content);
         foreach (var item in new[] { monitor, capture, capture, home, settings, home, monitor })
         {
-            var center = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
+            // The animated pane clips full-width rows. Hit the visible rail, not the hidden title.
+            var pane = menu.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "PART_Pane");
+            Assert.Equal(expanded ? 150 : 48, pane.Bounds.Width);
+            var center = item.TranslatePoint(new Point(pane.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
             if (touch)
             {
                 using var contact = window.TouchBegin(center, RawInputModifiers.None);
@@ -440,6 +443,8 @@ public class SukiCompatibilityTests
         Assert.Equal(Avalonia.Layout.HorizontalAlignment.Left, toggle.HorizontalAlignment);
         toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.False(home.IsTopMenuExpanded);
+        var pane = menu.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "PART_Pane");
+        WaitForMotion(() => pane.Width == menu.ClosePaneLength);
         Assert.True(home.Focus());
         window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
         window.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
@@ -472,7 +477,6 @@ public class SukiCompatibilityTests
             .Single(b => b.Name == "PART_Border");
         foreach (var item in new[] { home, capture, settings })
         {
-            ItemBorder(item).Transitions = null;
             Assert.False(item.IsTopMenuExpanded);
         }
         Assert.True(ItemBorder(home).MaxHeight > 0);
@@ -483,10 +487,16 @@ public class SukiCompatibilityTests
         Assert.True(settings.IsTopMenuExpanded);
         Assert.True(capture.IsTopMenuExpanded);
         Assert.False(home.IsContentMovable);
+        WaitForMotion(() => ItemBorder(home).MaxHeight == 0 && ItemBorder(settings).MaxHeight > 0);
         Assert.Equal(0, ItemBorder(home).MaxHeight);
         Assert.True(ItemBorder(settings).MaxHeight > 0);
         search.Text = " ";
+        WaitForMotion(() => ItemBorder(capture).MaxHeight > 0);
         Assert.True(ItemBorder(capture).MaxHeight > 0);
+        Assert.Same(home, menu.SelectedItem);
+        menu.SelectedItem = settings;
+        menu.FooterMenuItemsSource = null;
+        Assert.False(settings.IsSelected);
         Assert.Same(home, menu.SelectedItem);
     });
 
@@ -507,7 +517,13 @@ public class SukiCompatibilityTests
         Dispatcher.UIThread.RunJobs();
         Assert.Same(first, menu.SelectedItem);
         Assert.Contains(action, menu.GetVisualDescendants());
-        Assert.Equal(64, menu.GetVisualDescendants().OfType<SplitView>().Single().CompactPaneLength);
+        var pane = menu.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "PART_Pane");
+        Assert.Equal(64, pane.Bounds.Width);
+        menu.ClosePaneLength = 72;
+        window.UpdateLayout();
+        Assert.Equal(72, pane.Bounds.Width);
+        var icon = footer.GetVisualDescendants().OfType<ContentControl>().Single(c => c.Name == "PART_Icon");
+        Assert.Equal(36, icon.TranslatePoint(new Point(icon.Bounds.Width / 2, 0), pane)!.Value.X, 1);
         Assert.True(menu.UpdateSelectionFromPointerEvent(footer));
         Assert.True(footer.IsSelected);
         Assert.False(first.IsSelected);
@@ -520,10 +536,11 @@ public class SukiCompatibilityTests
         menu.UseCustomContent = false;
         Assert.Same(first.PageContent, presenter.Content);
         var item = first.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Border");
-        item.Transitions = null;
         menu.SearchText = "settings";
+        WaitForMotion(() => item.MaxHeight == 0);
         Assert.Equal(0, item.MaxHeight);
         menu.SearchText = null;
+        WaitForMotion(() => item.MaxHeight > 0);
         Assert.True(item.MaxHeight > 0);
         Assert.Empty(new SukiSideMenu().FooterMenuItems);
     });
@@ -564,6 +581,18 @@ public class SukiCompatibilityTests
         {
             window.Close();
         }
+    }
+
+    private static void WaitForMotion(Func<bool> completed)
+    {
+        var timeout = System.Diagnostics.Stopwatch.StartNew();
+        while (!completed() && timeout.Elapsed < TimeSpan.FromSeconds(3))
+        {
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            System.Threading.Thread.Sleep(10);
+        }
+        Assert.True(completed(), "Motion did not reach the expected state.");
     }
 
     private static void WithSuki(Action<SukiTheme, SukiWindow> test)

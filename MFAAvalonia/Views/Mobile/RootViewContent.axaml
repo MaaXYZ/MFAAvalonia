@@ -43,6 +43,13 @@
                              IsVisible="{Binding IsConfigSwitching}" />
                 <suki:SukiSideMenu IsVisible="{Binding '!IsConfigSwitching'}" IsMenuExpanded="False"
                                    IsSearchEnabled="False" OpenPaneLength="150">
+                    <suki:SukiSideMenu.Resources>
+                        <!-- Keep the MFA icon rail and its 40px rows aligned with the footer actions. -->
+                        <Thickness x:Key="SukiCompactness.SukiSideMenuItem.Row.Margin">3,2</Thickness>
+                        <Thickness x:Key="SukiCompactness.SukiSideMenuItem.Content.Padding">8</Thickness>
+                        <Thickness x:Key="SukiCompactness.SukiSideMenuItem.Title.Margin">8,0</Thickness>
+                        <CornerRadius x:Key="SukiCompactness.SukiSideMenuItem.Row.CornerRadius">6</CornerRadius>
+                    </suki:SukiSideMenu.Resources>
                     <suki:SukiSideMenu.Items>
                         <suki:SukiSideMenuItem IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Home}}"

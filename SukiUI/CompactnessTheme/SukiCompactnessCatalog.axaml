@@ -11,5 +11,7 @@
         <ResourceInclude Source="/Controls/Standard/Menus/MenuItem/MenuItem.Compactness.axaml" />
         <ResourceInclude Source="/Controls/Standard/Selection/ToggleSwitch/ToggleSwitch.Compactness.axaml" />
         <ResourceInclude Source="/Controls/Suki/Containers/GlassCard/GlassCard.Compactness.axaml" />
+        <ResourceInclude Source="/Controls/Suki/Navigation/SukiSideMenu/SukiSideMenu.Compactness.axaml" />
+        <ResourceInclude Source="/Controls/Suki/Navigation/SukiSideMenu/Item/SukiSideMenuItem.Compactness.axaml" />
     </ResourceDictionary.MergedDictionaries>
 </ResourceDictionary>
