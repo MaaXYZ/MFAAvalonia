@@ -132,12 +132,12 @@ public static class AgentHelper
     /// <summary>
     /// 启动所有配置的 Agent
     /// </summary>
-    public static async Task StartAgentsAsync(
+    internal static async Task StartAgentsAsync(
         MaaTasker tasker,
         List<MaaInterface.MaaInterfaceAgent> agentConfigs,
         InstanceConfiguration instanceConfig,
         MaaProcessor processor,
-        List<AgentContext> contexts,
+        AgentSession<AgentContext> session,
         CancellationToken token)
     {
         var validConfigs = agentConfigs.Where(a => a.ChildExec != null).ToList();
@@ -150,8 +150,7 @@ public static class AgentHelper
         {
             token.ThrowIfCancellationRequested();
             var ctx = new AgentContext { Config = agentConfig };
-            lock (contexts)
-                contexts.Add(ctx);
+            session.Register(ctx);
 
             try
             {
@@ -601,8 +600,6 @@ public static class AgentHelper
                 return ctx.Process == null;
             });
         }
-        _hasPreviousAgentClient = false;
-
         return allProcessesExited;
     }
 

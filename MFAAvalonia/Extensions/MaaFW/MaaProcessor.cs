@@ -736,7 +736,7 @@ public class MaaProcessor
             // Release the hold before Stop waits for the queue to exit.
             _queueHold.ReleaseAll();
             _queueHoldTasker = null;
-            _agentStarted = false;
+            _agents.Detach();
             var stopped = DrainMainSession();
             ViewModel?.SetConnected(false);
             var screenshotTaskerStopped = DetachScreenshotTasker(requireAllStopped);
@@ -754,7 +754,7 @@ public class MaaProcessor
                 }
                 if (_retiringSession != null)
                     throw new InvalidOperationException("旧任务执行器尚未回收。");
-                _mainSession = CreateMainSession(maaTasker);
+                _mainSession = CreateMainSession(maaTasker, _agents);
                 _queueHold.ReleaseAll();
             }
             DetachScreenshotTasker();
@@ -1017,7 +1017,7 @@ public class MaaProcessor
         if (tasker == null)
             return false;
 
-        if (AgentHelper.HasAgentConfigs(Interface?.Agent) && !_agentStarted)
+        if (AgentHelper.HasAgentConfigs(Interface?.Agent) && !_agents.IsReady)
             return false;
 
         try
@@ -1423,26 +1423,25 @@ public class MaaProcessor
     private FocusHandler? _focusHandler;
     private TaskLoader? _taskLoader;
 
-    private readonly List<AgentContext> _agentContexts = [];
-    private volatile bool _agentStarted;
+    private volatile AgentSession<AgentContext> _agents = new(AgentHelper.KillAllAgents);
     private MFATask.MFATaskStatus Status = MFATask.MFATaskStatus.NOT_STARTED;
     private int _stopCompletionMessageHandled;
     private const int ActionFailedLimit = 20;
 
     internal void OnAgentUnavailable(AgentContext context, Process? process = null)
     {
-        lock (_agentContexts)
-        {
-            if (!_agentStarted || context.Stopping || !_agentContexts.Contains(context)
-                || (process != null && !ReferenceEquals(context.Process, process)))
-                return;
-
-            _agentStarted = false;
-        }
+        // Capture the cancellation targets before validating the callback. A delayed
+        // exit from a previous connection must never cancel a newly published run.
+        var agents = _agents;
+        var run = CancellationTokenSource;
+        var emulator = _emulatorCancellationTokenSource;
+        if (!agents.TryInvalidate(context, ctx => !ctx.Stopping
+            && (process == null || ReferenceEquals(ctx.Process, process))))
+            return;
         LoggerHelper.Error("Agent 通道已断开，已取消当前任务队列。");
         AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
-        CancellationTokenSource?.SafeCancel();
-        _emulatorCancellationTokenSource?.SafeCancel();
+        run?.SafeCancel();
+        emulator?.SafeCancel();
     }
     private int _screencapFailedCount;
     private readonly Lock _screencapLogLock = new();
@@ -2003,13 +2002,14 @@ public class MaaProcessor
         {
             return (null, false, false);
         }
-        if (!AgentHelper.KillAllAgents(_agentContexts))
+        if (!_agents.Stop())
         {
             LoggerHelper.Warning("仍有 Agent 未退出，已中止主任务执行器初始化。");
             AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
             return (null, false, false);
         }
 
+        var agents = _agents = new AgentSession<AgentContext>(AgentHelper.KillAllAgents);
         try
         {
             var preTaskExecuted = await RunPreTasksAsync(token);
@@ -2246,13 +2246,9 @@ public class MaaProcessor
             {
                 try
                 {
-                    await AgentHelper.StartAgentsAsync(tasker, agentConfigs!, InstanceConfiguration, this, _agentContexts, token);
-                    lock (_agentContexts)
-                    {
-                        if (_agentContexts.Count == 0 || _agentContexts.Any(context => context.Process is { HasExited: true }))
-                            throw new InvalidOperationException("Agent 在主任务执行器初始化期间退出。");
-                        _agentStarted = true;
-                    }
+                    await AgentHelper.StartAgentsAsync(tasker, agentConfigs!, InstanceConfiguration, this, agents, token);
+                    if (!agents.TryActivate(ctx => !ctx.Stopping && ctx.Process is not { HasExited: true }))
+                        throw new InvalidOperationException("Agent 在主任务执行器初始化期间退出。");
                 }
                 catch (OperationCanceledException)
                 {
@@ -2332,8 +2328,8 @@ public class MaaProcessor
     {
         lock (_mainTaskerInitLock)
         {
-            _agentStarted = false;
-            _retiringSession = CreateMainSession(tasker, pendingLink);
+            _agents.Detach();
+            _retiringSession = CreateMainSession(tasker, _agents, pendingLink);
             if (pendingLink != null)
                 _ = _retiringSession.RetireAsync();
             else
@@ -2341,7 +2337,8 @@ public class MaaProcessor
         }
     }
 
-    private MainTaskerSession<MaaTasker> CreateMainSession(MaaTasker tasker, Task? pendingLink = null) => new(tasker,
+    private MainTaskerSession<MaaTasker> CreateMainSession(MaaTasker tasker,
+        AgentSession<AgentContext> agents, Task? pendingLink = null) => new(tasker,
         static current =>
         {
             try
@@ -2358,7 +2355,7 @@ public class MaaProcessor
         },
         stopped =>
         {
-            AgentHelper.KillAllAgents(_agentContexts);
+            agents.Stop();
             AgentHelper.DisposeStoppedTasker(stopped);
         }, pendingLink);
 
@@ -2367,7 +2364,7 @@ public class MaaProcessor
     private bool DrainMainSession()
     {
         if (_retiringSession == null)
-            return AgentHelper.KillAllAgents(_agentContexts);
+            return _agents.Stop();
 
         var retirement = _retiringSession.RetireAsync();
         try
@@ -2385,7 +2382,7 @@ public class MaaProcessor
         }
         _retiringSession = null;
         // Retry residual processes without touching the disposed tasker.
-        return AgentHelper.KillAllAgents(_agentContexts);
+        return _agents.Stop();
     }
 
 // public void HandleControllerCallBack(object? sender, MaaCallbackEventArgs args)
@@ -4936,8 +4933,14 @@ public class MaaProcessor
         {
             var isUpdateRelated = TaskQueue.Any(task => task.IsUpdateRelated);
             ViewModel?.SetCurrentTaskName(string.Empty);
-            var session = _mainSession;
-            CancelOperations(status == MFATask.MFATaskStatus.STOPPED && !_agentStarted && _agentContexts.Count > 0);
+            MainTaskerSession<MaaTasker>? session;
+            AgentSession<AgentContext> agents;
+            lock (_mainTaskerInitLock)
+            {
+                session = _mainSession;
+                agents = _agents;
+            }
+            CancelOperations();
             TaskQueue.Clear();
             _queueHold.ReleaseOutstanding();
 
@@ -4958,6 +4961,10 @@ public class MaaProcessor
                     await Task.Delay(500);
                 }
             }
+
+            if (session != null && status == MFATask.MFATaskStatus.STOPPED
+                && stopResult == MaaJobStatus.Succeeded && !agents.IsReady)
+                agents.Stop();
 
             if (action is { } callback && runId != 0)
             {
@@ -4999,14 +5006,11 @@ public class MaaProcessor
         }
     }
 
-    private void CancelOperations(bool killAgent = false)
+    private void CancelOperations()
     {
         SetWaitingForModal(false);
         _emulatorCancellationTokenSource?.SafeCancel();
         CancellationTokenSource.SafeCancel();
-        // Initialization owns cleanup until it hands off the Tasker.
-        if (killAgent && MaaTasker != null)
-            AgentHelper.KillAllAgents(_agentContexts);
     }
 
     private bool ShouldProcessStop(bool finished)
