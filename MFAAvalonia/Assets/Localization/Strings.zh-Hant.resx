@@ -1233,6 +1233,21 @@
     <data name="ExternalNotificationEnableCustomNotificationMessage" xml:space="preserve">
         <value>啟用自訂通知訊息</value>
     </data>
+    <data name="ExternalNotificationIncludeTaskList" xml:space="preserve">
+        <value>在外部通知中附帶任務結果列表</value>
+    </data>
+    <data name="ExternalNotificationSucceededTasks" xml:space="preserve">
+        <value>成功</value>
+    </data>
+    <data name="ExternalNotificationFailedTasks" xml:space="preserve">
+        <value>失敗</value>
+    </data>
+    <data name="ExternalNotificationSkippedTasks" xml:space="preserve">
+        <value>未執行</value>
+    </data>
+    <data name="ExternalNotificationMoreTasks" xml:space="preserve">
+        <value>... 等共 {0} 項</value>
+    </data>
     <data name="ExternalNotificationCustomNotificationContent" xml:space="preserve">
         <value>自訂通知內容</value>
     </data>

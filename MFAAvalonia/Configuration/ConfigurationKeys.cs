@@ -182,6 +182,7 @@ public static class ConfigurationKeys
     public const string ExternalNotificationCustomWebhookContentType = "ExternalNotificationCustomWebhookContentType";
     public const string ExternalNotificationCustomWebhookPayloadTemplate = "ExternalNotificationCustomWebhookPayloadTemplate";
     public const string ExternalNotificationEnableCustomMessage = "ExternalNotificationEnableCustomMessage";
+    public const string ExternalNotificationIncludeTaskList = "ExternalNotificationIncludeTaskList";
     public const string ExternalNotificationCustomSuccessText = "ExternalNotificationCustomSuccessText";
     public const string ExternalNotificationCustomFailureText = "ExternalNotificationCustomFailureText";
 

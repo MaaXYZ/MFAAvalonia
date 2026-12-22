@@ -817,6 +817,21 @@
   <data name="ExternalNotificationEnableCustomNotificationMessage" xml:space="preserve">
     <value>カスタム通知メッセージを有効にする</value>
   </data>
+  <data name="ExternalNotificationIncludeTaskList" xml:space="preserve">
+    <value>外部通知にタスク結果一覧を含める</value>
+  </data>
+  <data name="ExternalNotificationSucceededTasks" xml:space="preserve">
+    <value>成功</value>
+  </data>
+  <data name="ExternalNotificationFailedTasks" xml:space="preserve">
+    <value>失敗</value>
+  </data>
+  <data name="ExternalNotificationSkippedTasks" xml:space="preserve">
+    <value>スキップ</value>
+  </data>
+  <data name="ExternalNotificationMoreTasks" xml:space="preserve">
+    <value>... 他（計 {0} 件）</value>
+  </data>
   <data name="ExternalNotificationCustomNotificationContent" xml:space="preserve">
     <value>カスタム通知内容</value>
   </data>

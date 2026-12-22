@@ -3957,6 +3957,8 @@ public class MaaProcessor
         });
     }
 
+    private long _currentRunId;
+
     private async Task RunTaskChainAsync(long runId, List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate,
         bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
@@ -3974,7 +3976,13 @@ public class MaaProcessor
             if (CancellationTokenSource?.IsCancellationRequested != true)
             {
                 Status = MFATask.MFATaskStatus.FAILED;
-                Stop(Status, true, onlyStart);
+                var runSummary = !onlyStart && _currentRunId > 0
+                    ? ViewModel?.BuildTaskRunSummary(
+                        _currentRunId,
+                        false,
+                        _startTime is { } startTime ? DateTime.Now - startTime : null)
+                    : null;
+                Stop(Status, true, onlyStart, runSummary: runSummary);
             }
         }
         finally
@@ -4128,11 +4136,13 @@ public class MaaProcessor
         }
 
         var runId = 0L;
+        _currentRunId = 0L;
         if (!onlyStart)
         {
             tasks ??= new List<DragItemViewModel>();
             _tempTasks = tasks;
             runId = ViewModel?.BeginTaskRun(tasks, retainCompletedStates, retainedCompletedTasks) ?? 0;
+            _currentRunId = runId;
             LoggerHelper.Info($"准备执行任务队列：任务数量={tasks.Count}");
             var taskAndParams = tasks.Select((task, index) => CreateNodeAndParam(task, index + 1, runId)).ToList();
             InitializeConnectionTasksAsync(token);
@@ -4184,7 +4194,13 @@ public class MaaProcessor
         }
 
         if (!token.IsCancellationRequested)
-            Stop(Status, true, onlyStart, queueCompleted: queueResult.QueueCompleted);
+        {
+            var runSummary = !onlyStart
+                ? ViewModel?.BuildTaskRunSummary(runId, Status != MFATask.MFATaskStatus.FAILED,
+                    _startTime is { } startTime ? DateTime.Now - startTime : null)
+                : null;
+            Stop(Status, true, onlyStart, queueCompleted: queueResult.QueueCompleted, runSummary: runSummary);
+        }
     }
 
     private readonly record struct TaskQueueResult(bool QueueCompleted);
@@ -4863,17 +4879,17 @@ public class MaaProcessor
     internal static readonly TimeSpan TaskRunStopTimeout = TimeSpan.FromSeconds(30);
 
     public void Stop(MFATask.MFATaskStatus status, bool finished = false, bool onlyStart = false,
-        Action? action = null, bool queueCompleted = false)
+        Action? action = null, bool queueCompleted = false, TaskRunSummary? runSummary = null)
     {
         lock (_commandThreadLock)
         {
             var runId = _taskRunGate.ActiveRunId;
-            EnqueueCommand(() => StopInternal(runId, status, finished, onlyStart, queueCompleted, action));
+            EnqueueCommand(() => StopInternal(runId, status, finished, onlyStart, queueCompleted, action, runSummary));
         }
     }
 
     private async Task StopInternal(long runId, MFATask.MFATaskStatus status, bool finished, bool onlyStart,
-        bool queueCompleted, Action? action)
+        bool queueCompleted, Action? action, TaskRunSummary? runSummary)
     {
         if (_taskRunGate.ActiveRunId != runId || (finished && CancellationTokenSource?.IsCancellationRequested == true))
             return;
@@ -4929,7 +4945,7 @@ public class MaaProcessor
                 }
             }
 
-            HandleStopResult(status, stopResult, onlyStart, queueCompleted, action, isUpdateRelated);
+            HandleStopResult(status, stopResult, onlyStart, queueCompleted, action, isUpdateRelated, runSummary);
             DispatcherHelper.PostOnMainThread(() => Instances.RootViewModel.Idle = true);
         }
         catch (Exception ex)
@@ -4974,11 +4990,11 @@ public class MaaProcessor
     }
 
     private void HandleStopResult(MFATask.MFATaskStatus status, MaaJobStatus success, bool onlyStart,
-        bool queueCompleted = false, Action? action = null, bool isUpdateRelated = false)
+        bool queueCompleted = false, Action? action = null, bool isUpdateRelated = false, TaskRunSummary? runSummary = null)
     {
         if (success == MaaJobStatus.Succeeded)
         {
-            DisplayTaskCompletionMessage(status, onlyStart, queueCompleted, action);
+            DisplayTaskCompletionMessage(status, onlyStart, queueCompleted, action, runSummary);
         }
         else if (success == MaaJobStatus.Invalid)
         {
@@ -4996,7 +5012,7 @@ public class MaaProcessor
     }
 
     private void DisplayTaskCompletionMessage(MFATask.MFATaskStatus status, bool onlyStart = false,
-        bool queueCompleted = false, Action? action = null)
+        bool queueCompleted = false, Action? action = null, TaskRunSummary? runSummary = null)
     {
         if (Interlocked.Exchange(ref _stopCompletionMessageHandled, 1) == 1)
         {
@@ -5009,9 +5025,7 @@ public class MaaProcessor
         {
             ToastHelper.Info(LangKeys.TaskFailed.ToLocalization());
             AddLogByKey(LangKeys.TaskFailed, (IBrush?)null);
-            ExternalNotificationHelper.ExternalNotificationAsync(Instances.ExternalNotificationSettingsUserControlModel.EnabledCustom
-                ? Instances.ExternalNotificationSettingsUserControlModel.CustomFailureText
-                : LangKeys.TaskFailed.ToLocalization());
+            ExternalNotificationHelper.ExternalNotificationAsync(BuildExternalNotificationMessage(false, runSummary));
 
             if (!onlyStart)
                 HandleAfterTaskOperation();
@@ -5059,14 +5073,44 @@ public class MaaProcessor
             }
             if (!onlyStart)
             {
-                ExternalNotificationHelper.ExternalNotificationAsync(Instances.ExternalNotificationSettingsUserControlModel.EnabledCustom
-                    ? Instances.ExternalNotificationSettingsUserControlModel.CustomSuccessText
-                    : LangKeys.TaskAllCompleted.ToLocalization());
+                ExternalNotificationHelper.ExternalNotificationAsync(BuildExternalNotificationMessage(true, runSummary));
                 HandleAfterTaskOperation();
             }
         }
         action?.Invoke();
         _startTime = null;
+    }
+
+    private static string BuildExternalNotificationMessage(bool isSuccess, TaskRunSummary? summary)
+    {
+        var settings = Instances.ExternalNotificationSettingsUserControlModel;
+        var options = new ExternalNotificationMessageOptions(
+            settings.IncludeTaskList,
+            settings.EnabledCustom,
+            settings.CustomSuccessText,
+            settings.CustomFailureText);
+
+        var successHeader = summary?.Elapsed is { } elapsed
+            ? LangKeys.TaskAllCompletedWithTime.ToLocalizationFormatted(
+                false,
+                ((int)elapsed.TotalHours).ToString(),
+                ((int)elapsed.TotalMinutes % 60).ToString(),
+                ((int)elapsed.TotalSeconds % 60).ToString())
+            : LangKeys.TaskAllCompleted.ToLocalization();
+
+        var failureHeader = summary?.Elapsed is { } failElapsed
+            ? $"{LangKeys.TaskFailed.ToLocalization()} ({(int)failElapsed.TotalHours}h {failElapsed.Minutes}m {failElapsed.Seconds}s)"
+            : LangKeys.TaskFailed.ToLocalization();
+
+        var labels = new ExternalNotificationLabels(
+            DefaultSuccessHeader: successHeader,
+            DefaultFailureHeader: failureHeader,
+            SucceededLabel: LangKeys.ExternalNotificationSucceededTasks.ToLocalization(),
+            FailedLabel: LangKeys.ExternalNotificationFailedTasks.ToLocalization(),
+            SkippedLabel: LangKeys.ExternalNotificationSkippedTasks.ToLocalization(),
+            MoreTasksFormatter: total => LangKeys.ExternalNotificationMoreTasks.ToLocalizationFormatted(false, total.ToString()));
+
+        return ExternalNotificationMessageBuilder.Build(isSuccess, summary, options, labels);
     }
 
     public void HandleAfterTaskOperation()

@@ -430,6 +430,11 @@ public static class LangKeys
 	public static readonly string AgentExecutableNotFound = "AgentExecutableNotFound";
 	public static readonly string Optional = "Optional";
 	public static readonly string ExternalNotificationEnableCustomNotificationMessage = "ExternalNotificationEnableCustomNotificationMessage";
+	public static readonly string ExternalNotificationIncludeTaskList = "ExternalNotificationIncludeTaskList";
+	public static readonly string ExternalNotificationSucceededTasks = "ExternalNotificationSucceededTasks";
+	public static readonly string ExternalNotificationFailedTasks = "ExternalNotificationFailedTasks";
+	public static readonly string ExternalNotificationSkippedTasks = "ExternalNotificationSkippedTasks";
+	public static readonly string ExternalNotificationMoreTasks = "ExternalNotificationMoreTasks";
 	public static readonly string ExternalNotificationCustomNotificationContent = "ExternalNotificationCustomNotificationContent";
 	public static readonly string ExternalNotificationTest = "ExternalNotificationTest";
 	public static readonly string GlobalHotkeyServiceError = "GlobalHotkeyServiceError";
