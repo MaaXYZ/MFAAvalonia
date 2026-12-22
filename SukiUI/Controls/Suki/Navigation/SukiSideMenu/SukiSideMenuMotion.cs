@@ -44,7 +44,8 @@ namespace SukiUI.ControlsAnimation
         protected override void Configure(MotionBuilder<SukiSideMenu, SukiSideMenuProfile> motion)
         {
             var pane = motion.TemplatePart("PART_Pane");
-            var toggle = motion.TemplatePart("PART_ExpandIcon");
+            // The button has not presented its icon yet when the menu template is first applied.
+            var toggle = MotionTarget.Find(c => (c as SukiSideMenu)?.Part("PART_ExpandIcon"));
             var headerFold = motion.TemplatePart("PART_HeaderFold");
             var footerFold = motion.TemplatePart("PART_FooterFold");
             var searchFold = motion.TemplatePart("PART_SearchFold");

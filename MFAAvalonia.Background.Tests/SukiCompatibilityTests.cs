@@ -659,6 +659,8 @@ public class SukiCompatibilityTests
         Assert.Contains(action, menu.GetVisualDescendants());
         var pane = menu.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "PART_Pane");
         Assert.Equal(64, pane.Bounds.Width);
+        var arrow = menu.GetVisualDescendants().OfType<PathIcon>().Single(p => p.Name == "PART_ExpandIcon");
+        Assert.Equal(-1, arrow.TransformToVisual(pane)!.Value.M11, 3);
         menu.ClosePaneLength = 72;
         window.UpdateLayout();
         Assert.Equal(72, pane.Bounds.Width);
