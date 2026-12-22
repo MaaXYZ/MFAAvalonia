@@ -807,7 +807,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (failedTasks.Count > 0)
         {
             ToastHelper.Warn(LangKeys.Tip.ToLocalization(), string.Join("\n", failedTasks));
-            if (hasSharedValidationError) return;
+            if (hasSharedValidationError)
+            {
+                LogStartBlocked($"启动任务被拒绝：任务参数校验失败 [{string.Join("; ", failedTasks)}]");
+                return;
+            }
         }
 
         if (PlatformControllerFactory.CanInitializeWithoutDevice && Processor.MaaTasker?.Controller == null)
@@ -1480,10 +1484,18 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             return;
 
         var selectionVersion = GetAdbSelectionSnapshot().Version;
-        Dispatcher.UIThread.Post(() =>
+        Dispatcher.UIThread.Post(async () =>
         {
-            if (IsCurrentAdbSelectionVersion(selectionVersion))
-                SyncCurrentAdbSelectionToActiveConfig();
+            if (!IsCurrentAdbSelectionVersion(selectionVersion))
+                return;
+            try
+            {
+                await SyncCurrentAdbSelectionToActiveConfigAsync();
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"同步 ADB 设备选择失败：{ex.Message}");
+            }
         }, DispatcherPriority.Background);
     }
 
@@ -1509,10 +1521,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         _lockCurrentAdbSelectionDuringRecovery = enabled;
     }
 
-    public void SyncCurrentAdbSelectionToActiveConfig()
+    public async Task SyncCurrentAdbSelectionToActiveConfigAsync(CancellationToken token = default)
     {
         var selectionVersion = GetAdbSelectionSnapshot().Version;
-        if (CurrentController != MaaControllerTypes.Adb || string.IsNullOrWhiteSpace(Processor.Config.AdbDevice.AdbSerial))
+        if (CurrentController != MaaControllerTypes.Adb || PlatformControllerFactory.CanInitializeWithoutDevice
+            || string.IsNullOrWhiteSpace(Processor.Config.AdbDevice.AdbSerial))
             return;
 
         var matchedDevice = Devices.OfType<AdbDeviceInfo>().FirstOrDefault(device =>
@@ -1521,7 +1534,20 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
         if (matchedDevice == null)
         {
-            var currentDevices = MaaProcessor.Toolkit.AdbDevice.Find();
+            List<AdbDeviceInfo> currentDevices;
+            try
+            {
+                currentDevices = await AdbDeviceDiscovery.FindAsync(token);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"同步已连接 ADB 设备选择时扫描失败，保留当前连接状态：{ex.Message}");
+                return;
+            }
             matchedDevice = currentDevices.FirstOrDefault(device =>
                 string.Equals(device.AdbPath, Processor.Config.AdbDevice.AdbPath, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(device.AdbSerial, Processor.Config.AdbDevice.AdbSerial, StringComparison.OrdinalIgnoreCase));
@@ -1530,12 +1556,12 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             {
                 DispatcherHelper.RunOnMainThread(() =>
                 {
-                    if (!IsCurrentAdbSelectionVersion(selectionVersion))
+                    if (!IsCurrentAdbSelectionVersion(selectionVersion) || token.IsCancellationRequested)
                         return;
                     _suppressAutoConnect = true;
                     try
                     {
-                        Devices = new ObservableCollection<object>(currentDevices);
+                        Devices = new ObservableCollection<object>(currentDevices.OfType<object>());
                     }
                     finally
                     {
@@ -1548,10 +1574,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (matchedDevice == null)
             return;
 
-        ApplyCurrentDeviceSelection(matchedDevice, selectionVersion);
+        token.ThrowIfCancellationRequested();
+        ApplyCurrentDeviceSelection(matchedDevice, selectionVersion, token);
     }
 
-    private void ApplyCurrentDeviceSelection(object matchedDevice, long selectionVersion)
+    private void ApplyCurrentDeviceSelection(object matchedDevice, long selectionVersion, CancellationToken token)
     {
         DispatcherHelper.RunOnMainThread(() =>
         {
@@ -1561,7 +1588,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             {
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (!IsCurrentAdbSelectionVersion(selectionVersion))
+                    if (!IsCurrentAdbSelectionVersion(selectionVersion) || token.IsCancellationRequested)
                         return;
                     _suppressAutoConnect = true;
                     _suppressDeviceSelectionToast = true;
@@ -2201,6 +2228,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
         var controllerType = CurrentController;
         var isAdb = controllerType == MaaControllerTypes.Adb;
+        if (isAdb && PlatformControllerFactory.CanInitializeWithoutDevice)
+            return;
 
         if (controllerType == MaaControllerTypes.Win32
             && CurrentDevice is DesktopWindowInfo
@@ -2211,10 +2240,9 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
         if (showToast)
             ToastHelper.Info(GetDetectionMessage(controllerType));
-        SetConnected(false);
         token.ThrowIfCancellationRequested();
         var (devices, index) = isAdb
-            ? DetectAdbDevices(strictLaunchTarget)
+            ? DetectAdbDevices(strictLaunchTarget, token)
             : controllerType == MaaControllerTypes.MacOS
                 ? DetectMacOsWindows(controllerType)
                 : controllerType == MaaControllerTypes.WlRoots
@@ -2234,16 +2262,16 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             ? "EmulatorDetectionStarted".ToLocalization()
             : "WindowDetectionStarted".ToLocalization();
 
-    private (ObservableCollection<object> devices, int index) DetectAdbDevices(bool strictLaunchTarget = false)
+    private (ObservableCollection<object> devices, int index) DetectAdbDevices(bool strictLaunchTarget, CancellationToken token)
     {
         var savedSerial = Processor.Config.AdbDevice.AdbSerial;
         if (IsNetworkAdbSerial(savedSerial))
         {
             LoggerHelper.Info($"刷新 ADB 设备前尝试重新连接已保存目标：{savedSerial}");
-            ProcessHelper.ReconnectByAdb(Processor.Config.AdbDevice.AdbPath, savedSerial);
+            ProcessHelper.ReconnectByAdb(Processor.Config.AdbDevice.AdbPath, savedSerial, token);
         }
 
-        var devices = MaaProcessor.Toolkit.AdbDevice.Find().ToList();
+        var devices = AdbDeviceDiscovery.FindAsync(token).GetAwaiter().GetResult();
         var index = CalculateAdbDeviceIndex(devices, strictLaunchTarget);
         return (new(devices), index);
     }
@@ -2558,6 +2586,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             // may have waited behind that refresh (e.g. one running synchronously on the UI thread) and is stale.
             if (!IsCurrentAdbSelectionVersion(selectionVersion) || token.IsCancellationRequested)
                 return false;
+            SetConnected(false);
             _suppressAutoConnect = true;
             try
             {
@@ -2936,8 +2965,9 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         LoggerHelper.Error($"读取{targetKey.ToLocalization()}配置失败：{ex.Message}", ex);
     }
 
-    public void TryReadAdbDeviceFromConfig(bool inTask = true, bool refresh = false, bool allowAutoDetect = true, bool showToast = true, bool strictLaunchTarget = false)
+    public void TryReadAdbDeviceFromConfig(bool inTask = true, bool refresh = false, bool allowAutoDetect = true, bool showToast = true, bool strictLaunchTarget = false, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var selectionVersion = GetAdbSelectionSnapshot().Version;
         if (CurrentController == MaaControllerTypes.PlayCover)
         {
@@ -2998,13 +3028,38 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (!IsCurrentAdbSelectionVersion(selectionVersion))
             return;
         _refreshCancellationTokenSource?.Cancel();
-        _refreshCancellationTokenSource = new CancellationTokenSource();
-        var detectionToken = _refreshCancellationTokenSource.Token;
+        var refreshCancellation = new CancellationTokenSource();
+        _refreshCancellationTokenSource = refreshCancellation;
+        var detectionToken = refreshCancellation.Token;
         if (inTask)
-            TaskManager.RunTask(() => AutoDetectDevice(detectionToken, showToast, strictLaunchTarget, selectionVersion),
-                detectionToken, name: "刷新设备");
+        {
+            TaskManager.RunTask(Detect, detectionToken, name: "刷新设备");
+        }
         else
-            AutoDetectDevice(detectionToken, showToast, strictLaunchTarget, selectionVersion);
+        {
+            Detect();
+        }
+
+        void Detect()
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, detectionToken);
+            try
+            {
+                AutoDetectDevice(linked.Token, showToast, strictLaunchTarget, selectionVersion);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // 扫描超时之外的失败（扫描进程启动失败、异常退出）同样只提示：
+                // 原有设备列表与连接状态都还在，不能因此中断启动流程。
+                LoggerHelper.Warning(ex.Message);
+                if (showToast)
+                    ToastHelper.Warn(ex.Message);
+            }
+        }
     }
 
     #endregion

@@ -1,5 +1,4 @@
 using MaaFramework.Binding;
-using MaaFramework.Binding.Custom;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Helper;
@@ -31,7 +30,9 @@ namespace MFAAvalonia.Extensions.MaaFW;
 public class AgentContext
 {
     public MaaAgentClient? Client { get; set; }
-    public Process? Process { get; set; }
+    // Only AgentContext owns the Process. The native client borrows it during startup.
+    internal volatile Process? Process;
+    internal volatile bool Stopping;
     public IPlatformAgentSession? PlatformSession { get; set; }
     public CancellationTokenSource? ReadCancellationTokenSource { get; set; }
     public readonly Lock ReadLock = new();
@@ -131,62 +132,47 @@ public static class AgentHelper
     /// <summary>
     /// 启动所有配置的 Agent
     /// </summary>
-    public static async Task<List<AgentContext>> StartAgentsAsync(
+    public static async Task StartAgentsAsync(
         MaaTasker tasker,
         List<MaaInterface.MaaInterfaceAgent> agentConfigs,
         InstanceConfiguration instanceConfig,
         MaaProcessor processor,
+        List<AgentContext> contexts,
         CancellationToken token)
     {
-        var contexts = new List<AgentContext>();
         var validConfigs = agentConfigs.Where(a => a.ChildExec != null).ToList();
         if (validConfigs.Count == 0)
-            return contexts;
+            return;
 
         processor.AddLogByKey(LangKeys.StartingAgent, (Avalonia.Media.IBrush?)null);
 
         foreach (var agentConfig in validConfigs)
         {
             token.ThrowIfCancellationRequested();
+            var ctx = new AgentContext { Config = agentConfig };
+            lock (contexts)
+                contexts.Add(ctx);
+
             try
             {
-                var ctx = await StartSingleAgentAsync(tasker, agentConfig, instanceConfig, processor, token);
-                if (ctx != null)
-                    contexts.Add(ctx);
+                await StartSingleAgentAsync(ctx, tasker, agentConfig, instanceConfig, processor, token);
             }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // 取消时清理已启动的 agent
-                KillAllAgents(contexts);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                KillAllAgents(contexts);
                 throw new InvalidOperationException(
-                    $"Agent '{agentConfig.ChildExec}' failed to start: {ex.Message}",
-                    ex);
+                    $"Agent '{agentConfig.ChildExec}' failed to start: {ex.Message}", ex);
             }
         }
-
-        return contexts;
     }
 
-    /// <summary>
-    /// 启动单个 Agent
-    /// </summary>
-    private static async Task<AgentContext?> StartSingleAgentAsync(
+    private static async Task StartSingleAgentAsync(
+        AgentContext ctx,
         MaaTasker tasker,
         MaaInterface.MaaInterfaceAgent agentConfig,
         InstanceConfiguration instanceConfig,
         MaaProcessor processor,
         CancellationToken token)
     {
-        var ctx = new AgentContext
-        {
-            Config = agentConfig
-        };
-
         var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
         var baseIdentifier = string.IsNullOrWhiteSpace(agentConfig.Identifier)
             ? new string(Enumerable.Repeat(chars, 8).Select(c => c[Random.Next(c.Length)]).ToArray())
@@ -197,23 +183,18 @@ public static class AgentHelper
             : $"{baseIdentifier}_{processor.InstanceId}";
         LoggerHelper.Info($"Agent 标识符：{identifier}");
 
-        ctx.Client = CreateAgentClient(tasker, instanceConfig, identifier, retryOnFirstArgumentException: false);
-
-        var timeOut = agentConfig.Timeout ?? -1;
-        if (timeOut > 0)
-            ctx.Client.SetTimeout(TimeSpan.FromSeconds(timeOut));
-        else if (OperatingSystem.IsAndroid())
-            // This is only the observation interval for the p4a service's terminal
-            // startup event, not the criterion for declaring startup failed.
-            ctx.Client.SetTimeout(TimeSpan.FromSeconds(1));
-        ctx.Client.Releasing += (_, _) =>
+        void ConfigureClient(bool recreating)
         {
-            LoggerHelper.Info("Agent 进程已退出。");
-            ctx.Client = null;
-            processor.OnAgentUnavailable(ctx);
-        };
+            var client = CreateAgentClient(tasker, instanceConfig, identifier, retryOnFirstArgumentException: recreating);
+            ctx.Client = client;
+            client.Releasing += (_, _) =>
+            {
+                if (ReferenceEquals(ctx.Client, client))
+                    processor.OnAgentUnavailable(ctx);
+            };
+        }
 
-        LoggerHelper.Info($"Agent 客户端哈希：{ctx.Client?.GetHashCode()}");
+        ConfigureClient(recreating: false);
 
         if (!Directory.Exists(AppPaths.DataRoot))
             Directory.CreateDirectory(AppPaths.DataRoot);
@@ -235,15 +216,23 @@ public static class AgentHelper
             })
             .ToList();
 
+        var timeout = agentConfig.Timeout is > 0
+            ? (long)TimeSpan.FromSeconds(agentConfig.Timeout.Value).TotalMilliseconds
+            : -1L;
         if (PlatformAgentFactory.Start != null)
         {
-            return await StartPlatformAgentAsync(
+            // Android observes platform startup events between connection attempts.
+            if (timeout > 0 || OperatingSystem.IsAndroid())
+                ctx.Client!.SetTimeout(timeout > 0 ? timeout : 1000);
+
+            await StartPlatformAgentAsync(
                 ctx,
                 tasker,
                 program,
                 platformArgs,
                 processor,
                 token);
+            return;
         }
 
         if (OperatingSystem.IsAndroid())
@@ -271,11 +260,11 @@ public static class AgentHelper
             && replacedArgs.Any(arg => arg.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
             && !replacedArgs.Any(arg => string.Equals(arg, "-u", StringComparison.OrdinalIgnoreCase));
 
+        var childArguments = $"{(shouldAddUnbufferedFlag ? "-u " : "")}{string.Join(" ", replacedArgs)}";
         var startInfo = new ProcessStartInfo
         {
             FileName = executablePath,
             WorkingDirectory = AppPaths.DataRoot,
-            Arguments = $"{(shouldAddUnbufferedFlag ? "-u " : "")}{string.Join(" ", replacedArgs)} {ctx.Client.Id}",
             UseShellExecute = false,
             RedirectStandardError = true,
             RedirectStandardOutput = true,
@@ -291,208 +280,95 @@ public static class AgentHelper
         ApplyChildProcessEncodingEnvironmentVariables(startInfo, isPythonProcess);
         ApplyPiEnvironmentVariables(startInfo, processor);
 
-        LoggerHelper.Info(
-            $"Agent 启动命令：{program} {(shouldAddUnbufferedFlag ? "-u " : "")}{string.Join(" ", replacedArgs)} {ctx.Client.Id} "
-            + $"socket_id={ctx.Client.Id} instance_id={startInfo.Environment["MFA_INSTANCE_ID"]} instance_name={startInfo.Environment["MFA_INSTANCE_NAME"]}");
-
-        IMaaAgentClient.AgentServerStartupMethod method = (s, directory) =>
-        {
-            try
-            {
-                ctx.Process = Process.Start(startInfo);
-            }
-            catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3)
-            {
-                var errorMsg = LangKeys.AgentExecutableNotFound.ToLocalizationFormatted(false, executablePath);
-                throw new FileNotFoundException(errorMsg, executablePath, ex);
-            }
-            if (ctx.Process == null)
-                LoggerHelper.Error("Agent 启动失败。");
-            else
-            {
-                ctx.Process.Exited += (_, _) =>
-                {
-                    LoggerHelper.Info("Agent 进程已退出。");
-                    StopReadStreams(ctx);
-                    ctx.Process = null;
-                    processor.OnAgentUnavailable(ctx);
-                };
-
-                BindProcessLifetime(ctx);
-
-                var readToken = ResetReadCancellation(ctx).Token;
-                TaskManager.RunTaskAsync(() => ReadProcessStreamAsync(ctx.Process.StandardOutput.BaseStream,
-                    line => HandleOutputLine(line, processor, "Stdout"), readToken), token: readToken, noMessage: true);
-                TaskManager.RunTaskAsync(() => ReadProcessStreamAsync(ctx.Process.StandardError.BaseStream,
-                    line => HandleOutputLine(line, processor, "StdErr"), readToken), token: readToken, noMessage: true);
-
-                TaskManager.RunTaskAsync(async () => await ctx.Process.WaitForExitAsync(token), token: token, name: "Agent程序启动");
-            }
-            return ctx.Process;
-        };
-
-        // 重连逻辑
         const int maxRetries = 3;
-        bool linkStartSuccess = false;
-        Exception? lastException = null;
-
-        for (int retryCount = 0; retryCount < maxRetries && !linkStartSuccess && !token.IsCancellationRequested; retryCount++)
+        SEHException? lastException = null;
+        for (var attempt = 1; attempt <= maxRetries; attempt++)
         {
+            token.ThrowIfCancellationRequested();
+            if (attempt > 1)
+            {
+                LoggerHelper.Info($"Agent LinkStart 重试：第 {attempt}/{maxRetries} 次。");
+                processor.AddLog(LangKeys.AgentConnectionRetry.ToLocalizationFormatted(false, $"{attempt}/{maxRetries}"),
+                    Avalonia.Media.Brushes.Orange, changeColor: false);
+                await Task.Delay(1000 * (attempt - 1), token);
+
+                var recreateClient = lastException != null;
+                if (!KillSingleAgent(ctx, disposeClient: recreateClient))
+                    throw new InvalidOperationException("旧 Agent 进程仍未退出，已中止 Agent 重试。");
+                if (recreateClient)
+                    ConfigureClient(recreating: true);
+            }
+
+            token.ThrowIfCancellationRequested();
+            var client = ctx.Client!;
+            // The binding's interrupted handshake can leave its timeout at zero.
+            client.SetTimeout(timeout);
+            var socketId = client.Id;
+            startInfo.Arguments = $"{childArguments} {socketId}";
+            LoggerHelper.Info($"Agent 启动命令：{program} {startInfo.Arguments} "
+                + $"socket_id={socketId} instance_id={startInfo.Environment["MFA_INSTANCE_ID"]} instance_name={startInfo.Environment["MFA_INSTANCE_NAME"]}");
+
+            var process = StartProcess(ctx, startInfo, processor);
+            lastException = null;
             try
             {
+                var connected = await client.LinkStartUnlessProcessExit(process, token);
                 token.ThrowIfCancellationRequested();
+                if (connected && !process.HasExited)
+                    return;
 
-                if (retryCount > 0)
-                {
-                    LoggerHelper.Info($"Agent LinkStart 重试：第 {retryCount + 1}/{maxRetries} 次。");
-                    processor.AddLog(LangKeys.AgentConnectionRetry.ToLocalizationFormatted(false, $"{retryCount + 1}/{maxRetries}"),
-                        Avalonia.Media.Brushes.Orange, changeColor: false);
-                    await Task.Delay(1000 * retryCount, token);
-
-                    if (ctx.Process != null && !ctx.Process.HasExited)
-                    {
-                        try
-                        {
-                            ctx.Process.Kill(true);
-                            ctx.Process.WaitForExit(3000);
-                        }
-                        catch (Exception killEx)
-                        {
-                            LoggerHelper.Warning($"结束 Agent 进程失败：{killEx.Message}");
-                        }
-                        ctx.Process.Dispose();
-                        ctx.Process = null;
-                    }
-                }
-
-                linkStartSuccess = ctx.Client.LinkStart(method, token);
+                if (process.HasExited)
+                    LoggerHelper.Warning($"Agent 进程退出码：{process.ExitCode}");
             }
-            catch (OperationCanceledException)
-            {
-                LoggerHelper.Info("用户已取消 Agent LinkStart。");
-                throw;
-            }
-            catch (SEHException sehEx)
-            {
-                lastException = sehEx;
-                LoggerHelper.Warning($"Agent LinkStart 发生 SEHException（第 {retryCount + 1} 次）：{sehEx.Message}");
-
-                if (retryCount < maxRetries - 1)
-                {
-                    if (token.IsCancellationRequested)
-                    {
-                        LoggerHelper.Info("用户已取消 Agent 重试。");
-                        token.ThrowIfCancellationRequested();
-                    }
-
-                    KillSingleAgent(ctx);
-
-                    try
-                    {
-                        ctx.Client = CreateAgentClient(tasker, instanceConfig, identifier, retryOnFirstArgumentException: true);
-                        timeOut = agentConfig.Timeout ?? -1;
-                        if (timeOut > 0)
-                            ctx.Client.SetTimeout(TimeSpan.FromSeconds(timeOut));
-                        ctx.Client.Releasing += (_, _) =>
-                        {
-                            LoggerHelper.Info("Agent 进程已退出。");
-                            processor.OnAgentUnavailable(ctx);
-                        };
-                    }
-                    catch (Exception recreateEx)
-                    {
-                        LoggerHelper.Error($"重建 AgentClient 失败：{recreateEx.Message}");
-                        throw;
-                    }
-                }
-            }
-            catch (Exception ex)
+            catch (SEHException ex)
             {
                 lastException = ex;
-                LoggerHelper.Warning($"Agent LinkStart 发生异常（第 {retryCount + 1} 次）：{ex.Message}");
-                break;
+                LoggerHelper.Warning($"Agent LinkStart 发生 SEHException（第 {attempt} 次）：{ex.Message}");
             }
         }
 
-        if (token.IsCancellationRequested && !linkStartSuccess)
-        {
-            LoggerHelper.Info("Agent LinkStart 循环因取消而退出。");
-            token.ThrowIfCancellationRequested();
-        }
-
-        if (!linkStartSuccess)
-        {
-            var errorMessage = lastException?.Message ?? "Failed to LinkStart agentClient!";
-            var agentProcess = ctx.Process;
-            if (agentProcess != null)
-            {
-                try
-                {
-                    var errorDetails = new StringBuilder();
-                    errorDetails.AppendLine(errorMessage);
-
-                    if (agentProcess.HasExited)
-                    {
-                        var exitCode = agentProcess.ExitCode;
-                        var stderr = await agentProcess.StandardError.ReadToEndAsync(token);
-                        var stdout = await agentProcess.StandardOutput.ReadToEndAsync(token);
-                        errorDetails.AppendLine($"Agent 进程退出码：{exitCode}");
-                        if (!string.IsNullOrWhiteSpace(stderr))
-                        {
-                            errorDetails.AppendLine($"标准错误输出：{stderr}");
-                            using (PushAgentLogContext(processor, "StdErr"))
-                                LoggerHelper.Error(stderr);
-                            processor.AddLog($"Agent Error: {stderr}", Avalonia.Media.Brushes.OrangeRed, changeColor: false,
-                                useMarkdown: true);
-                        }
-                        if (!string.IsNullOrWhiteSpace(stdout))
-                        {
-                            errorDetails.AppendLine($"标准输出：{stdout}");
-                            using (PushAgentLogContext(processor, "Stdout"))
-                                LoggerHelper.Info(stdout);
-                        }
-                        errorMessage = errorDetails.ToString();
-                    }
-                    else
-                    {
-                        if (agentProcess.WaitForExit(3000))
-                        {
-                            var exitCode = agentProcess.ExitCode;
-                            var stderr = await agentProcess.StandardError.ReadToEndAsync(token);
-                            var stdout = await agentProcess.StandardOutput.ReadToEndAsync(token);
-                            errorDetails.AppendLine($"Agent 进程退出码：{exitCode}");
-                            if (!string.IsNullOrWhiteSpace(stderr))
-                            {
-                                errorDetails.AppendLine($"标准错误输出：{stderr}");
-                                using (PushAgentLogContext(processor, "StdErr"))
-                                    LoggerHelper.Error(stderr);
-                                processor.AddLog($"Agent Error: {stderr}", Avalonia.Media.Brushes.OrangeRed, changeColor: false,
-                                    useMarkdown: true);
-                                if (!string.IsNullOrWhiteSpace(stdout))
-                                {
-                                    errorDetails.AppendLine($"标准输出：{stdout}");
-                                    using (PushAgentLogContext(processor, "Stdout"))
-                                        LoggerHelper.Info(stdout);
-                                    errorMessage = errorDetails.ToString();
-                                }
-                            }
-                        }
-                    }
-                }
-                catch (Exception readEx)
-                {
-                    LoggerHelper.Warning($"读取 Agent 进程输出失败：{readEx.Message}");
-                }
-            }
-            throw lastException == null
-                ? new InvalidOperationException(errorMessage)
-                : new InvalidOperationException(errorMessage, lastException);
-        }
-
-        return ctx;
+        token.ThrowIfCancellationRequested();
+        throw new InvalidOperationException(lastException?.Message ?? "Failed to LinkStart agentClient!", lastException);
     }
 
-    private static async Task<AgentContext?> StartPlatformAgentAsync(
+    private static Process StartProcess(AgentContext ctx, ProcessStartInfo startInfo, MaaProcessor processor)
+    {
+        Process process;
+        try
+        {
+            process = Process.Start(startInfo) ?? throw new InvalidOperationException("Agent 启动失败。");
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3)
+        {
+            var errorMsg = LangKeys.AgentExecutableNotFound.ToLocalizationFormatted(false, startInfo.FileName);
+            throw new FileNotFoundException(errorMsg, startInfo.FileName, ex);
+        }
+
+        ctx.Process = process;
+        ctx.Stopping = false;
+        BindProcessLifetime(ctx);
+
+        var stdout = process.StandardOutput.BaseStream;
+        var stderr = process.StandardError.BaseStream;
+        var readToken = ResetReadCancellation(ctx).Token;
+        _ = TaskManager.RunTaskAsync(() => ReadProcessStreamAsync(stdout,
+            line => HandleOutputLine(line, processor, "Stdout"), readToken), token: readToken, noMessage: true);
+        _ = TaskManager.RunTaskAsync(() => ReadProcessStreamAsync(stderr,
+            line => HandleOutputLine(line, processor, "StdErr"), readToken), token: readToken, noMessage: true);
+
+        process.Exited += (_, _) =>
+        {
+            if (ctx.Stopping || !ReferenceEquals(ctx.Process, process))
+                return;
+
+            LoggerHelper.Info("Agent 进程已退出。");
+            processor.OnAgentUnavailable(ctx, process);
+        };
+        process.EnableRaisingEvents = true;
+        return process;
+    }
+
+    private static async Task StartPlatformAgentAsync(
         AgentContext ctx,
         MaaTasker tasker,
         string program,
@@ -514,78 +390,71 @@ public static class AgentHelper
             MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId) ?? string.Empty,
             line => HandleOutputLine(line, processor, "Stdout"));
 
-        try
+        ctx.PlatformSession = launcher(request)
+            ?? throw new InvalidOperationException("The platform Agent launcher did not create a session.");
+
+        LoggerHelper.Info(
+            $"Platform Agent started: program={program}, socket_id={client.Id}, instance_id={processor.InstanceId}");
+
+        // A python-for-android service first unpacks its private Python bundle in another
+        // Android process. Keep attempting the native Agent connection while that happens.
+        const int maxAttempts = 30;
+        Exception? lastException = null;
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            ctx.PlatformSession = launcher(request)
-                ?? throw new InvalidOperationException("The platform Agent launcher did not create a session.");
-
-            LoggerHelper.Info(
-                $"Platform Agent started: program={program}, socket_id={client.Id}, instance_id={processor.InstanceId}");
-
-            // A python-for-android service first unpacks its private Python bundle in another
-            // Android process. Keep attempting the native Agent connection while that happens.
-            const int maxAttempts = 30;
-            Exception? lastException = null;
-            for (var attempt = 1; attempt <= maxAttempts; attempt++)
+            token.ThrowIfCancellationRequested();
+            ThrowIfPlatformAgentStartupFailed(ctx.PlatformSession);
+            try
             {
+                var connected = PlatformAgentFactory.LinkStart?.Invoke(client)
+                                ?? client.LinkStart();
                 token.ThrowIfCancellationRequested();
+                if (connected)
+                {
+                    if (ctx.PlatformSession is IPlatformAgentStartupStatus startupStatus)
+                        startupStatus.CompleteStartup();
+                    // Complete the bindings only after StartUpResponse has been
+                    // consumed. This preserves normal Agent event forwarding while
+                    // preventing Android preview events from racing the handshake.
+                    // On Android the Agent client is created from Resource and its
+                    // custom action/recognition callbacks already receive the native
+                    // MaaContext for reverse calls. Registering Tasker additionally
+                    // installs synchronous Tasker/Context event sinks. Those sinks
+                    // can block MaaFramework inside Node.Action.Starting and prevent
+                    // the controller action from ever running. Desktop keeps its
+                    // established event-forwarding behavior.
+                    if (!OperatingSystem.IsAndroid())
+                        client.Tasker = tasker;
+                    // Android's virtual-display preview continuously captures frames.
+                    // Registering the controller sink forwards two Agent messages for
+                    // every preview frame and can starve the request/response channel.
+                    // Tasker reverse requests can still expose the bound controller, so
+                    // the Android Agent keeps full context/controller functionality
+                    // without forwarding this high-frequency event stream.
+                    if (!OperatingSystem.IsAndroid())
+                        client.Controller = tasker.Controller;
+                    processor.AddLog(
+                        "python-for-android Agent 已连接",
+                        (Avalonia.Media.IBrush?)null);
+                    LoggerHelper.Info("python-for-android Agent connected successfully.");
+                    return;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
                 ThrowIfPlatformAgentStartupFailed(ctx.PlatformSession);
-                try
-                {
-                    var connected = PlatformAgentFactory.LinkStart?.Invoke(client)
-                                    ?? client.LinkStart();
-                    if (connected)
-                    {
-                        if (ctx.PlatformSession is IPlatformAgentStartupStatus startupStatus)
-                            startupStatus.CompleteStartup();
-                        // Complete the bindings only after StartUpResponse has been
-                        // consumed. This preserves normal Agent event forwarding while
-                        // preventing Android preview events from racing the handshake.
-                        // On Android the Agent client is created from Resource and its
-                        // custom action/recognition callbacks already receive the native
-                        // MaaContext for reverse calls. Registering Tasker additionally
-                        // installs synchronous Tasker/Context event sinks. Those sinks
-                        // can block MaaFramework inside Node.Action.Starting and prevent
-                        // the controller action from ever running. Desktop keeps its
-                        // established event-forwarding behavior.
-                        if (!OperatingSystem.IsAndroid())
-                            client.Tasker = tasker;
-                        // Android's virtual-display preview continuously captures frames.
-                        // Registering the controller sink forwards two Agent messages for
-                        // every preview frame and can starve the request/response channel.
-                        // Tasker reverse requests can still expose the bound controller, so
-                        // the Android Agent keeps full context/controller functionality
-                        // without forwarding this high-frequency event stream.
-                        if (!OperatingSystem.IsAndroid())
-                            client.Controller = tasker.Controller;
-                        processor.AddLog(
-                            "python-for-android Agent 已连接",
-                            (Avalonia.Media.IBrush?)null);
-                        LoggerHelper.Info("python-for-android Agent connected successfully.");
-                        return ctx;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    ThrowIfPlatformAgentStartupFailed(ctx.PlatformSession);
-                    lastException = ex;
-                    LoggerHelper.Warning(
-                        $"Platform Agent connection attempt {attempt}/{maxAttempts} failed: {ex.Message}");
-                }
-
-                if (attempt < maxAttempts)
-                    await Task.Delay(TimeSpan.FromSeconds(1), token);
+                lastException = ex;
+                LoggerHelper.Warning(
+                    $"Platform Agent connection attempt {attempt}/{maxAttempts} failed: {ex.Message}");
             }
 
-            throw new InvalidOperationException(
-                lastException?.Message ?? "The platform Agent did not connect within 30 seconds.",
-                lastException);
+            if (attempt < maxAttempts)
+                await Task.Delay(TimeSpan.FromSeconds(1), token);
         }
-        catch
-        {
-            KillSingleAgent(ctx);
-            throw;
-        }
+
+        throw new InvalidOperationException(
+            lastException?.Message ?? "The platform Agent did not connect within 30 seconds.",
+            lastException);
     }
 
     private static void ThrowIfPlatformAgentStartupFailed(IPlatformAgentSession? session)
@@ -724,157 +593,118 @@ public static class AgentHelper
     public static bool KillAllAgents(List<AgentContext> contexts, MaaTasker? taskerToDispose = null)
     {
         var allProcessesExited = true;
-        AgentContext[] contextsToStop;
         lock (contexts)
         {
-            contextsToStop = contexts.ToArray();
-            contexts.Clear();
-        }
-
-        foreach (var ctx in contextsToStop)
-        {
-            allProcessesExited &= KillSingleAgent(ctx, taskerToDispose);
+            contexts.RemoveAll(ctx =>
+            {
+                allProcessesExited &= KillSingleAgent(ctx);
+                return ctx.Process == null;
+            });
         }
         _hasPreviousAgentClient = false;
 
-        // 只在最后处理一次 tasker
         if (taskerToDispose != null)
-        {
             DisposeMaaTasker(taskerToDispose);
-        }
 
         return allProcessesExited;
     }
 
-    /// <summary>
-    /// 终止单个 Agent（不处理 MaaTasker）
-    /// </summary>
-    public static bool KillSingleAgent(AgentContext ctx, MaaTasker? taskerToDispose = null)
+    private static bool KillSingleAgent(AgentContext ctx, bool disposeClient = true)
     {
-        var agentClient = ctx.Client;
-        var agentProcess = ctx.Process;
-        var platformSession = ctx.PlatformSession;
-        var processExited = true;
-
-        StopReadStreams(ctx);
-
-        ctx.Client = null;
-        ctx.Process = null;
-        ctx.PlatformSession = null;
-
-        // 步骤 1: 停止 AgentClient
-        if (agentClient != null)
-        {
-            LoggerHelper.Info("正在停止 AgentClient 连接。");
-            try
-            {
-                bool shouldStop = false;
-                try { shouldStop = !agentClient.IsStateless && !agentClient.IsInvalid; }
-                catch (ObjectDisposedException) { }
-
-                if (shouldStop)
-                {
-                    try
-                    {
-                        _ = PlatformAgentFactory.LinkStop?.Invoke(agentClient)
-                            ?? agentClient.LinkStop();
-                        LoggerHelper.Info("AgentClient LinkStop 成功。");
-                    }
-                    catch (Exception e)
-                    {
-                        LoggerHelper.Warning($"AgentClient LinkStop 失败：{e.Message}");
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                LoggerHelper.Warning($"检查 AgentClient LinkStop 状态失败：{e.Message}");
-            }
-        }
-
-        // 步骤 2: 终止进程
-        if (agentProcess != null)
-        {
-            LoggerHelper.Info("正在终止 Agent 进程。");
-            try
-            {
-                var hasExited = true;
-                try { hasExited = agentProcess.HasExited; }
-                catch (InvalidOperationException) { }
-                catch (Exception ex)
-                {
-                    LoggerHelper.Warning($"检查 Agent 进程是否退出失败：{ex.Message}");
-                    hasExited = false;
-                }
-
-                if (!hasExited)
-                {
-                    try
-                    {
-                        LoggerHelper.Info($"正在结束 Agent 进程：{agentProcess.ProcessName}");
-                        agentProcess.Kill(true);
-                        processExited = agentProcess.WaitForExit(5000);
-                        if (processExited)
-                            LoggerHelper.Info("Agent 进程已成功结束。");
-                        else
-                            LoggerHelper.Error("结束 Agent 进程超时：等待 5 秒后进程仍未退出。");
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggerHelper.Warning($"结束 Agent 进程失败：{ex.Message}");
-                        processExited = false;
-                    }
-                }
-                else
-                {
-                    LoggerHelper.Info("Agent 进程已提前退出。");
-                }
-            }
-            catch (Exception e)
-            {
-                LoggerHelper.Error($"处理 Agent 进程时发生错误：{e.Message}");
-                processExited = false;
-            }
-            finally
-            {
-                DisposeJob(ctx);
-                if (!processExited)
-                {
-                    try
-                    {
-                        // Closing the Windows job object may terminate the process tree. Verify
-                        // once more before reporting the update environment as safe.
-                        processExited = agentProcess.WaitForExit(1000);
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggerHelper.Warning($"再次确认 Agent 进程退出状态失败：{ex.Message}");
-                    }
-                }
-                try { agentProcess.Dispose(); }
-                catch (Exception e) { LoggerHelper.Warning($"释放 Agent 进程对象失败：{e.Message}"); }
-            }
-        }
-        else
-        {
-            DisposeJob(ctx);
-        }
-
-        if (platformSession != null)
+        ctx.Stopping = true;
+        var client = ctx.Client;
+        if (client != null)
         {
             try
             {
-                platformSession.Dispose();
+                if (!client.IsStateless && !client.IsInvalid)
+                {
+                    var stopped = PlatformAgentFactory.LinkStop?.Invoke(client) ?? client.LinkStop();
+                    if (!stopped)
+                        LoggerHelper.Warning("AgentClient LinkStop 未成功。");
+                }
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"断开 AgentClient 连接失败：{ex.Message}");
+            }
+        }
+
+        var stoppedProcess = StopProcess(ctx);
+        var stoppedSession = true;
+        if (ctx.PlatformSession is { } session)
+        {
+            ctx.PlatformSession = null;
+            try
+            {
+                session.Dispose();
                 LoggerHelper.Info("Platform Agent service stopped.");
             }
             catch (Exception ex)
             {
                 LoggerHelper.Warning($"Failed to stop the platform Agent service: {ex.Message}");
-                processExited = false;
+                stoppedSession = false;
             }
         }
 
-        return processExited;
+        if (disposeClient)
+        {
+            ctx.Client = null;
+            TryDispose(client, "AgentClient");
+        }
+        return stoppedProcess && stoppedSession;
+    }
+
+    private static bool StopProcess(AgentContext ctx)
+    {
+        ctx.Stopping = true;
+        try { StopReadStreams(ctx); }
+        catch (Exception ex) { LoggerHelper.Warning($"停止读取 Agent 输出失败：{ex.Message}"); }
+
+        var process = ctx.Process;
+        var exited = process == null;
+        if (process != null)
+        {
+            try
+            {
+                if (!process.HasExited)
+                    process.Kill(entireProcessTree: true);
+                exited = process.WaitForExit(5000);
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"终止 Agent 进程失败：{ex.Message}");
+            }
+        }
+
+        try { DisposeJob(ctx); }
+        catch (Exception ex) { LoggerHelper.Warning($"关闭 Agent Job Object 失败：{ex.Message}"); }
+
+        if (process == null)
+            return true;
+
+        if (!exited)
+        {
+            try
+            {
+                // Closing the Windows Job Object can terminate the process tree.
+                exited = process.WaitForExit(OperatingSystem.IsWindows() ? 1000 : 0);
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"再次确认 Agent 进程退出状态失败：{ex.Message}");
+            }
+        }
+
+        if (!exited)
+        {
+            LoggerHelper.Warning("未能确认 Agent 进程退出，将保留进程以便再次清理。");
+            return false;
+        }
+
+        ctx.Process = null;
+        TryDispose(process, "Agent 进程对象");
+        return true;
     }
 
     /// <summary>
@@ -980,26 +810,46 @@ public static class AgentHelper
 
     private static void DisposeMaaTasker(MaaTasker maaTasker)
     {
-        if (maaTasker.IsRunning && !maaTasker.IsStopping)
+        if (ReferenceEquals(maaTasker, MaaTasker.Null))
+            return;
+
+        var disposeOptions = maaTasker.DisposeOptions;
+        MaaController? controller = null;
+        MaaResource? resource = null;
+        try { controller = maaTasker.Controller; }
+        catch (Exception ex) { LoggerHelper.Warning($"读取 MaaTasker Controller 失败：{ex.Message}"); }
+        try { resource = maaTasker.Resource; }
+        catch (Exception ex) { LoggerHelper.Warning($"读取 MaaTasker Resource 失败：{ex.Message}"); }
+
+        try
         {
-            LoggerHelper.Info("释放前正在停止 MaaTasker。");
-            try
+            if (maaTasker.IsRunning && !maaTasker.IsStopping)
             {
                 var stopResult = maaTasker.Stop().Wait();
                 LoggerHelper.Info($"MaaTasker 停止结果：{stopResult}");
             }
-            catch (ObjectDisposedException) { LoggerHelper.Info("停止 MaaTasker 时对象已被释放。"); }
-            catch (Exception e) { LoggerHelper.Warning($"停止 MaaTasker 失败：{e.Message}"); }
         }
+        catch (Exception ex) { LoggerHelper.Warning($"停止 MaaTasker 失败：{ex.Message}"); }
 
-        LoggerHelper.Info("正在释放 MaaTasker。");
         try
         {
-            maaTasker.Dispose();
-            LoggerHelper.Info("MaaTasker 已成功释放。");
+            // Release owned handles independently of the tasker's Releasing callbacks.
+            maaTasker.DisposeOptions = DisposeOptions.None;
+            TryDispose(maaTasker, "MaaTasker");
         }
-        catch (ObjectDisposedException) { LoggerHelper.Info("MaaTasker 已提前释放。"); }
-        catch (Exception e) { LoggerHelper.Warning($"释放 MaaTasker 失败：{e.Message}"); }
+        finally
+        {
+            if (disposeOptions.HasFlag(DisposeOptions.Controller) && !ReferenceEquals(controller, MaaController.Null))
+                TryDispose(controller, "MaaController");
+            if (disposeOptions.HasFlag(DisposeOptions.Resource) && !ReferenceEquals(resource, MaaResource.Null))
+                TryDispose(resource, "MaaResource");
+        }
+    }
+
+    internal static void TryDispose(IDisposable? disposable, string name)
+    {
+        try { disposable?.Dispose(); }
+        catch (Exception ex) { LoggerHelper.Warning($"释放 {name} 失败：{ex.Message}"); }
     }
 
     #endregion

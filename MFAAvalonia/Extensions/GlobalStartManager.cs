@@ -137,13 +137,14 @@ internal static class GlobalStartManager
             }
 
             await DispatcherHelper.RunOnMainThreadAsync(() =>
-            {
-                Instances.InstanceTabBarViewModel.SwitchToInstanceById(instanceId);
-                // The connection step skips target re-reading after a software launch, so the instance just
-                // launched must win here, as in the single-instance startup path (WaitSoftware).
-                vm.TryReadAdbDeviceFromConfig(false, false, true, false, strictLaunchTarget: startSoftware);
-                vm.StartTask();
-            });
+                Instances.InstanceTabBarViewModel.SwitchToInstanceById(instanceId));
+
+            // The connection step skips target re-reading after a software launch, so the instance just
+            // launched must win here, as in the single-instance startup path (WaitSoftware).
+            await Task.Run(() =>
+                vm.TryReadAdbDeviceFromConfig(false, false, true, false, strictLaunchTarget: startSoftware));
+
+            await DispatcherHelper.RunOnMainThreadAsync(() => vm.StartTask());
 
             return GlobalStartResult.Started;
         }

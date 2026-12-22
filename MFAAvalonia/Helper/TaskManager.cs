@@ -129,6 +129,15 @@ public static class TaskManager
         LoggerHelper.Info($"{FormatTaskPrefix(prompt, name)}完成（异步）。");
     }
 
+    public static Task RunCancellableTaskAsync(
+        Func<Task> action,
+        CancellationToken token,
+        string name = nameof(Action),
+        bool catchException = true)
+    {
+        return RunTaskAsync(() => Task.Run(action, token), name: name, catchException: catchException);
+    }
+
     public async static Task RunTaskAsync(
         Action? action,
         CancellationToken token,

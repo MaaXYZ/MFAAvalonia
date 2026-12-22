@@ -17,6 +17,17 @@ public class ExternalNotificationMessageBuilderTests
         SkippedLabel: "未执行",
         MoreTasksFormatter: total => $"... 等共 {total} 项");
 
+    [Theory]
+    [InlineData(false, false, "任务失败！")]
+    [InlineData(false, true, "custom fail")]
+    [InlineData(true, false, "任务已全部完成！")]
+    [InlineData(true, true, "custom success")]
+    public void MissingSummaryPreservesResult(bool success, bool custom, string expected)
+    {
+        var options = new ExternalNotificationMessageOptions(true, custom, "custom success", "custom fail");
+        Assert.Equal(expected, ExternalNotificationMessageBuilder.Build(success, null, options, DefaultLabels));
+    }
+
     [Fact]
     public void Build_AllSucceeded_IncludesInstanceAndSucceededList()
     {
@@ -38,7 +49,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: string.Empty,
             CustomFailureText: string.Empty);
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         Assert.Equal(
             "[主账号] 任务已全部完成！\n成功 (2):\n- 日常签到\n- 体力清理",
@@ -61,7 +72,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: string.Empty,
             CustomFailureText: string.Empty);
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         var expected =
             "[小号1] 任务失败！\n" +
@@ -90,14 +101,14 @@ public class ExternalNotificationMessageBuilderTests
             EnabledCustom: false,
             CustomSuccessText: "ok",
             CustomFailureText: "fail");
-        Assert.Equal("任务失败！", ExternalNotificationMessageBuilder.Build(summary, defaultOptions, DefaultLabels));
+        Assert.Equal("任务失败！", ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, defaultOptions, DefaultLabels));
 
         var customOptions = new ExternalNotificationMessageOptions(
             IncludeTaskList: false,
             EnabledCustom: true,
             CustomSuccessText: "ok",
             CustomFailureText: "custom fail");
-        Assert.Equal("custom fail", ExternalNotificationMessageBuilder.Build(summary, customOptions, DefaultLabels));
+        Assert.Equal("custom fail", ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, customOptions, DefaultLabels));
     }
 
     [Fact]
@@ -117,7 +128,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: string.Empty,
             CustomFailureText: "[{instance}] 失败{fail_count}/成功{success_count}/跳过{skipped_count} ({duration})\n失败:\n{fail_list}\n成功:\n{success_list}\n跳过:\n{skipped_list}");
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         var expected =
             "[官服] 失败1/成功1/跳过1 (1h 2m 3s)\n" +
@@ -144,7 +155,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: "跑完啦",
             CustomFailureText: string.Empty);
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         Assert.Equal("[B服] 跑完啦\n\n成功 (1):\n- 签到", result);
     }
@@ -169,7 +180,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: string.Empty,
             CustomFailureText: string.Empty);
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         Assert.Contains($"... 等共 {failedTasks.Count} 项", result);
         Assert.DoesNotContain($"- 任务{ExternalNotificationMessageBuilder.MaxItemsPerSection + 1}", result);
@@ -193,7 +204,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: "[{instance}] 完成 {success_count} 项 ({duration})",
             CustomFailureText: string.Empty);
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         Assert.Equal("[主账号] 完成 1 项 (0h 1m 5s)", result);
     }
@@ -218,7 +229,7 @@ public class ExternalNotificationMessageBuilderTests
             CustomSuccessText: string.Empty,
             CustomFailureText: string.Empty);
 
-        var result = ExternalNotificationMessageBuilder.Build(summary, options, DefaultLabels);
+        var result = ExternalNotificationMessageBuilder.Build(summary.IsSuccess, summary, options, DefaultLabels);
 
         Assert.True(result.Length <= ExternalNotificationMessageBuilder.MaxTotalMessageLength);
         Assert.EndsWith("\n...", result);

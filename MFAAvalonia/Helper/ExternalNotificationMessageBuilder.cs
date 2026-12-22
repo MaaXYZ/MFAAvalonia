@@ -52,11 +52,13 @@ public static class ExternalNotificationMessageBuilder
     ];
 
     public static string Build(
+        bool isSuccess,
         TaskRunSummary? summary,
         ExternalNotificationMessageOptions options,
         ExternalNotificationLabels labels)
     {
-        var isSuccess = summary?.IsSuccess ?? true;
+        if (summary != null && summary.IsSuccess != isSuccess)
+            summary = summary with { IsSuccess = isSuccess };
         var baseText = options.EnabledCustom
             ? (isSuccess ? options.CustomSuccessText : options.CustomFailureText) ?? string.Empty
             : (isSuccess ? labels.DefaultSuccessHeader : labels.DefaultFailureHeader);
