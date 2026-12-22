@@ -1251,6 +1251,21 @@
     <data name="ExternalNotificationEnableCustomNotificationMessage" xml:space="preserve">
         <value>사용자 지정 알림 메시지 사용</value>
     </data>
+    <data name="ExternalNotificationIncludeTaskList" xml:space="preserve">
+        <value>외부 알림에 작업 결과 목록 포함</value>
+    </data>
+    <data name="ExternalNotificationSucceededTasks" xml:space="preserve">
+        <value>성공</value>
+    </data>
+    <data name="ExternalNotificationFailedTasks" xml:space="preserve">
+        <value>실패</value>
+    </data>
+    <data name="ExternalNotificationSkippedTasks" xml:space="preserve">
+        <value>건너뜀</value>
+    </data>
+    <data name="ExternalNotificationMoreTasks" xml:space="preserve">
+        <value>... 외 총 {0}개</value>
+    </data>
     <data name="ExternalNotificationCustomNotificationContent" xml:space="preserve">
         <value>사용자 지정 알림 내용</value>
     </data>

@@ -72,9 +72,11 @@ public class SwitchInstanceAction : IMaaCustomAction
         try
         {
             // 等当前实例真正停稳，避免切换后其连接/截图回调仍指向旧实例。
-            if (!await WaitIdleAsync(from, TimeSpan.FromSeconds(15)))
+            if (!await WaitIdleAsync(from, MaaProcessor.TaskRunStopTimeout))
             {
-                LoggerHelper.Warning("[SwitchInstanceAction] 等待当前实例停止超时，放弃切换");
+                const string timeout = "[切换实例] 等待当前实例停止超时，已取消接力";
+                LoggerHelper.Warning(timeout);
+                from.AddLog(timeout);
                 return;
             }
 
@@ -87,6 +89,8 @@ public class SwitchInstanceAction : IMaaCustomAction
             else
             {
                 // 目标实例可能尚未被懒加载，先确保其已加载。
+                // 必须先确认目标可用再释放旧实例：否则目标加载失败时当前实例已断连，
+                // 又不会重新 Start，界面会停在“当前实例但未连接”的状态。
                 MaaProcessorManager.Instance.EnsureInstanceLoaded(targetId);
                 if (!MaaProcessorManager.Instance.TryGetInstance(targetId, out var loaded))
                 {
@@ -94,6 +98,10 @@ public class SwitchInstanceAction : IMaaCustomAction
                     return;
                 }
                 target = loaded;
+
+                // 确认目标可用后再释放旧实例的 MaaTasker / MaaResource / 截图 Tasker / Agent，
+                // 避免多实例接力切换时原生线程和 DirectML/ONNX 内存持续堆积。
+                from.SetTasker();
 
                 MaaProcessorManager.Instance.SwitchCurrent(targetId);
                 DispatcherHelper.PostOnMainThread(() =>
@@ -103,16 +111,15 @@ public class SwitchInstanceAction : IMaaCustomAction
                 });
             }
 
-            // 目标实例正在运行则跳过启动，避免打断其任务。
-            if (target.IsTaskRunActive)
+            // Reserve the target run before touching its connection.
+            if (!target.TryStart(reconnect: true))
             {
-                LoggerHelper.Info($"[SwitchInstanceAction] 目标实例 {targetId} 正在运行，已跳过启动");
-                return;
+                LoggerHelper.Info($"[SwitchInstanceAction] 目标实例 {targetId} 未接受启动请求");
+                // 接力没有发生，必须让用户在界面上看得到，否则只会表现为“切过去什么都没跑”。
+                const string skipped = "[切换实例] 目标实例未接受启动请求，已取消接力";
+                from.AddLog(skipped);
+                target.AddLog(skipped);
             }
-
-            // 断开旧连接，保证 Start 时“重新连接”模拟器（而非复用已连接状态）。
-            target.SetTasker();
-            target.Start();
         }
         catch (Exception ex)
         {
@@ -133,7 +140,7 @@ public class SwitchInstanceAction : IMaaCustomAction
                 return true;
             await Task.Delay(100);
         }
-        return false;
+        return !processor.IsTaskRunActive && processor.TaskQueue.Count == 0;
     }
 
     private void Fail(string message)

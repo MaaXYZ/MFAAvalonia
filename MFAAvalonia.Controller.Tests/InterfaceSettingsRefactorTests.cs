@@ -15,8 +15,13 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
-namespace MFAAvalonia.OptionDefaults.Tests;
+namespace MFAAvalonia.Controller.Tests;
 
+// These tests touch process-wide MaaProcessor state and load native modules.
+[CollectionDefinition("Processor settings", DisableParallelization = true)]
+public sealed class ProcessorSettingsCollection { }
+
+[Collection("Processor settings")]
 public class InterfaceSettingsRefactorTests
 {
     private static MaaInterface CreateTestInterface()
@@ -235,18 +240,18 @@ public class InterfaceSettingsRefactorTests
     {
         var processor = (MaaProcessor)RuntimeHelpers.GetUninitializedObject(typeof(MaaProcessor));
         typeof(MaaProcessor).GetField("<InstanceId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(processor, "default");
-        var isActiveField = typeof(MaaProcessor).GetField("_isTaskRunActive", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        isActiveField.SetValue(processor, 1);
+        var gate = new TaskRunGate();
+        Assert.True(gate.TryBegin(out var runId));
+        typeof(MaaProcessor).GetField("_taskRunGate", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(processor, gate);
 
-        // Force InitializeData to throw deterministically (Interface is null, so ReadInterface hits uninitialized state);
-        // StartInternal must enter the catch block, mark Status = FAILED, and release _isTaskRunActive via EndTaskRun().
+        // The partially initialized processor fails before the task chain takes ownership.
         var interfaceField = typeof(MaaProcessor).GetField("<Interface>k__BackingField", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previousInterface = MaaProcessor.Interface;
         try
         {
             interfaceField.SetValue(null, CreateTestInterface());
             var startInternal = typeof(MaaProcessor).GetMethod("StartInternal", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var task = (Task)startInternal.Invoke(processor, [null, false, false, false])!;
+            var task = (Task)startInternal.Invoke(processor, [runId, null, false, false, false, false])!;
             await task;
         }
         finally
@@ -256,7 +261,7 @@ public class InterfaceSettingsRefactorTests
 
         var statusField = typeof(MaaProcessor).GetField("Status", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.Equal(MFATask.MFATaskStatus.FAILED, (MFATask.MFATaskStatus)statusField.GetValue(processor)!);
-        Assert.Equal(0, (int)isActiveField.GetValue(processor)!);
+        Assert.False(processor.IsTaskRunActive);
     }
 
     [Fact]

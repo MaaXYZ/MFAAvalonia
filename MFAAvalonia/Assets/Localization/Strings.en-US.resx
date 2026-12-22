@@ -1233,6 +1233,21 @@
     <data name="ExternalNotificationEnableCustomNotificationMessage" xml:space="preserve">
         <value>Enable Custom Notification Message</value>
     </data>
+    <data name="ExternalNotificationIncludeTaskList" xml:space="preserve">
+        <value>Include Task Results in External Notifications</value>
+    </data>
+    <data name="ExternalNotificationSucceededTasks" xml:space="preserve">
+        <value>Succeeded</value>
+    </data>
+    <data name="ExternalNotificationFailedTasks" xml:space="preserve">
+        <value>Failed</value>
+    </data>
+    <data name="ExternalNotificationSkippedTasks" xml:space="preserve">
+        <value>Skipped</value>
+    </data>
+    <data name="ExternalNotificationMoreTasks" xml:space="preserve">
+        <value>... ({0} total)</value>
+    </data>
     <data name="ExternalNotificationCustomNotificationContent" xml:space="preserve">
         <value>Custom Notification Content</value>
     </data>
@@ -2178,6 +2193,36 @@ Please do not copy only the main executable by itself.</value>
     </data>
   <data name="InstanceDropdownSearch" xml:space="preserve">
     <value>Search configs</value>
+  </data>
+  <data name="TabGroupAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="TabGroupUngrouped" xml:space="preserve">
+    <value>Ungrouped</value>
+  </data>
+  <data name="TabGroupAdd" xml:space="preserve">
+    <value>New group</value>
+  </data>
+  <data name="TabGroupRename" xml:space="preserve">
+    <value>Rename group</value>
+  </data>
+  <data name="TabGroupRemove" xml:space="preserve">
+    <value>Delete group</value>
+  </data>
+  <data name="TabGroupRemoveMessage" xml:space="preserve">
+    <value>Delete the group "{0}"? Its instances go back to "Ungrouped".</value>
+  </data>
+  <data name="TabGroupMoveTo" xml:space="preserve">
+    <value>Move to group</value>
+  </data>
+  <data name="TabGroupNameRequired" xml:space="preserve">
+    <value>Enter a group name</value>
+  </data>
+  <data name="TabGroupNameExists" xml:space="preserve">
+    <value>A group with this name already exists</value>
+  </data>
+  <data name="TabGroupEmpty" xml:space="preserve">
+    <value>No open instances in this group yet</value>
   </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>Open configs</value>
