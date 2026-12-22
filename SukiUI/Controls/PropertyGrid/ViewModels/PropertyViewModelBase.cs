@@ -25,7 +25,30 @@ namespace SukiUI.Controls
         object? IPropertyViewModel.Value
         {
             get => Value;
-            set => Value = (T?)value;
+            set
+            {
+                switch (value)
+                {
+                    case null:
+                        Value = default;
+                        break;
+                    case T typedValue:
+                        Value = typedValue;
+                        break;
+                    default:
+                    {
+                        var targetType = Nullable.GetUnderlyingType(typeof(T)) ?? typeof(T);
+                        if (!targetType.IsPrimitive)
+                        {
+                            throw new InvalidOperationException(
+                                $"Unsupported conversion from {value.GetType()} to {targetType}");
+                        }
+
+                        Value = (T?)Convert.ChangeType(value, targetType);
+                        break;
+                    }
+                }
+            }
         }
 
         public string DisplayName { get; }
@@ -41,15 +64,25 @@ namespace SukiUI.Controls
             IsReadOnly = !propertyInfo.CanWrite;
             _propertyName = propertyInfo.Name;
             _value = ViewModelGetter();
-            Viewmodel.PropertyChanged += OnPropertyChanged;
+            Viewmodel.PropertyChanged += ViewModelPropertyChanged;
         }
 
-        private void OnPropertyChanged(object? sender, PropertyChangedEventArgs e)
+        private void ViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (_propertyName == e.PropertyName)
+            if (string.IsNullOrEmpty(e.PropertyName) || _propertyName == e.PropertyName)
             {
                 Value = ViewModelGetter();
             }
+
+            OnViewModelPropertyChanged(e.PropertyName);
+        }
+
+        /// <summary>
+        /// Called for every <see cref="INotifyPropertyChanged.PropertyChanged"/> notification raised by the ViewModel,
+        /// so derived editors can react to additional properties without adding their own event handler.
+        /// </summary>
+        protected virtual void OnViewModelPropertyChanged(string? propertyName)
+        {
         }
 
         protected T? ViewModelGetter()
@@ -65,9 +98,9 @@ namespace SukiUI.Controls
             }
         }
 
-        public void Dispose()
+        public virtual void Dispose()
         {
-            Viewmodel.PropertyChanged -= OnPropertyChanged;
+            Viewmodel.PropertyChanged -= ViewModelPropertyChanged;
         }
     }
 }

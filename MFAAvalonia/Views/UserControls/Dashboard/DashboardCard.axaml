@@ -8,7 +8,6 @@
                 xmlns:avalonia1="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
                 xmlns:dashboard="clr-namespace:MFAAvalonia.Views.UserControls.Dashboard"
                 xmlns:converters="clr-namespace:Avalonia.Data.Converters;assembly=Avalonia.Base"
-                xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
                 xmlns:markup="https://codewf.com"
                 xmlns:helper="clr-namespace:MFAAvalonia.Helper"
                 xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent;assembly=FluentIcons.Avalonia.Fluent"
@@ -231,7 +230,7 @@
                                                 <Grid>
                                                     <TextBlock
                                                         Text="{markup:I18n {x:Static helper:LangKeys.DashboardCardMaximize}}"
-                                                        IsVisible="{calcBinding:Binding '!IsMaximized', RelativeSource={RelativeSource TemplatedParent}}" />
+                                                        IsVisible="{Binding !IsMaximized, RelativeSource={RelativeSource TemplatedParent}}" />
                                                     <TextBlock
                                                         Text="{markup:I18n {x:Static helper:LangKeys.DashboardCardRestore}}"
                                                         IsVisible="{Binding IsMaximized, RelativeSource={RelativeSource TemplatedParent}}" />
@@ -244,7 +243,7 @@
                                                   Height="16"
                                                   Stretch="Uniform"
                                                   Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                                  IsVisible="{calcBinding:Binding '!IsMaximized', RelativeSource={RelativeSource TemplatedParent}}" />
+                                                  IsVisible="{Binding !IsMaximized, RelativeSource={RelativeSource TemplatedParent}}" />
                                             <Path Data="{StaticResource FullScreenReturnGeometry}"
                                                   Width="16"
                                                   Height="16"

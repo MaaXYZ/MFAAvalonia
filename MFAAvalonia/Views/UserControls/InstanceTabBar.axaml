@@ -573,7 +573,7 @@
                             </Grid>
                             <TextBox IsVisible="{Binding HasInstancePresets}"
                                      Text="{Binding PresetSearchText, Mode=TwoWay}"
-                                     Watermark="{markup:I18n {x:Static helper:LangKeys.Search}}">
+                                     PlaceholderText="{markup:I18n {x:Static helper:LangKeys.Search}}">
                                 <TextBox.InnerRightContent>
                                     <fluent:FluentIcon Margin="0,-2,0,0"
                                                        VerticalAlignment="Center"
@@ -610,7 +610,7 @@
                                         IsAnimated="False" />
                         <TextBox Grid.Row="0" Margin="2,6,2,2"
                                  Text="{Binding SearchText, Mode=TwoWay}"
-                                 Watermark="{Binding DropdownSearchWatermark}">
+                                 PlaceholderText="{Binding DropdownSearchWatermark}">
                             <TextBox.InnerRightContent>
                                 <fluent:FluentIcon Margin="0,-2,0,0"
                                                    VerticalAlignment="Center"

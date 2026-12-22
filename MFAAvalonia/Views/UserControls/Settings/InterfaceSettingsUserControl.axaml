@@ -5,12 +5,12 @@
     x:Class="MFAAvalonia.Views.UserControls.Settings.InterfaceSettingsUserControl"
     x:DataType="settings:InterfaceSettingsUserControlModel"
     xmlns="https://github.com/avaloniaui"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:helper="clr-namespace:MFAAvalonia.Helper"
     xmlns:markup="https://codewf.com"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings"
+    xmlns:counts="using:MFAAvalonia.Helper.Converters"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Design.DataContext>
         <settings:InterfaceSettingsUserControlModel />
@@ -18,8 +18,7 @@
     <StackPanel Spacing="15">
         <StackPanel
             HorizontalAlignment="Center"
-            IsVisible="{calcBinding:Binding 'Tabs.Count > 1',
-                                            Source={x:Static helper:Instances.InstanceTabBarViewModel}}"
+            IsVisible="{Binding Tabs.Count, Source={x:Static helper:Instances.InstanceTabBarViewModel}, Converter={x:Static counts:CountConverters.HasMultiple}}"
             Orientation="Horizontal">
             <TextBlock
                 FontWeight="SemiBold"

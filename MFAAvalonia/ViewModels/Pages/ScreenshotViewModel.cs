@@ -125,7 +125,7 @@ public partial class ScreenshotViewModel : ViewModelBase
         if (storageProvider.SaveFilePickerAsync(options).Result is { } result && result.TryGetLocalPath() is { } path)
         {
             using var stream = File.Create(path);
-            ScreenshotImage.Save(stream);
+            ScreenshotImage.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
     }
 }

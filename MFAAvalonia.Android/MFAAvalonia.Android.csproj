@@ -112,7 +112,7 @@
           ToggleNodeInfoProvider instance and crashes when Android queries accessibility nodes.
           The upstream fix is AvaloniaUI/Avalonia#20686, released in 11.3.13.
         -->
-        <PackageReference Include="Avalonia.Android" Version="11.3.13" />
+        <PackageReference Include="Avalonia.Android" Version="$(MfaAvaloniaVersion)" />
         <!-- Keep the Android native runtime ABI aligned with the Maa.Framework binding. -->
         <PackageReference Include="Maa.Framework.Runtime.android-arm64" Version="5.12.3" GeneratePathProperty="true" />
         <PackageReference Include="Maa.Framework.Runtime.android-x64" Version="5.12.3" GeneratePathProperty="true" />

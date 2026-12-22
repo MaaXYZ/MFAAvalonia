@@ -1,11 +1,10 @@
 ﻿using Avalonia;
+using Avalonia.Input.Platform;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using AvaloniaExtensions.Axaml.Markup;
-using Lang.Avalonia.MarkupExtensions;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Utilities;
@@ -168,11 +167,11 @@ public partial class ErrorView : SukiWindow
             // 显示提示（使用Avalonia原生ToolTip）
             if (sender is Control control)
             {
-                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, new I18nBinding(LangKeys.CopiedToClipboard)));
+                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(LangKeys.CopiedToClipboard)));
                 DispatcherHelper.PostOnMainThread(() => ToolTip.SetIsOpen(control, true));
                 await Task.Delay(1000);
                 DispatcherHelper.PostOnMainThread(() => ToolTip.SetIsOpen(control, false));
-                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, new I18nBinding(LangKeys.CopyToClipboard)));
+                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(LangKeys.CopyToClipboard)));
             }
         },name:"复制错误信息到剪贴板");
     }

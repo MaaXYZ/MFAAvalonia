@@ -1,21 +1,24 @@
-﻿using System.Collections.ObjectModel;
-using Avalonia;
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using SukiUI.Dialogs;
-using SukiUI.Helpers;
 
 namespace SukiUI.Controls.Touch.MobilePicker;
 
 public partial class MobilePickerPopUp : UserControl
 {
-    private ISukiDialogManager dialogManager;
+    private ISukiDialogManager? dialogManager;
+
+    public MobilePickerPopUp()
+    {
+        InitializeComponent();
+    }
+
     public MobilePickerPopUp(ISukiDialogManager manager)
     {
         InitializeComponent();
         dialogManager = manager;
-  
+
     }
 
     private void InitializeComponent()
@@ -25,47 +28,19 @@ public partial class MobilePickerPopUp : UserControl
 
     private void DoneClick(object sender, RoutedEventArgs e)
     {
-       dialogManager.DismissDialog();
-        var model = ((MobilePickerPopUpVM)DataContext);
+        dialogManager?.DismissDialog();
+        if (DataContext is MobilePickerPopUpViewModel { MobilePicker: { } picker } model)
+            picker.SelectedItem = model.SelectedItem;
 
-        model.mobilePicker.SelectedItem = model.SelectedItem;
-        
     }
 }
 
-public class MobilePickerPopUpVM: SukiObservableObject
+[Obsolete("Use MobilePickerPopUpViewModel instead.")]
+public class MobilePickerPopUpVM : MobilePickerPopUpViewModel
 {
-    private ObservableCollection<string> _items = new ObservableCollection<string>(){};
-
-    public ObservableCollection<string> Items
+    public MobilePicker? mobilePicker
     {
-        get => _items;
-        set =>  SetAndRaise(ref _items, value);
+        get => MobilePicker;
+        set => MobilePicker = value;
     }
-    
-    private string _selecteditem = null;
-
-    public string SelectedItem
-    {
-        get => _selecteditem;
-        set => SetAndRaise(ref _selecteditem, value);
-    }
-    
-    private string _title = null;
-
-    public string Title
-    {
-        get => _title;
-        set => SetAndRaise(ref _title, value);
-    }
-    
-    private string _subtitle = null;
-
-    public string SubTitle
-    {
-        get => _subtitle;
-        set => SetAndRaise(ref _subtitle, value);
-    }
-
-    public MobilePicker mobilePicker { get; set; }
 }

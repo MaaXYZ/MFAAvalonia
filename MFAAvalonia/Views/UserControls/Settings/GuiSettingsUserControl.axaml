@@ -5,7 +5,6 @@
     x:Class="MFAAvalonia.Views.UserControls.Settings.GuiSettingsUserControl"
     x:DataType="settings:GuiSettingsUserControlModel"
     xmlns="https://github.com/avaloniaui"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:controls="clr-namespace:MFAAvalonia.Views.UserControls.Settings"
     xmlns:converters="clr-namespace:MFAAvalonia.Helper.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"

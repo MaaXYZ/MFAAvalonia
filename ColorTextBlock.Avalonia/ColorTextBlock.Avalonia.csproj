@@ -20,7 +20,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../SukiUI/SukiUI.csproj" />
-    <PackageReference Include="Avalonia" Version="11.3.12" />
+    <PackageReference Include="Avalonia" Version="$(MfaAvaloniaVersion)" />
   </ItemGroup>
 
 </Project>

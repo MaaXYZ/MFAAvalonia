@@ -242,6 +242,7 @@ public class DragDropExtensions
         //
         // }
         // adornerLayer.Children.Add(listBox);
+        listBox.AddHandler(ListBox.PointerPressedEvent, OnPointerPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         listBox.AddHandler(ListBox.PointerExitedEvent, OnPointerExited);
         listBox.AddHandler(ListBox.PointerReleasedEvent, OnPointerReleased);
         listBox.AddHandler(ListBox.PointerMovedEvent, OnPointerMoved);
@@ -254,6 +255,8 @@ public class DragDropExtensions
 
     private static void DisableDragDrop(ListBox listBox)
     {
+        ClearDragState(listBox);
+        listBox.RemoveHandler(ListBox.PointerPressedEvent, OnPointerPressed);
         listBox.RemoveHandler(ListBox.PointerExitedEvent, OnPointerExited);
         listBox.RemoveHandler(ListBox.PointerReleasedEvent, OnPointerReleased);
         listBox.RemoveHandler(ListBox.PointerMovedEvent, OnPointerMoved);
@@ -335,8 +338,21 @@ public class DragDropExtensions
         }
     }
 
+    private static readonly AttachedProperty<PointerPressedEventArgs?> DragPressProperty =
+        AvaloniaProperty.RegisterAttached<ListBox, PointerPressedEventArgs?>("DragPress", typeof(DragDropExtensions));
+
+    private static void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is ListBox listBox && !GetIsDragging(listBox) && e.GetCurrentPoint(listBox).Properties.IsLeftButtonPressed)
+        {
+            listBox.SetValue(DragPressProperty, e);
+            SetPressedPosition(listBox, e.GetPosition(listBox));
+        }
+    }
+
     private static void ClearDragState(ListBox listBox)
     {
+        listBox.ClearValue(DragPressProperty);
         SetPressedPosition(listBox, null);
     }
 
@@ -347,16 +363,13 @@ public class DragDropExtensions
             !e.GetCurrentPoint(listBox).Properties.IsLeftButtonPressed)
             return;
 
-        var pressedPosition = GetPressedPosition(listBox);
-        var currentPosition = e.GetPosition(listBox);
-        if (pressedPosition == null)
-        {
-            SetPressedPosition(listBox, currentPosition);
-            pressedPosition = GetPressedPosition(listBox);
-        }
+        if (listBox.GetValue(DragPressProperty) is not { } press || press.Pointer != e.Pointer ||
+            GetPressedPosition(listBox) is not { } pressedPosition)
+            return;
 
-        var deltaX = currentPosition.X - pressedPosition.Value.X;
-        var deltaY = currentPosition.Y - pressedPosition.Value.Y;
+        var currentPosition = e.GetPosition(listBox);
+        var deltaX = currentPosition.X - pressedPosition.X;
+        var deltaY = currentPosition.Y - pressedPosition.Y;
         var distanceSquared = deltaX * deltaX + deltaY * deltaY;
         var threshold = GetDragStartThreshold(listBox);
         if (distanceSquared < threshold * threshold)
@@ -364,8 +377,7 @@ public class DragDropExtensions
             return;
         }
         // 获取鼠标点击位置的项目索引
-        var position = e.GetPosition(listBox);
-        var sourceItem = GetSourceIndex(listBox, position, -1);
+        var sourceItem = GetSourceIndex(listBox, pressedPosition, -1);
         if (sourceItem == -1) return;
 
         // 检查是否是资源预设配置项，如果是则不允许拖拽
@@ -389,7 +401,7 @@ public class DragDropExtensions
 
         try
         {
-            await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move);
+            await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move);
         }
         finally
         {

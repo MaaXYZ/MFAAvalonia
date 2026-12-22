@@ -8,7 +8,7 @@
 
             <StackPanel Orientation="Vertical" Spacing="5">
 
-                <NumericUpDown IsReadOnly="True" Width="1234" 
+                <NumericUpDown IsReadOnly="True" Width="1234"
                                ShowButtonSpinner="False"
                                Value="120" />
                 <NumericUpDown Width="223" Value="120"  />
@@ -189,21 +189,56 @@
                                          FontSize="{TemplateBinding FontSize}"
                                          FontWeight="{TemplateBinding FontWeight}"
                                          Foreground="{TemplateBinding Foreground}"
+                                         PlaceholderForeground="{TemplateBinding PlaceholderForeground}"
+                                         TextAlignment="{TemplateBinding TextAlignment}"
                                          InnerLeftContent="{TemplateBinding InnerLeftContent}"
                                          InnerRightContent="{TemplateBinding InnerRightContent}"
                                          IsReadOnly="{TemplateBinding IsReadOnly}"
                                          Text="{TemplateBinding Text}"
                                          TextWrapping="NoWrap"
-                                         UseFloatingWatermark="{TemplateBinding suki:NumericUpDownExtensions.UseFloatingWatermark}"
-                                         Watermark="{TemplateBinding Watermark}" />
+                                         UseFloatingPlaceholder="{TemplateBinding suki:NumericUpDownExtensions.UseFloatingPlaceholder}"
+                                         PlaceholderText="{TemplateBinding PlaceholderText}"
+                                         suki:TextBoxExtensions.Prefix="{TemplateBinding suki:NumericUpDownExtensions.Prefix}" />
                             </DataValidationErrors>
-                            <ContentPresenter Grid.Column="1"
-                                              Margin="0,0,5,0"
-                                              VerticalAlignment="Center"
-                                              Content="{TemplateBinding suki:NumericUpDownExtensions.Unit}"
-                                              FontSize="{TemplateBinding FontSize}"
-                                              Foreground="{DynamicResource SukiLowText}"
-                                              IsVisible="{TemplateBinding suki:NumericUpDownExtensions.Unit, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        Spacing="{StaticResource SukiTextBoxElementSpacing}"
+                                        Margin="0,0,5,0">
+                                <StackPanel.IsVisible>
+                                    <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                        <TemplateBinding Converter="{x:Static ObjectConverters.IsNotNull}"
+                                                         Property="suki:NumericUpDownExtensions.ResetText" />
+                                        <TemplateBinding Converter="{x:Static ObjectConverters.IsNotNull}"
+                                                         Property="suki:NumericUpDownExtensions.Unit" />
+                                    </MultiBinding>
+                                </StackPanel.IsVisible>
+
+                                <suki:TextResetButton VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                      Cursor="Hand"
+                                                      IsVisible="{TemplateBinding suki:NumericUpDownExtensions.ResetText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                      DefaultText="{TemplateBinding suki:NumericUpDownExtensions.ResetText}"
+                                                      Text="{TemplateBinding Text, Mode=TwoWay}">
+                                    <ToolTip.Tip>
+                                        <MultiBinding StringFormat="{}{0}: {1}">
+                                            <DynamicResource ResourceKey="STRING_BUTTON_RESET_TO" />
+                                            <TemplateBinding Property="suki:NumericUpDownExtensions.ResetText" />
+                                        </MultiBinding>
+                                    </ToolTip.Tip>
+
+                                    <PathIcon Width="16"
+                                              Height="16"
+                                              Margin="0"
+                                              Data="{x:Static suki:Icons.RefreshCircle}"
+                                              Foreground="{DynamicResource SukiLowText}" />
+                                </suki:TextResetButton>
+
+                                <ContentPresenter VerticalAlignment="Center"
+                                                  Content="{TemplateBinding suki:NumericUpDownExtensions.Unit}"
+                                                  FontSize="{TemplateBinding FontSize}"
+                                                  Foreground="{DynamicResource SukiLowText}"
+                                                  IsVisible="{TemplateBinding suki:NumericUpDownExtensions.Unit, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            </StackPanel>
                         </Grid>
 
                     </ButtonSpinner>

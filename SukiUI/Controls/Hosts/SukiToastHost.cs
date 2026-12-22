@@ -2,16 +2,22 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using SukiUI.ControlsAnimation;
 using SukiUI.Enums;
 using SukiUI.Helpers;
 using SukiUI.Toasts;
-using System;
-using System.Threading.Tasks;
 
 namespace SukiUI.Controls
 {
     public class SukiToastHost : ItemsControl
     {
+        private ISukiToastManager? _attachedManager;
+        private bool _isAttachedToLogicalTree;
+        private readonly SukiToastMotion _toastMotion;
+
+        public SukiToastHost() => _toastMotion = new SukiToastMotion(this);
         public static readonly StyledProperty<ISukiToastManager> ManagerProperty =
             AvaloniaProperty.Register<SukiToastHost, ISukiToastManager>(nameof(Manager));
 
@@ -41,6 +47,21 @@ namespace SukiUI.Controls
         {
             base.OnApplyTemplate(e);
             OnPositionChanged(Position);
+        }
+
+        protected override void OnAttachedToLogicalTree(LogicalTreeAttachmentEventArgs e)
+        {
+            base.OnAttachedToLogicalTree(e);
+            _isAttachedToLogicalTree = true;
+            if (Manager is { } manager)
+                AttachManagerEvents(manager);
+        }
+
+        protected override void OnDetachedFromLogicalTree(LogicalTreeAttachmentEventArgs e)
+        {
+            _isAttachedToLogicalTree = false;
+            DetachManagerEvents();
+            base.OnDetachedFromLogicalTree(e);
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -75,24 +96,32 @@ namespace SukiUI.Controls
         {
             if (sender is not SukiToastHost host)
                 throw new NullReferenceException("Dependency object is not of valid type " + nameof(SukiToastHost));
-            if (propChanged.OldValue is ISukiToastManager oldManager)
-                host.DetachManagerEvents(oldManager);
-            if (propChanged.NewValue is ISukiToastManager newManager)
-                host.AttachManagerEvents(newManager);
+            host.DetachManagerEvents();
+            if (!host._isAttachedToLogicalTree)
+                return;
+            if (propChanged.NewValue is ISukiToastManager manager)
+                host.AttachManagerEvents(manager);
         }
 
         private void AttachManagerEvents(ISukiToastManager newManager)
         {
+            if (ReferenceEquals(_attachedManager, newManager))
+                return;
+            DetachManagerEvents();
+            _attachedManager = newManager;
             newManager.OnToastQueued += ManagerOnToastQueued;
             newManager.OnToastDismissed += ManagerOnToastDismissed;
             newManager.OnAllToastsDismissed += ManagerOnAllToastsDismissed;
         }
 
-        private void DetachManagerEvents(ISukiToastManager oldManager)
+        private void DetachManagerEvents()
         {
-            oldManager.OnToastQueued -= ManagerOnToastQueued;
-            oldManager.OnToastDismissed -= ManagerOnToastDismissed;
-            oldManager.OnAllToastsDismissed -= ManagerOnAllToastsDismissed;
+            if (_attachedManager is null)
+                return;
+            _attachedManager.OnToastQueued -= ManagerOnToastQueued;
+            _attachedManager.OnToastDismissed -= ManagerOnToastDismissed;
+            _attachedManager.OnAllToastsDismissed -= ManagerOnAllToastsDismissed;
+            _attachedManager = null;
         }
 
         private void ManagerOnToastDismissed(object sender, SukiToastDismissedEventArgs args) =>
@@ -100,28 +129,42 @@ namespace SukiUI.Controls
 
         private void ManagerOnAllToastsDismissed(object sender, EventArgs e)
         {
-            foreach(var toast in Items)
-                ClearToast((ISukiToast)toast!);
+            foreach (var toast in Items.OfType<ISukiToast>().ToArray())
+                ClearToast(toast);
         }
 
         private void ManagerOnToastQueued(object sender, SukiToastQueuedEventArgs args)
         {
             if (MaxToasts <= 0) return;
-            var toast = args.Toast;
             Items.Add(args.Toast);
             Manager.EnsureMaximum(MaxToasts);
-            toast.AnimateShow();
+            if (args.Toast is SukiToast toast)
+                _toastMotion.PlayShow(toast);
+            else
+                args.Toast.AnimateShow();
         }
 
         private void ClearToast(ISukiToast toast)
         {
             if (Manager.IsDismissed(toast)) return;
-            toast.AnimateDismiss();
-            Task.Delay(300).ContinueWith(_ =>
+            if (toast is SukiToast suki)
             {
-                Items.Remove(toast);
-                ToastPool.Return((SukiToast)toast);
-            }, TaskScheduler.FromCurrentSynchronizationContext());
+                Dismiss(suki);
+            }
+            else
+            {
+                toast.AnimateDismiss();
+                DispatcherTimer.RunOnce(() => Items.Remove(toast), TimeSpan.FromMilliseconds(300));
+            }
+        }
+
+        // Removed only once the departure went to the end — never before.
+        private async void Dismiss(SukiToast toast)
+        {
+            if (!await _toastMotion.PlayDismiss(toast))
+                return;
+            Items.Remove(toast);
+            ToastPool.Return(toast);
         }
 
         static SukiToastHost()

@@ -7,7 +7,6 @@
              x:DataType="pages:TaskQueueViewModel"
              xmlns="https://github.com/avaloniaui"
              xmlns:binding="clr-namespace:MaaFramework.Binding;assembly=MaaFramework.Binding"
-             xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
              xmlns:converters="clr-namespace:MFAAvalonia.Helper.Converters"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:ex="clr-namespace:SukiUI.Extensions;assembly=SukiUI"
@@ -446,7 +445,7 @@
                                    VerticalAlignment="Center" />
                         <ComboBox Margin="8 0 0 0" Grid.Column="1" x:Name="ControllerComboBox"
                                   ex:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
-                                  IsEnabled="{calcBinding:Binding '!LockController and Idle',Source={x:Static helper:Instances.RootViewModel}}"
+                                  IsEnabled="{Binding CanChangeController, Source={x:Static helper:Instances.RootViewModel}}"
                                   ItemsSource="{Binding ControllerOptions}"
                                   SelectedItem="{Binding SelectedController, Mode=TwoWay}"
                                   MinWidth="120" VerticalAlignment="Center">
@@ -491,7 +490,7 @@
                     <!-- 右侧：连接设置 -->
                     <Grid x:Name="DeviceSelectorPanel" Grid.Column="3" HorizontalAlignment="Stretch"
                           MinWidth="200"
-                          IsVisible="{calcBinding:Binding 'CurrentController != maa:MaaControllerTypes.PlayCover'}">
+                          IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -539,25 +538,25 @@
                     <StackPanel x:Name="ConnectionButtonsPanel" Grid.Column="4" Orientation="Horizontal"
                                 VerticalAlignment="Center" Spacing="4">
                         <StackPanel.Resources>
-                            <markup:IfConditionConverter x:Key="ConnectedConditionConverter">
-                                <markup:IfConditionConverter.True>
+                            <suki:IfConditionConverter x:Key="ConnectedConditionConverter">
+                                <suki:IfConditionConverter.True>
                                     <Path Data="{StaticResource ConnectedGeometry}" Fill="LimeGreen"
                                           Height="11" Margin="3,2,4,0" Stretch="Uniform"
                                           ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.Connected}}" />
-                                </markup:IfConditionConverter.True>
-                                <markup:IfConditionConverter.False>
+                                </suki:IfConditionConverter.True>
+                                <suki:IfConditionConverter.False>
                                     <Path Data="{StaticResource UnconnectedGeometry}" Fill="Red"
                                           Height="16" Margin="3,3,4,0" Stretch="Uniform"
                                           ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.Unconnected}}"
                                           VerticalAlignment="Center" />
-                                </markup:IfConditionConverter.False>
-                            </markup:IfConditionConverter>
+                                </suki:IfConditionConverter.False>
+                            </suki:IfConditionConverter>
                         </StackPanel.Resources>
                         <Button Classes="BasicTight TaskQueueBasicTight"
                                 ClipToBounds="False"
                                 Command="{Binding CustomAdbCommand}"
                                   IsEnabled="{Binding CurrentInstanceIdle, Source={x:Static helper:Instances.RootViewModel}}"
-                                IsVisible="{calcBinding:Binding 'CurrentController == maa:MaaControllerTypes.Adb'}"
+                                IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Adb}}"
                                 Padding="0" ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.Custom}}">
                             <avalonia1:FluentIcon Height="18" Icon="DesktopEdit" IconSize="Size16"
                                                   IconVariant="Regular" />
@@ -565,7 +564,7 @@
                         <Button Classes="BasicTight TaskQueueBasicTight"
                                 Command="{Binding EditPlayCoverCommand}"
                                 IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                                IsVisible="{calcBinding:Binding 'CurrentController == maa:MaaControllerTypes.PlayCover'}"
+                                IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
                                 Padding="0"
                                 ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.EditControllerConfiguration}}">
                             <avalonia1:FluentIcon Height="18" Icon="DesktopEdit" IconSize="Size16"
@@ -593,7 +592,7 @@
                                 IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                                 Padding="0"
                                 Width="24"
-                                IsVisible="{calcBinding:Binding 'CurrentController != maa:MaaControllerTypes.PlayCover'}"
+                                IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
                                 Height="24"
                                 HorizontalContentAlignment="Center"
                                 VerticalContentAlignment="Center"
@@ -832,7 +831,7 @@
                                        VerticalAlignment="Center" />
                             <ComboBox Margin="8 0 0 0" Grid.Column="1"
                                       ex:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
-                                  IsEnabled="{calcBinding:Binding '!LockController and CurrentInstanceIdle',Source={x:Static helper:Instances.RootViewModel}}"
+                                  IsEnabled="{Binding CanChangeCurrentController, Source={x:Static helper:Instances.RootViewModel}}"
                                       ItemsSource="{Binding ControllerOptions}"
                                       SelectedItem="{Binding SelectedController, Mode=TwoWay}"
                                       MinWidth="120" VerticalAlignment="Center">
@@ -880,7 +879,7 @@
 
                         <Grid x:Name="DeviceSelectorPanelCompact" Grid.Column="2" HorizontalAlignment="Stretch"
                               MinWidth="200"
-                              IsVisible="{calcBinding:Binding 'CurrentController != maa:MaaControllerTypes.PlayCover'}"
+                              IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
                               ColumnDefinitions="Auto,*">
                             <TextBlock Grid.Column="0"
                                        FontSize="12" Margin="8 0"
@@ -925,25 +924,25 @@
                         <StackPanel x:Name="ConnectionButtonsPanelCompact" Grid.Column="3" Orientation="Horizontal"
                                     VerticalAlignment="Center" Spacing="4">
                             <StackPanel.Resources>
-                                <markup:IfConditionConverter x:Key="ConnectedConditionConverterCompact">
-                                    <markup:IfConditionConverter.True>
+                                <suki:IfConditionConverter x:Key="ConnectedConditionConverterCompact">
+                                    <suki:IfConditionConverter.True>
                                         <Path Data="{StaticResource ConnectedGeometry}" Fill="LimeGreen"
                                               Height="11" Margin="3,2,4,0" Stretch="Uniform"
                                               ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.Connected}}" />
-                                    </markup:IfConditionConverter.True>
-                                    <markup:IfConditionConverter.False>
+                                    </suki:IfConditionConverter.True>
+                                    <suki:IfConditionConverter.False>
                                         <Path Data="{StaticResource UnconnectedGeometry}" Fill="Red"
                                               Height="16" Margin="3,3,4,0" Stretch="Uniform"
                                               ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.Unconnected}}"
                                               VerticalAlignment="Center" />
-                                    </markup:IfConditionConverter.False>
-                                </markup:IfConditionConverter>
+                                    </suki:IfConditionConverter.False>
+                                </suki:IfConditionConverter>
                             </StackPanel.Resources>
                             <Button Classes="BasicTight TaskQueueBasicTight"
                                     ClipToBounds="False"
                                     Command="{Binding CustomAdbCommand}"
                                     IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                                    IsVisible="{calcBinding:Binding 'CurrentController == maa:MaaControllerTypes.Adb'}"
+                                    IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Adb}}"
                                     Padding="0" ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.Custom}}">
                                 <avalonia1:FluentIcon Height="18" Icon="DesktopEdit" IconSize="Size16"
                                                       IconVariant="Regular" />
@@ -951,7 +950,7 @@
                             <Button Classes="BasicTight TaskQueueBasicTight"
                                     Command="{Binding EditPlayCoverCommand}"
                                     IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                                    IsVisible="{calcBinding:Binding 'CurrentController == maa:MaaControllerTypes.PlayCover'}"
+                                    IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
                                     Padding="0"
                                     ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.EditControllerConfiguration}}">
                                 <avalonia1:FluentIcon Height="18" Icon="DesktopEdit" IconSize="Size16"
@@ -979,7 +978,7 @@
                                     IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                                     Padding="0"
                                     Width="24"
-                                    IsVisible="{calcBinding:Binding 'CurrentController != maa:MaaControllerTypes.PlayCover'}"
+                                    IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
                                     Height="24"
                                     HorizontalContentAlignment="Center"
                                     VerticalContentAlignment="Center"
@@ -1037,7 +1036,7 @@
                         <RadioButton FontSize="11" FontWeight="Bold"
                                      Classes="Inner"
                                      GroupName="SettingA"
-                                     IsChecked="{calcBinding:Binding '!IsCommon'}">
+                                     IsChecked="{Binding !IsCommon}">
                             <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.AdvancedSetting}}" />
                         </RadioButton>
                     </StackPanel>
@@ -1049,10 +1048,10 @@
                               OpacityMask="{Binding (extensions:ScrollViewerExtensions.EdgeFadeMask), ElementName=SettingsContent}"
                               extensions:ScrollViewerExtensions.EnableEdgeFade="True">
                     <Grid>
-                        <StackPanel IsVisible="{calcBinding:Binding 'IsCommon'}"
+                        <StackPanel IsVisible="{Binding IsCommon}"
                                     x:Name="CommonOptionSettings"
                                     Orientation="Vertical" />
-                        <StackPanel IsVisible="{calcBinding:Binding '!IsCommon'}"
+                        <StackPanel IsVisible="{Binding !IsCommon}"
                                     x:Name="AdvancedOptionSettings"
                                     Orientation="Vertical" />
                     </Grid>
@@ -1744,7 +1743,7 @@
         <!--                                     </RadioButton> -->
         <!--                                     <RadioButton FontSize="11" FontWeight="Bold" Classes="Inner" -->
         <!--                                                  GroupName="PopupSettingA" -->
-        <!--                                                  IsChecked="{calcBinding:Binding '!IsCommon'}"> -->
+        <!--                                                  IsChecked="{Binding !IsCommon}"> -->
         <!--                                         <TextBlock -->
         <!--                                             Text="{markup:I18n {x:Static helper:LangKeys.AdvancedSetting}}" /> -->
         <!--                                     </RadioButton> -->
@@ -1753,9 +1752,9 @@
         <!--                         </suki:GroupBox.Header> -->
         <!-- -->
         <!--                         <Grid> -->
-        <!--                             <StackPanel IsVisible="{calcBinding:Binding 'IsCommon'}" -->
+        <!--                             <StackPanel IsVisible="{Binding IsCommon}" -->
         <!--                                         x:Name="PopupCommonOptionSettings" Orientation="Vertical" /> -->
-        <!--                             <StackPanel IsVisible="{calcBinding:Binding '!IsCommon'}" -->
+        <!--                             <StackPanel IsVisible="{Binding !IsCommon}" -->
         <!--                                         x:Name="PopupAdvancedOptionSettings" Orientation="Vertical" /> -->
         <!--                         </Grid> -->
         <!--                     </suki:GroupBox> -->

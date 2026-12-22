@@ -43,25 +43,21 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Avalonia" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Themes.Simple" Version="11.3.12" />
-        <PackageReference Include="AvaloniaEdit.TextMate" Version="11.4.1" />
-        <PackageReference Include="AvaloniaExtensions.Axaml" Version="11.3.12.1" />
+        <PackageReference Include="Avalonia" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(MfaDataGridVersion)" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Fonts.Inter" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Themes.Simple" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="AvaloniaEdit.TextMate" Version="$(MfaAvaloniaEditVersion)" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
-        <PackageReference Include="Avalonia.Xaml.Interactions" Version="11.3.0.6" />
-        <PackageReference Include="Avalonia.Xaml.Interactivity" Version="11.3.0.6" />
-        <!--Condition below is needed to remove Avalonia.Diagnostics package from build output in Release configuration.-->
-        <PackageReference Condition="'$(Configuration)' == 'Debug'" Include="Avalonia.Diagnostics" Version="11.3.12" />
-        <PackageReference Include="CalcBindingAva" Version="2.5.3" />
+        <PackageReference Include="Xaml.Behaviors.Interactions" Version="$(MfaBehaviorsVersion)" />
+        <PackageReference Include="Xaml.Behaviors.Interactivity" Version="$(MfaBehaviorsVersion)" />
         <PackageReference Include="CrossPlatformProtectedData" Version="1.0.3" />
-        <PackageReference Include="Lang.Avalonia" Version="11.3.12.1" />
+        <PackageReference Include="Lang.Avalonia" Version="12.1.2.15" />
         <PackageReference Include="Maa.AgentBinary" Version="1.2.0" />
         <PackageReference Include="Maa.Framework" Version="5.10.0" />
-        <PackageReference Include="Maa.Framework.Runtimes" Version="5.14.3" />
+        <PackageReference Include="Maa.Framework.Runtimes" Version="6.0.0" />
         <PackageReference Include="MailKit" Version="4.14.1" />
         <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="5.0.0" />
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
@@ -75,7 +71,7 @@
         <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.1" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.1" />
         <PackageReference Include="NETCore.Encrypt" Version="2.1.1" />
-        <PackageReference Include="Newtonsoft.Json" Version="13.0.5-beta1" />
+        <PackageReference Include="Newtonsoft.Json" Version="14.0.1-beta2" />
         <PackageReference Include="runtime.native.System.Net.Http" Version="4.3.1" />
         <PackageReference Include="Semver" Version="3.0.0" />
         <PackageReference Include="Serilog" Version="4.3.1-dev-02373" />
@@ -84,7 +80,7 @@
         <PackageReference Include="Sentry" Version="6.8.0" />
         <PackageReference Include="SharpCompress" Version="0.42.1" />
         <PackageReference Include="SharpHook" Version="7.1.1" Condition="'$(TargetFramework)' == 'net10.0'" />
-        <PackageReference Include="SkiaSharp" Version="3.119.1" />
+        <PackageReference Include="SkiaSharp" Version="$(MfaSkiaSharpVersion)" />
         <PackageReference Include="SoundFlow" Version="1.4.0" />
         <PackageReference Include="System.Linq.Dynamic.Core" Version="1.7.1" />
         <PackageReference Include="System.Management" Version="10.0.0" />

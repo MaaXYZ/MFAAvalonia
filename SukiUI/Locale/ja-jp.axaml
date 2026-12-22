@@ -32,4 +32,7 @@
     <x:String x:Key="STRING_SETTINGS_TOPNAV_SCROLL_RIGHT_TIP">右へスクロール</x:String>
 
     <x:String x:Key="STRING_IMAGE_VIEWER">画像ビューア</x:String>
+    <x:String x:Key="STRING_BUTTON_CLEAR">クリア</x:String>
+    <x:String x:Key="STRING_BUTTON_DEFAULT">既定値</x:String>
+    <x:String x:Key="STRING_BUTTON_RESET_TO">リセット先</x:String>
 </ResourceDictionary>

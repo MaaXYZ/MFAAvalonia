@@ -1,6 +1,7 @@
 ﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:converters="clr-namespace:Avalonia.Controls.Converters;assembly=Avalonia.Controls"
+                    xmlns:animations="clr-namespace:SukiUI.ControlsAnimation"
                     xmlns:suki="https://github.com/kikipoulet/SukiUI"
                     xmlns:system="clr-namespace:System;assembly=netstandard">
     <!--  Add Resources Here  -->
@@ -207,7 +208,7 @@
                         Background="Transparent">
                     <Path x:Name="PART_GlyphElement"
                           Height="10"
-                          HorizontalAlignment="Center" 
+                          HorizontalAlignment="Center"
                           VerticalAlignment="Center"
                           Data="{DynamicResource PasswordBoxRevealButtonData}"
                           Fill="{DynamicResource SukiDisabledText}"
@@ -231,6 +232,7 @@
         <Setter Property="Background" Value="{DynamicResource SukiGlassCardBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
         <Setter Property="SelectionBrush" Value="{DynamicResource SukiPrimaryColor75}" />
+        <Setter Property="animations:SukiTypingMotion.Enable" Value="True" />
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="Padding" Value="6,8,5,6" />
         <Setter Property="ContextFlyout" Value="{StaticResource DefaultTextBoxContextFlyout}" />
@@ -345,6 +347,8 @@
                                             Spacing="{StaticResource SukiTextBoxElementSpacing}">
                                     <StackPanel.IsVisible>
                                         <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                            <TemplateBinding Converter="{x:Static ObjectConverters.IsNotNull}" Property="suki:TextBoxExtensions.ResetText" />
+                                            <TemplateBinding Converter="{x:Static ObjectConverters.IsNotNull}" Property="suki:TextBoxExtensions.Unit" />
                                             <TemplateBinding Property="suki:TextBoxExtensions.AddDeleteButton" />
                                             <TemplateBinding Converter="{x:Static ObjectConverters.IsNotNull}"
                                                              Property="InnerRightContent" />
@@ -352,6 +356,23 @@
                                         </MultiBinding>
                                     </StackPanel.IsVisible>
 
+                                    <suki:TextResetButton VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                          Cursor="Hand"
+                                                          IsVisible="{TemplateBinding suki:TextBoxExtensions.ResetText, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                          DefaultText="{TemplateBinding suki:TextBoxExtensions.ResetText}"
+                                                          Text="{TemplateBinding Text, Mode=TwoWay}">
+                                        <ToolTip.Tip>
+                                            <MultiBinding StringFormat="{}{0}: {1}">
+                                                <DynamicResource ResourceKey="STRING_BUTTON_RESET_TO" />
+                                                <TemplateBinding Property="suki:TextBoxExtensions.ResetText" />
+                                            </MultiBinding>
+                                        </ToolTip.Tip>
+                                        <PathIcon Width="16"
+                                                  Height="16"
+                                                  Margin="0"
+                                                  Data="{x:Static suki:Icons.RefreshCircle}"
+                                                  Foreground="{DynamicResource SukiLowText}" />
+                                    </suki:TextResetButton>
                                     <suki:TextEraserButton
                                         VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                         Cursor="Hand" Margin="0 -5 0 -5"
@@ -370,10 +391,21 @@
                                                       IsVisible="{TemplateBinding InnerRightContent, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
                                     <DataValidationErrors />
+                                    <ContentPresenter VerticalAlignment="Center"
+                                                      Content="{TemplateBinding suki:TextBoxExtensions.Unit}"
+                                                      FontSize="{TemplateBinding FontSize}"
+                                                      Foreground="{DynamicResource SukiLowText}"
+                                                      IsVisible="{TemplateBinding suki:TextBoxExtensions.Unit, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                 </StackPanel>
                             </Grid>
                         </DockPanel>
                     </suki:GlassCard>
+                    <Border Name="PART_TypingGlow"
+                            IsHitTestVisible="False"
+                            BorderBrush="{DynamicResource SukiPrimaryColor}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Opacity="{TemplateBinding suki:TextBoxExtensions.TypingIntensity}" />
                 </Panel>
             </ControlTemplate>
         </Setter>
@@ -382,6 +414,9 @@
             <Setter Property="Background" Value="{DynamicResource SukiLightBorderBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SukiLightBorderBrush}" />
             <Style Selector="^ /template/ suki|GlassCard#PART_GlassBorder">
+                <Setter Property="BorderThickness" Value="0" />
+            </Style>
+            <Style Selector="^ /template/ Border#PART_TypingGlow">
                 <Setter Property="BorderThickness" Value="0" />
             </Style>
             <Style Selector="^ /template/ Panel#PART_RootPanel">

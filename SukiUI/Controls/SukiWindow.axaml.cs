@@ -968,7 +968,7 @@ public class SukiWindow : Window, IDisposable
             // The native hook can still receive messages while a template is being
             // replaced or the window is closing. IsVisible remains true briefly after
             // the button has left the visual tree, where PointToScreen would throw.
-            if (!maximize.IsVisible || maximize.GetVisualRoot() is not { } buttonRoot ||
+            if (!maximize.IsVisible || TopLevel.GetTopLevel(maximize) is not { } buttonRoot ||
                 !ReferenceEquals(buttonRoot, this))
                 return 0;
 

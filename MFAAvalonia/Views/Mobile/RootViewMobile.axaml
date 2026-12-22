@@ -2,7 +2,6 @@
     x:Class="MFAAvalonia.Views.Mobile.RootViewMobile"
     x:DataType="windows:RootViewModel"
     xmlns="https://github.com/avaloniaui"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extensions="clr-namespace:MFAAvalonia.Extensions"
     xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent.Markup;assembly=FluentIcons.Avalonia.Fluent"

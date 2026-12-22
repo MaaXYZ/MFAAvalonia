@@ -13,7 +13,6 @@
     x:Class="MFAAvalonia.Views.Windows.RootView"
     x:DataType="windows:RootViewModel"
     xmlns="https://github.com/avaloniaui"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:converters="clr-namespace:MFAAvalonia.Helper.Converters"
     xmlns:avaConverters="clr-namespace:Avalonia.Data.Converters;assembly=Avalonia.Base"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -176,7 +175,7 @@
                 <!--     </MultiBinding> -->
                 <!-- </TextBlock.Text> -->
             </TextBlock>
-            <TextBlock VerticalAlignment="Center" IsVisible="{calcBinding:Binding '!IsCustomTitleVisible' }"
+            <TextBlock VerticalAlignment="Center" IsVisible="{Binding !IsCustomTitleVisible}"
                        FontSize="13" Text="{markup:I18n {x:Static helper:LangKeys.AppTitle}}" IsHitTestVisible="False"
                        FontWeight="Bold" />
 

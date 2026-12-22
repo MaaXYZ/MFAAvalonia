@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -66,15 +65,7 @@ public class SukiSideMenuItem : TreeViewItem
     {
         base.OnApplyTemplate(e);
 
-        // _border = e.NameScope.Get<Border>("PART_Border");
-        //
-        // if (e.NameScope.Get<ContentPresenter>("PART_AltDisplay") is { } contentControl)
-        // {
-        //     if (Header is not null || Icon is not null)
-        //     {
-        //         contentControl.IsVisible = false;
-        //     }
-        // }
+        _border = e.NameScope.Find<Border>("PART_Border");
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -121,7 +112,7 @@ public class SukiSideMenuItem : TreeViewItem
             e.InitialPressMouseButton is MouseButton.Left or MouseButton.Right)
         {
             var point = e.GetCurrentPoint(this);
-            var settings = TopLevel.GetTopLevel(e.Source as Visual)?.PlatformSettings;
+            var settings = Application.Current?.PlatformSettings;
             var tapSize = settings?.GetTapSize(point.Pointer.Type) ?? new Size(4, 4);
             var tapRect = new Rect(_pointerDownPoint, new Size())
                 .Inflate(new Thickness(tapSize.Width, tapSize.Height));

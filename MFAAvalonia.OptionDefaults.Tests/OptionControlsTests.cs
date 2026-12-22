@@ -22,12 +22,12 @@ using Xunit;
 
 namespace MFAAvalonia.OptionDefaults.Tests;
 
-public sealed class OptionControlsTestSession : IDisposable
+public sealed class OptionControlsTestSession : IAsyncDisposable
 {
     public HeadlessUnitTestSession Session { get; } =
         HeadlessUnitTestSession.StartNew(typeof(OptionControlsTestApplication));
 
-    public void Dispose() => Session.Dispose();
+    public ValueTask DisposeAsync() => Session.DisposeAsync();
 }
 
 public partial class OptionControlsTests(OptionControlsTestSession fixture) : IClassFixture<OptionControlsTestSession>

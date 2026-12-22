@@ -43,18 +43,12 @@ internal sealed class LanguageChangedNotifier : INotifyPropertyChanged
 /// <summary>
 /// MultiBinding 基类，保护 Converter 属性为只读
 /// </summary>
-public abstract class MultiBindingExtensionBase : MultiBinding
+public abstract class MultiBindingExtensionBase
 {
-    public new IMultiValueConverter? Converter
-    {
-        get => base.Converter;
-        protected set
-        {
-            base.Converter = base.Converter == null
-                ? value
-                : throw new InvalidOperationException($"The {GetType().Name}.Converter property is readonly.");
-        }
-    }
+    protected MultiBinding BindingGroup { get; } = new() { Mode = BindingMode.OneWay };
+
+    public BindingBase ToBinding() => BindingGroup;
+    public static implicit operator BindingBase(MultiBindingExtensionBase value) => value.ToBinding();
 }
 
 /// <summary>
@@ -113,12 +107,11 @@ public class ResourceBinding : MultiBindingExtensionBase
 
     private void Initialize(object? key)
     {
-        Mode = BindingMode.OneWay;
-        Converter = new ResourceBindingConverter(this);
+        BindingGroup.Converter = new ResourceBindingConverter(this);
         _key = key;
 
         // 绑定到 LanguageChangedNotifier.Version，当语言切换时触发更新
-        Bindings.Add(new Binding
+        BindingGroup.Bindings.Add(new Binding
         {
             Source = LanguageChangedNotifier.Instance,
             Path = nameof(LanguageChangedNotifier.Version)
@@ -127,11 +120,11 @@ public class ResourceBinding : MultiBindingExtensionBase
         // 绑定 Key 值
         if (key is BindingBase bindingBase)
         {
-            Bindings.Add(bindingBase);
+            BindingGroup.Bindings.Add(bindingBase);
         }
         else
         {
-            Bindings.Add(new Binding
+            BindingGroup.Bindings.Add(new Binding
             {
                 Source = key
             });
@@ -191,11 +184,10 @@ public class ResourceBindingWithFallback : MultiBindingExtensionBase
 
     public ResourceBindingWithFallback()
     {
-        Mode = BindingMode.OneWay;
-        Converter = new ResourceBindingWithFallbackConverter(this);
+        BindingGroup.Converter = new ResourceBindingWithFallbackConverter(this);
 
         // 绑定到 LanguageChangedNotifier.Version，当语言切换时触发更新
-        Bindings.Add(new Binding
+        BindingGroup.Bindings.Add(new Binding
         {
             Source = LanguageChangedNotifier.Instance,
             Path = nameof(LanguageChangedNotifier.Version)
@@ -235,18 +227,18 @@ public class ResourceBindingWithFallback : MultiBindingExtensionBase
     {
         _displayName = value;
         // 确保 DisplayName 绑定在索引 1 的位置（索引 0 是 LanguageChangedNotifier.Version）
-        while (Bindings.Count < 2)
+        while (BindingGroup.Bindings.Count < 2)
         {
-            Bindings.Add(new Binding { Source = null });
+            BindingGroup.Bindings.Add(new Binding { Source = null });
         }
 
         if (value is BindingBase bindingBase)
         {
-            Bindings[1] = bindingBase;
+            BindingGroup.Bindings[1] = bindingBase;
         }
         else
         {
-            Bindings[1] = new Binding { Source = value };
+            BindingGroup.Bindings[1] = new Binding { Source = value };
         }
     }
 
@@ -254,31 +246,21 @@ public class ResourceBindingWithFallback : MultiBindingExtensionBase
     {
         _fallbackName = value;
         // 确保 FallbackName 绑定在索引 2 的位置
-        while (Bindings.Count < 3)
+        while (BindingGroup.Bindings.Count < 3)
         {
-            Bindings.Add(new Binding { Source = null });
+            BindingGroup.Bindings.Add(new Binding { Source = null });
         }
 
         if (value is BindingBase bindingBase)
         {
-            Bindings[2] = bindingBase;
+            BindingGroup.Bindings[2] = bindingBase;
         }
         else
         {
-            Bindings[2] = new Binding { Source = value };
+            BindingGroup.Bindings[2] = new Binding { Source = value };
         }
     }
 
-    /// <summary>
-    /// 提供标记扩展的值（用于 XAML 解析）
-    /// </summary>
-    public object ProvideValue(IServiceProvider serviceProvider) => this;
-
-    /// <summary>
-    /// 转换为 IBinding（用于 C# 代码中的 Bind 方法，实际上直接返回 this）
-    /// </summary>
-
-    public IBinding ToBinding() => this;
 }
 
 public class ResourceBindingExtension : MarkupExtension
@@ -294,7 +276,7 @@ public class ResourceBindingExtension : MarkupExtension
         get => _displayName;
         set => _displayName = value;
     }
-    public override object ProvideValue(IServiceProvider serviceProvider) => new ResourceBinding(_displayName);
+    public override object ProvideValue(IServiceProvider serviceProvider) => new ResourceBinding(_displayName).ToBinding();
 }
 
 public class ResourceBindingWithFallbackExtension : MarkupExtension
@@ -326,7 +308,7 @@ public class ResourceBindingWithFallbackExtension : MarkupExtension
         var resolvedDisplayName = ResolveValue(_displayName, serviceProvider);
         var resolvedFallbackName = ResolveValue(_fallbackName, serviceProvider);
         
-        return new ResourceBindingWithFallback(resolvedDisplayName, resolvedFallbackName);
+        return new ResourceBindingWithFallback(resolvedDisplayName, resolvedFallbackName).ToBinding();
     }
 
     private static object? ResolveValue(object? value, IServiceProvider serviceProvider)

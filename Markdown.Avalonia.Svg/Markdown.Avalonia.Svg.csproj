@@ -21,9 +21,9 @@
     <NoWarn>CS0618;CS8602;CS8618;NETSDK1206;CS8524;CS8604;CS0067;CS0219;CS0612;CS8629;CS8619</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.3.12" />
-    <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
-    <PackageReference Include="Svg.Controls.Skia.Avalonia" Version="11.3.9.2" />
+    <PackageReference Include="Avalonia" Version="$(MfaAvaloniaVersion)" />
+    <PackageReference Include="Avalonia.Skia" Version="$(MfaAvaloniaVersion)" />
+    <PackageReference Include="Svg.Controls.Skia.Avalonia" Version="$(MfaAvaloniaSvgVersion)" />
   </ItemGroup>
 
   <ItemGroup>

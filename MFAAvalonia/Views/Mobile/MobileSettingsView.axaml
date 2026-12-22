@@ -36,7 +36,7 @@
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-                        <TextBox x:Name="InstanceNameEditor" Watermark="Configuration name" />
+                        <TextBox x:Name="InstanceNameEditor" PlaceholderText="Configuration name" />
                         <Button Grid.Column="1" Width="42" Padding="0" Click="RenameInstance">
                             <fluent:FluentIcon Icon="Save" IconSize="Size20" />
                         </Button>

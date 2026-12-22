@@ -22,7 +22,6 @@ env:
   P4A_ENTRYPOINT: agent/main.py
   P4A_REF: v2026.05.09
   P4A_NDK_VERSION: 28.2.13676358
-  AVALONIA_VERSION: 11.3.13
 
 concurrency:
   group: android-${{ github.ref }}
@@ -198,13 +197,14 @@ jobs:
           import os
           import xml.etree.ElementTree as ET
 
-          avalonia_version = os.environ["AVALONIA_VERSION"]
+          props = ET.parse("mfa-source/Directory.Build.props")
+          avalonia_version = props.findtext(".//{*}MfaAvaloniaVersion")
+          if not avalonia_version or not avalonia_version.startswith("12."):
+              raise RuntimeError("Expected Avalonia 12 in Directory.Build.props")
           avalonia_package_names = {
               "Avalonia",
               "Avalonia.Android",
               "Avalonia.Controls.ColorPicker",
-              "Avalonia.Controls.DataGrid",
-              "Avalonia.Diagnostics",
               "Avalonia.Fonts.Inter",
               "Avalonia.Themes.Fluent",
               "Avalonia.Themes.Simple",
@@ -303,12 +303,6 @@ jobs:
             mfa-source/workflows/android/mfa_android_agent.py
           grep -F 'protected override AutomationPeer OnCreateAutomationPeer() => new PreviewHostAutomationPeer(this);' \
             mfa-source/MFAAvalonia.Android/AndroidVirtualDisplayPreviewHost.cs
-          if grep -E 'Include="Avalonia([."]|$).*Version="11\.3\.12"' \
-            mfa-source/MFAAvalonia/MFAAvalonia.csproj \
-            mfa-source/MFAAvalonia.Android/MFAAvalonia.Android.csproj; then
-            echo "[ERR] Avalonia 11.3.12 remains in MFA projects"
-            exit 1
-          fi
 
       - name: Resolve APK metadata
         id: metadata

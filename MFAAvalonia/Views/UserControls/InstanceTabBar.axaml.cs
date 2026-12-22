@@ -77,7 +77,7 @@ public partial class InstanceTabBar : UserControl
             // 模板应用后，将 PART_AddItemButton 设为预设菜单 Popup 的 PlacementTarget
             tabsControl.TemplateApplied += (_, _) =>
             {
-                var addBtn = tabsControl.GetTemplateChildren()
+                var addBtn = tabsControl.GetTemplateDescendants()
                     .OfType<Button>()
                     .FirstOrDefault(b => b.Name == "PART_AddItemButton");
                 var popup = this.FindControl<Popup>("PresetMenuPopup");

@@ -96,7 +96,7 @@
                     <TextBox
                         DockPanel.Dock="Right" MaxHeight="40"
                         Text="{Binding NewConfigurationName, UpdateSourceTrigger=PropertyChanged}"
-                        Watermark="{markup:I18n {x:Static helper:LangKeys.NewConfigName}}"
+                        PlaceholderText="{markup:I18n {x:Static helper:LangKeys.NewConfigName}}"
                         Width="215">
                         <TextBox.KeyBindings>
                             <KeyBinding Command="{Binding AddConfigurationCommand}" Gesture="Enter" />

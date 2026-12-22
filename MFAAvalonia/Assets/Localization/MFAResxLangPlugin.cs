@@ -86,7 +86,7 @@ public class MFAResxLangPlugin : ILangPlugin
     public List<LocalizationLanguage>? GetLanguages() =>
         throw new NotSupportedException("This plugin does not support the current interface for the time being.");
 
-    public string? GetResource(string key, string? cultureName = null)
+    public string GetResource(string key, string? cultureName = null)
     {
         lock (_resourceLock)
         {

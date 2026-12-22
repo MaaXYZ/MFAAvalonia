@@ -1,0 +1,310 @@
+using System;
+using System.ComponentModel;
+using System.Globalization;
+using System.Threading.Tasks;
+using System.Linq;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using SukiUI;
+using SukiUI.Controls;
+using SukiUI.Dialogs;
+using SukiUI.Enums;
+using SukiUI.Extensions;
+using SukiUI.Models;
+using SukiUI.MessageBox;
+using SukiUI.Controls.Touch;
+using SukiUI.Controls.Touch.MobileNumberPicker;
+using SukiUI.Theme;
+using SukiUI.Toasts;
+using Xunit;
+
+namespace MFAAvalonia.Background.Tests;
+
+[CollectionDefinition(nameof(SukiCompatibilityTests), DisableParallelization = true)]
+public sealed class SukiCompatibilityCollection;
+
+[Collection(nameof(SukiCompatibilityTests))]
+public class SukiCompatibilityTests
+{
+    [AvaloniaFact]
+    public void SukiThemeKeepsCustomColorsAndMfaLocalesAcrossDensityChanges() => WithSuki((theme, window) =>
+    {
+        var custom = new SukiColorTheme("MFA", Colors.Coral, Colors.Teal);
+        theme.AddColorTheme(custom);
+        theme.ChangeColorTheme(custom);
+        theme.ChangeBaseTheme(ThemeVariant.Dark);
+        var button = new Button { Content = "Test" };
+        var card = new GlassCard { Content = button, Classes = { "LiquidBorder" } };
+        window.Content = card;
+        window.Show();
+        var border = card.GetVisualDescendants().OfType<GlassCardBorder>().Single();
+        Assert.True(border.UseDarkBorder);
+        theme.ChangeBaseTheme(ThemeVariant.Light);
+        Assert.False(border.UseDarkBorder);
+        Assert.Equal(new Thickness(20, 4), button.Padding);
+        theme.ChangeCompactness(SukiCompactness.SuperCompact);
+        Assert.NotEqual(new Thickness(20, 4), button.Padding);
+        theme.ChangeCompactness(SukiCompactness.Normal);
+        Assert.Equal(new Thickness(20, 4), button.Padding);
+        Assert.Same(custom, theme.ActiveColorTheme);
+        Assert.Equal(Colors.Coral, Application.Current!.Resources["SukiPrimaryColor"]);
+        foreach (var name in new[] { "zh-CN", "zh-Hant", "ko-KR", "ja-JP", "en-US" })
+        {
+            theme.Locale = CultureInfo.GetCultureInfo(name);
+            Assert.Equal(name, theme.Locale.Name);
+            Assert.IsType<string>(theme.Resources["STRING_IMAGE_VIEWER"]);
+            Assert.IsType<string>(theme.Resources["STRING_BUTTON_RESET_TO"]);
+        }
+        theme.ChangeColorTheme(SukiColor.Blue);
+        theme.RemoveColorTheme(custom);
+        Assert.DoesNotContain(custom, theme.ColorThemes);
+        Assert.Same(SukiTheme.DefaultColorThemes[SukiColor.Blue], theme.ActiveColorTheme);
+    });
+
+    [AvaloniaFact]
+    public void SukiTemplatesSupportResetAndSearchInTheSameWindow() => WithSuki((_, window) =>
+    {
+        var input = new TextBox { Text = "changed" };
+        TextBoxExtensions.SetResetText(input, "original");
+        TextBoxExtensions.SetUnit(input, "ms");
+        var number = new NumericUpDown { Value = 12 };
+        NumericUpDownExtensions.SetPrefix(number, "N:");
+        NumericUpDownExtensions.SetResetText(number, "5");
+        var combo = new ComboBox { ItemsSource = new[] { "Alpha", "Beta" } };
+        ComboBoxExtensions.SetCanSearch(combo, true);
+        var steps = new VerticalStepper { Steps = new[] { new VerticalStepItem("One"), new VerticalStepItem("Two") } };
+        window.Content = new StackPanel { Children = { input, combo, number, new CheckBox(), new ToggleSwitch(), steps } };
+        window.Show();
+        window.UpdateLayout();
+        var reset = Assert.Single(input.GetVisualDescendants().OfType<TextResetButton>());
+        reset.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Button")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("original", input.Text);
+        var editor = number.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_TextBox");
+        Assert.Equal("N:", TextBoxExtensions.GetPrefix(editor));
+        var numberReset = number.GetVisualDescendants().OfType<TextResetButton>().Single(b => b.IsVisible);
+        numberReset.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Button")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("5", number.Text);
+        Assert.NotEmpty(steps.GetVisualDescendants().OfType<VerticalStepperItem>());
+        combo.IsDropDownOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+        var search = popup.Child!.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_SearchBox");
+        search.Text = "Beta";
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(combo.ContainerFromIndex(0)!.IsVisible);
+        Assert.True(combo.ContainerFromIndex(1)!.IsVisible);
+        combo.IsDropDownOpen = false;
+        ComboBoxExtensions.SetCanSearch(combo, false);
+    });
+
+    [AvaloniaFact]
+    public void SukiDialogDoesNotInterceptInputAfterDismissal() => WithSuki((_, window) =>
+    {
+        var manager = new SukiDialogManager();
+        var host = new SukiDialogHost { Manager = manager };
+        window.Hosts.Add(host);
+        window.Show();
+        window.UpdateLayout();
+        var root = host.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "PART_Root");
+        Assert.False(root.IsHitTestVisible);
+        var dialog = new SukiDialog { Content = "Test" };
+        Assert.Equal(SukiDialogBackgroundStyle.Flat, dialog.BackgroundStyle);
+        Assert.True(manager.TryShowDialog(dialog));
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(root.IsHitTestVisible);
+        var flat = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_FlatBackground");
+        var glass = dialog.GetVisualDescendants().OfType<GlassCard>().Single(c => c.Name == "PART_DialogGlass");
+        Assert.True(flat.IsVisible);
+        Assert.False(glass.IsVisible);
+        dialog.BackgroundStyle = SukiDialogBackgroundStyle.Blur;
+        Assert.False(flat.IsVisible);
+        Assert.True(glass.IsVisible);
+        Assert.True(manager.TryDismissDialog(dialog));
+        Assert.False(root.IsHitTestVisible);
+        Assert.True(manager.TryShowDialog(dialog));
+        Assert.True(root.IsHitTestVisible);
+        manager.DismissDialog();
+        Assert.False(root.IsHitTestVisible);
+    });
+
+    [AvaloniaFact]
+    public void AnimatedTemplatesAreOptIn() => WithSuki((_, window) =>
+    {
+        var animated = new CheckBox { Classes = { "Animated" }, IsChecked = true };
+        var ordinary = new CheckBox { IsChecked = true };
+        var tabs = new TabControl { Classes = { "Animated" } };
+        tabs.Items.Add(new TabItem { Header = "One" });
+        tabs.Items.Add(new TabItem { Header = "Two" });
+        window.Content = new StackPanel { Children = { animated, ordinary, tabs } };
+        window.Show();
+        window.UpdateLayout();
+        Assert.Single(animated.GetVisualDescendants().OfType<CheckStroke>());
+        Assert.Empty(ordinary.GetVisualDescendants().OfType<CheckStroke>());
+        Assert.Contains(tabs.GetVisualDescendants(), v => v is Panel { Name: "PART_Indicator" });
+        Assert.Contains(tabs.GetVisualDescendants(), v => v is Border { Name: "PART_IndicatorAnchor" });
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+    });
+
+    private sealed class OptionsModel : SukiUI.Helpers.SukiObservableObject
+    {
+        public string Unlisted { get; set; } = "hidden";
+        public string[] Modes { get; } = ["A", "B"];
+
+        [Category("Settings"), PropertyGridOptions(nameof(Modes))]
+        public string Mode { get; set; } = "A";
+
+        [Category("Settings"), PropertyGridIgnore]
+        public string Ignored { get; set; } = "ignored";
+    }
+
+    [AvaloniaFact]
+    public void PropertyGridFiltersUncategorizedPropertiesButResolvesOptionSources()
+    {
+        var model = new OptionsModel();
+        using var instance = new InstanceViewModel(model);
+        var category = Assert.Single(instance.Categories);
+        var editor = Assert.IsType<ComboViewModel>(Assert.Single(category.Properties));
+        Assert.Same(model.Modes, editor.Items);
+        Assert.NotNull(new PropertyGridTemplateSelector().Build(editor));
+    }
+
+    [AvaloniaFact]
+    public async Task MessageBoxUsesTheSuppliedOwnerAndReturnsTheSelectedPreset()
+    {
+        var owner = new SukiWindow { BackgroundForceSoftwareRendering = true };
+        owner.Show();
+        try
+        {
+            var host = new SukiMessageBoxHost { Content = "Test", ActionButtonsPreset = SukiMessageBoxButtons.YesNo };
+            var result = SukiMessageBox.ShowDialogResult(owner, host);
+            var yes = host.ActionButtonsSource![0];
+            var tag = Assert.IsType<SukiMessageBoxButtonTag>(yes.Tag);
+            Assert.Same(owner, tag.Owner!.Owner);
+            yes.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(SukiMessageBoxResult.Yes, await result.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void TouchControlsKeepTheirVisualTreeWhenContentIsSet() => WithSuki((_, window) =>
+    {
+        var picker = new MobileNumberPicker { DisplayContent = "Value", Minimum = 1, Maximum = 5, Value = 3 };
+        var stack = new TouchNavigationStack { Title = "Test", InitialContent = picker };
+        window.Content = stack;
+        window.Show();
+        window.UpdateLayout();
+        Assert.NotNull(stack.FindControl<DockPanel>("DP"));
+        Assert.Same(picker, stack.InitialContent);
+        Assert.Equal("Value", picker.DisplayContent);
+    });
+
+    [AvaloniaFact]
+    public void MfaSideMenuKeepsFooterSelectionAndCollapsedWidth() => WithSuki((_, window) =>
+    {
+        var settings = new SettingsLayout { MinWidthWhetherStackSummaryShow = 1000 };
+        settings.Items.Add(new SettingsLayoutItem { Header = "Appearance", Content = new TextBlock { Text = "Theme" } });
+        var first = new SukiSideMenuItem { Header = "Tasks", PageContent = new TextBlock { Text = "Queue" } };
+        var footer = new SukiSideMenuItem { Header = "Settings", PageContent = settings };
+        var action = new Button { Content = "Help" };
+        var menu = new SukiSideMenu { ClosePaneLength = 64, IsMenuExpanded = false, FooterActionsContent = action };
+        menu.Items.Add(first);
+        menu.FooterMenuItems.Add(footer);
+        window.Content = menu;
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(first, menu.SelectedItem);
+        Assert.Contains(action, menu.GetVisualDescendants());
+        Assert.Equal(64, menu.GetVisualDescendants().OfType<SplitView>().Single().CompactPaneLength);
+        Assert.True(menu.UpdateSelectionFromPointerEvent(footer));
+        Assert.True(footer.IsSelected);
+        Assert.False(first.IsSelected);
+        var presenter = menu.GetVisualDescendants().OfType<SukiTransitioningContentControl>().Single();
+        Assert.Same(settings, presenter.Content);
+        menu.Content = new TextBlock { Text = "Custom" };
+        menu.UseCustomContent = true;
+        Assert.True(menu.UpdateSelectionFromPointerEvent(first));
+        Assert.Same(menu.Content, presenter.Content);
+        menu.UseCustomContent = false;
+        Assert.Same(first.PageContent, presenter.Content);
+        var item = first.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Border");
+        item.Transitions = null;
+        menu.SearchText = "settings";
+        Assert.Equal(0, item.MaxHeight);
+        menu.SearchText = null;
+        Assert.True(item.MaxHeight > 0);
+        Assert.Empty(new SukiSideMenu().FooterMenuItems);
+    });
+
+    [AvaloniaFact]
+    public void NarrowSettingsLayoutShowsTopNavigation() => WithSuki((_, window) =>
+    {
+        var settings = new SettingsLayout { MinWidthWhetherStackSummaryShow = 1000 };
+        settings.Items.Add(new SettingsLayoutItem { Header = "Appearance", Content = new TextBlock { Text = "Theme" } });
+        window.Content = settings;
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var navigation = settings.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "StackSummaryTop");
+        Assert.True(navigation.IsEffectivelyVisible);
+        Assert.Single(navigation.Children);
+    });
+
+    [AvaloniaFact]
+    public async Task ToastHostRemovesDismissedItemsAfterMotionCompletes()
+    {
+        using var manager = new SukiToastManager();
+        var host = new SukiToastHost { Manager = manager };
+        var window = new SukiWindow { BackgroundForceSoftwareRendering = true };
+        window.Hosts.Add(host);
+        try
+        {
+            window.Show();
+            var toast = new SukiToastBuilder(manager).Queue();
+            window.UpdateLayout();
+            Assert.Contains(toast, host.Items);
+            manager.Dismiss(toast);
+            for (var i = 0; i < 100 && host.Items.Count != 0; i++)
+                await Task.Delay(20);
+            Assert.Empty(host.Items);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void WithSuki(Action<SukiTheme, SukiWindow> test)
+    {
+        var app = Application.Current!;
+        var previous = app.RequestedThemeVariant;
+        var theme = SukiTheme.GetInstance();
+        var locale = theme.Locale;
+        var window = new SukiWindow { Width = 800, Height = 640, BackgroundForceSoftwareRendering = true };
+        try
+        {
+            test(theme, window);
+        }
+        finally
+        {
+            window.Close();
+            theme.Locale = locale;
+            theme.ChangeCompactness(SukiCompactness.Normal);
+            app.RequestedThemeVariant = previous;
+        }
+    }
+}

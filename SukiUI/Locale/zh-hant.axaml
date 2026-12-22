@@ -6,18 +6,18 @@
     <x:String x:Key="STRING_DATEPICKER_MONTH_TEXT">月</x:String>
     <x:String x:Key="STRING_DATEPICKER_YEAR_TEXT">年</x:String>
     <x:String x:Key="STRING_DATEPICKER_APPLY">套用</x:String>
-    
+
     <!--  TimePicker  -->
     <x:String x:Key="STRING_TIMEPICKER_HOUR_TEXT">時</x:String>
     <x:String x:Key="STRING_TIMEPICKER_MINUTE_TEXT">分</x:String>
     <x:String x:Key="STRING_TIMEPICKER_SECOND_TEXT">秒</x:String>
     <x:String x:Key="STRING_TIMEPICKER_APPLY">套用</x:String>
-    
+
     <!--  TextBox  -->
     <x:String x:Key="STRING_MENU_CUT">剪下</x:String>
     <x:String x:Key="STRING_MENU_COPY">複製</x:String>
     <x:String x:Key="STRING_MENU_PASTE">貼上</x:String>
-    
+
     <!--  Prompts  -->
     <x:String x:Key="STRING_PROMPT_OK">確定</x:String>
     <x:String x:Key="STRING_PROMPT_YES">是</x:String>
@@ -29,9 +29,12 @@
     <x:String x:Key="STRING_PROMPT_ABORT">中止</x:String>
     <x:String x:Key="STRING_PROMPT_CONTINUE">繼續</x:String>
     <x:String x:Key="STRING_PROMPT_CLOSE">關閉</x:String>
-    
+
     <x:String x:Key="STRING_SETTINGS_TOPNAV_SCROLL_LEFT_TIP">向左捲動</x:String>
     <x:String x:Key="STRING_SETTINGS_TOPNAV_SCROLL_RIGHT_TIP">向右捲動</x:String>
-    
+
     <x:String x:Key="STRING_IMAGE_VIEWER">圖片瀏覽器</x:String>
+    <x:String x:Key="STRING_BUTTON_CLEAR">清除</x:String>
+    <x:String x:Key="STRING_BUTTON_DEFAULT">預設</x:String>
+    <x:String x:Key="STRING_BUTTON_RESET_TO">重設為</x:String>
 </ResourceDictionary>

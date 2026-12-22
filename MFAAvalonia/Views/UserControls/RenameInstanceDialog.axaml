@@ -63,7 +63,7 @@
             <TextBox
                 Classes="rename-input"
                 Text="{Binding Name, Mode=TwoWay}"
-                Watermark="{markup:I18n {x:Static helper:LangKeys.TaskRenamePlaceholder}}" />
+                PlaceholderText="{markup:I18n {x:Static helper:LangKeys.TaskRenamePlaceholder}}" />
         </StackPanel>
 
         <StackPanel

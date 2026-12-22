@@ -25,10 +25,10 @@ public sealed class ControllerTestApplication : Application
         .UseHeadless(new AvaloniaHeadlessPlatformOptions());
 }
 
-public sealed class ControllerTestSession : IDisposable
+public sealed class ControllerTestSession : IAsyncDisposable
 {
     public HeadlessUnitTestSession Session { get; } = HeadlessUnitTestSession.StartNew(typeof(ControllerTestApplication));
-    public void Dispose() => Session.Dispose();
+    public ValueTask DisposeAsync() => Session.DisposeAsync();
 }
 
 public sealed class ControllerSelectionTests(ControllerTestSession fixture) : IClassFixture<ControllerTestSession>

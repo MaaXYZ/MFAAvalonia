@@ -28,29 +28,29 @@
     <BoxShadows x:Key="SukiSmallPopupShadow">0 0 4 1 #101010</BoxShadows>
     <BoxShadows x:Key="SukiPopupShadow">1 1 14 1 #101010</BoxShadows>
     <BoxShadows x:Key="SukiBigPopupShadow">1 4 17 0 #111111</BoxShadows>
-    
+
 
     <Color x:Key="SukiSuccessColor">#cc228b22</Color>
     <Color x:Key="SukiSuccessMediumColor">#cc1d771d</Color>
     <Color x:Key="SukiSuccessDarkColor">#cc1d771d</Color>
     <Color x:Key="SukiSuccessForeground">White</Color>
- 
+
     <Color x:Key="SukiInformationColor">#cc2f54eb</Color>
     <Color x:Key="SukiInformationMediumColor">#cc1d39c4</Color>
     <Color x:Key="SukiInformationDarkColor">#cc1d39c4</Color>
     <Color x:Key="SukiInformationForeground">White</Color>
- 
+
     <Color x:Key="SukiWarningColor">#ccfa8c16</Color>
     <Color x:Key="SukiWarningMediumColor">#ccad4e00</Color>
     <Color x:Key="SukiWarningDarkColor">#ccad4e00</Color>
     <Color x:Key="SukiWarningForeground">White</Color>
- 
+
     <Color x:Key="SukiDangerColor">#bbf5222d</Color>
     <Color x:Key="SukiDangerMediumColor">#bba8071a</Color>
     <Color x:Key="SukiDangerDarkColor">#bba8071a</Color>
     <Color x:Key="SukiDangerForeground">White</Color>
 
-    
+
     <LinearGradientBrush x:Key="PopupGradientBrush" StartPoint="0%,0%" EndPoint="100%,100%">
         <GradientStop Offset="0" Color="{DynamicResource SukiPrimaryColor3}" />
         <GradientStop Offset="0.9" Color="{DynamicResource SukiPrimaryColor10}" />
@@ -61,9 +61,35 @@
     <system:Boolean x:Key="IsLight">False</system:Boolean>
 
     <system:Double x:Key="GlassOpacity">0.18</system:Double>
-   
+
     <system:Double x:Key="ControlGlassOpacity">0.3</system:Double>
     <system:Double x:Key="DiscreteControlGlassOpacity">0.17</system:Double>
     <Color x:Key="ControlSukiGlassCardBackground">#49aaaaaa</Color>
 
+    <Color x:Key="SukiLiquid1">#ffffff</Color>
+    <Color x:Key="SukiLiquid2">#aaffffff</Color>
+    <Color x:Key="SukiNeedleBrush">#ffffff</Color>
+    <LinearGradientBrush x:Key="GaugeBackgroundBrush" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="{DynamicResource SukiPrimaryColor1}" />
+        <GradientStop Offset="0.9" Color="{DynamicResource SukiPrimaryColor3}" />
+
+    </LinearGradientBrush>
+    <Color x:Key="MediumGray">#2E2E2E</Color>
+    <Color x:Key="BackgroundGray">#252525</Color>
+    <Color x:Key="BorderGray">#353535</Color>
+    <Color x:Key="ThemeCardColor">#FF323232</Color>
+    <Color x:Key="ThemeBackgroundColor">#FF2A2A2A</Color>
+    <Color x:Key="ThemeBorderLowColor">#FF3A3A3A</Color>
+    <Color x:Key="ThemeBorderMidColor">#FF454545</Color>
+    <Color x:Key="ThemeBorderHighColor">#FF606060</Color>
+    <Color x:Key="ThemeControlLowColor">#FF6E7180</Color>
+    <Color x:Key="ThemeControlMidColor">#FF3A3A3A</Color>
+    <Color x:Key="ThemeControlMidHighColor">#FF55565C</Color>
+    <Color x:Key="ThemeControlHighColor">#FF9A9A9A</Color>
+    <Color x:Key="ThemeControlVeryHighColor">#FFB4B4B4</Color>
+    <Color x:Key="ThemeControlHighlightLowColor">#FF3A3A3A</Color>
+    <Color x:Key="ThemeControlHighlightMidColor">#FF505050</Color>
+    <Color x:Key="ThemeControlHighlightHighColor">#FF909090</Color>
+    <Color x:Key="ThemeForegroundColor">#EDFFFFFF</Color>
+    <Color x:Key="ThemeForegroundLowColor">#FFB4B4B4</Color>
 </ResourceDictionary>

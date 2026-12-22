@@ -11,9 +11,9 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings"
     xmlns:suki="https://github.com/kikipoulet/SukiUI"
+    xmlns:counts="using:MFAAvalonia.Helper.Converters"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:userControls="clr-namespace:MFAAvalonia.Views.UserControls"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:utilities="clr-namespace:MFAAvalonia.Utilities"
     xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent.Markup;assembly=FluentIcons.Avalonia.Fluent">
     <Design.DataContext>
@@ -131,7 +131,7 @@
                             VerticalAlignment="Center" />
                     </StackPanel>
                 </DockPanel>
-                <Grid IsVisible="{calcBinding:Binding 'DownloadSourceIndex==0'}">
+                <Grid IsVisible="{Binding DownloadSourceIndex, Converter={x:Static counts:CountConverters.IsZero}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -163,7 +163,7 @@
                         </Button>
                     </WrapPanel>
                 </Grid>
-                <Grid IsVisible="{calcBinding:Binding 'DownloadSourceIndex==1'}">
+                <Grid IsVisible="{Binding DownloadSourceIndex, Converter={x:Static counts:CountConverters.IsOne}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -201,7 +201,7 @@
                                    Margin="4,0,0,0" />
                         <Button BorderBrush="Transparent"
                                 FlowDirection="LeftToRight"
-                                IsVisible="{calcBinding:Binding '!CdkTextVisible'}"
+                                IsVisible="{Binding !CdkTextVisible}"
                                 BorderThickness="0"
                                 Command="{Binding QueryCdkTimeCommand}"
                                 Height="40" Cursor="Hand"
@@ -238,7 +238,7 @@
                             HorizontalAlignment="Center"
                             IsEnabled="{Binding !IsUpdating, Source={x:Static helper:Instances.RootViewModel}}"
                             Text="{Binding ProxyAddress}"
-                            Watermark="&lt;IP&gt;:&lt;Port&gt;"
+                            PlaceholderText="&lt;IP&gt;:&lt;Port&gt;"
                             Width="215" />
                     </WrapPanel>
                 </Grid>
@@ -302,8 +302,7 @@
                         Command="{Binding CheckMFAUpdateCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
@@ -324,8 +323,7 @@
                         Command="{Binding CheckResourceUpdateCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
@@ -346,8 +344,7 @@
                         Command="{Binding UpdateMFACommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
@@ -368,8 +365,7 @@
                         Command="{Binding UpdateResourceCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
@@ -390,8 +386,7 @@
                         Command="{Binding RedownloadResourceCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
@@ -411,8 +406,7 @@
                         BorderThickness="0"
                         Command="{Binding UpdateResourceFromLocalPackageCommand}"
                         Content="{fluent:FluentIcon Icon=FolderArrowUp, IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
@@ -426,7 +420,7 @@
                             VerticalAlignment="Center" />
                     </StackPanel>
                 </DockPanel>
-                <!-- <DockPanel IsVisible="{calcBinding:Binding 'DownloadSourceIndex==1'}"> -->
+                <!-- <DockPanel IsVisible="{Binding DownloadSourceIndex, Converter={x:Static counts:CountConverters.IsOne}}"> -->
                 <DockPanel IsVisible="False">
                     <Button
                         BorderBrush="Transparent"
@@ -434,8 +428,7 @@
                         Command="{Binding UpdateMaaFWCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
-                        IsEnabled="{calcBinding:Binding '!IsUpdating and Idle',
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"

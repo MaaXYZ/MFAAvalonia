@@ -5,7 +5,6 @@
     x:Class="MFAAvalonia.Views.UserControls.Settings.ExternalNotificationSettingsUserControl"
     x:DataType="settings:ExternalNotificationSettingsUserControlModel"
     xmlns="https://github.com/avaloniaui"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:helper="clr-namespace:MFAAvalonia.Helper"
     xmlns:markup="https://codewf.com"
@@ -13,13 +12,14 @@
     xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings"
     xmlns:suki="https://github.com/kikipoulet/SukiUI"
     xmlns:userControls="clr-namespace:MFAAvalonia.Views.UserControls"
+    xmlns:counts="using:MFAAvalonia.Helper.Converters"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent.Markup;assembly=FluentIcons.Avalonia.Fluent">
     <Design.DataContext>
         <settings:ExternalNotificationSettingsUserControlModel />
     </Design.DataContext>
     <StackPanel Spacing="5">
-        <suki:GlassCard IsVisible="{calcBinding:Binding 'EnabledExternalNotificationProviderCount > 0'}"
+        <suki:GlassCard IsVisible="{Binding EnabledExternalNotificationProviderCount, Converter={x:Static counts:CountConverters.HasItems}}"
                         Classes="ScenicPanel"
                         Padding="25,7,25,7">
             <StackPanel Spacing="8">
@@ -33,8 +33,7 @@
                         DockPanel.Dock="Right"
                         Height="40"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle,
-                                                    Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSendTest}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -74,13 +73,13 @@
                     <TextBox
                         DockPanel.Dock="Right" MaxHeight="40"
                         Text="{Binding CustomFailureText, UpdateSourceTrigger=PropertyChanged}"
-                        Watermark="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationCustomNotificationContentFailure}}"
+                        PlaceholderText="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationCustomNotificationContentFailure}}"
                         Width="215">
                     </TextBox>
                     <TextBox
                         DockPanel.Dock="Right" MaxHeight="40"
                         Text="{Binding CustomSuccessText, UpdateSourceTrigger=PropertyChanged}"
-                        Watermark="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationCustomNotificationContentSuccess}}"
+                        PlaceholderText="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationCustomNotificationContentSuccess}}"
                         Width="215">
                     </TextBox>
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">

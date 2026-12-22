@@ -35,7 +35,7 @@
                                         IsVisible="{TemplateBinding IsExpanded}"
                                         ItemsPanel="{TemplateBinding ItemsPanel}" />
                     </Panel>
-                    <Border Name="PART_Border"
+                    <Border Name="PART_Border" MaxHeight="200"
                             Margin="3 ,2,3,2"
                             Padding="8,8,8,8"
                             Background="{DynamicResource SukiPrimaryColor0}"

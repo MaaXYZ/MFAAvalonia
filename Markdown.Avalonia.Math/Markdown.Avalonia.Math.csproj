@@ -7,8 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.3.12" />
-    <PackageReference Include="Sylinko.CSharpMath.Avalonia" Version="11.3.1" />
+    <PackageReference Include="Avalonia" Version="$(MfaAvaloniaVersion)" />
+    <PackageReference Include="Sylinko.CSharpMath.Avalonia" Version="12.0.0" />
   </ItemGroup>
 
   <ItemGroup>

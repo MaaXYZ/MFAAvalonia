@@ -7,17 +7,20 @@
         <Setter Property="Template">
             <ControlTemplate>
                 <Grid Background="Transparent">
-                    <Border Padding="0" 
+                    <Border Name="PART_DialogSurface" Padding="0"
                             Margin="0,55,0,0"
-                            ClipToBounds="True" 
+                            ClipToBounds="True"
                             MinWidth="450"
                             CornerRadius="25">
                         <Panel>
-                            <Border IsVisible="{TemplateBinding ShowCardBackground}" CornerRadius="25"
-                                    Background="{DynamicResource SukiCardBackground}">
-                                <Panel Background="{DynamicResource PopupGradientBrush}" Margin="-5">
-                                </Panel>
-                            </Border>
+                            <Panel IsVisible="{TemplateBinding ShowCardBackground}">
+                                <suki:GlassCard Name="PART_DialogGlass" CornerRadius="25" BlurBackground="True" BlurBackgroundTint="HigherContrastTint"
+                                                IsAnimated="False" IsVisible="{TemplateBinding BackgroundStyle, Converter={x:Static suki:SukiDialogBackgroundStyleToBoolConverter.Instance}}" />
+                                <Border Name="PART_FlatBackground" CornerRadius="25"
+                                        Background="{DynamicResource SukiCardBackground}">
+                                    <Panel Background="{DynamicResource PopupGradientBrush}" Margin="-5" />
+                                </Border>
+                            </Panel>
                             <Grid RowDefinitions="Auto,Auto,*,Auto"
                                   ColumnDefinitions="*"
                                   Margin="30,30,30,5"
@@ -79,6 +82,9 @@
                 </Grid>
             </ControlTemplate>
         </Setter>
+        <Style Selector="^[BackgroundStyle=Blur] /template/ Border#PART_FlatBackground">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
     </ControlTheme>
     <ControlTheme TargetType="suki:SukiDialog"
                   BasedOn="{StaticResource SukiDialogTheme}"

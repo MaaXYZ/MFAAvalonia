@@ -31,7 +31,6 @@ using VerticalAlignment = Avalonia.Layout.VerticalAlignment;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Avalonia.Xaml.Interactivity;
-using Lang.Avalonia.MarkupExtensions;
 using MaaFramework.Binding;
 using MFAAvalonia.Views.Windows;
 using MFAAvalonia.Views.UserControls.Settings;
@@ -932,7 +931,7 @@ public partial class TaskQueueView : UserControl
         };
 
         Grid.SetColumn(textBlock, 0);
-        textBlock.Bind(TextBlock.TextProperty, new I18nBinding("RepeatOption"));
+        textBlock.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding("RepeatOption"));
         textBlock.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
         grid.Children.Add(textBlock);
         var numericUpDown = new NumericUpDown

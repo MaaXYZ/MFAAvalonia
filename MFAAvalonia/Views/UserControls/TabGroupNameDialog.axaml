@@ -50,7 +50,7 @@
                 Name="NameInput"
                 Classes="group-name-input"
                 Text="{Binding Name, Mode=TwoWay}"
-                Watermark="{Binding PlaceholderText}" />
+                PlaceholderText="{Binding PlaceholderText}" />
             <TextBlock
                 Classes="group-name-error"
                 IsVisible="{Binding HasError}"

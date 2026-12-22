@@ -4,7 +4,6 @@
              x:Class="MFAAvalonia.Views.UserControls.Settings.ConnectSettingsUserControl"
              x:DataType="settings:ConnectSettingsUserControlModel"
              xmlns="https://github.com/avaloniaui"
-             xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:helper="clr-namespace:MFAAvalonia.Helper"
              xmlns:maa="clr-namespace:MFAAvalonia.Extensions.MaaFW"
@@ -12,12 +11,12 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings"
              xmlns:suki="https://github.com/kikipoulet/SukiUI"
+             xmlns:counts="using:MFAAvalonia.Helper.Converters"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <StackPanel Spacing="20">
         <StackPanel
             HorizontalAlignment="Center"
-            IsVisible="{calcBinding:Binding 'Tabs.Count > 1',
-                                            Source={x:Static helper:Instances.InstanceTabBarViewModel}}"
+            IsVisible="{Binding Tabs.Count, Source={x:Static helper:Instances.InstanceTabBarViewModel}, Converter={x:Static counts:CountConverters.HasMultiple}}"
             Orientation="Horizontal">
             <TextBlock
                 FontWeight="SemiBold"
@@ -28,7 +27,7 @@
         </StackPanel>
         <suki:GlassCard
             Classes="ScenicPanel"
-            IsVisible="{calcBinding:Binding 'CurrentControllerType == maa:MaaControllerTypes.Adb'}"
+            IsVisible="{Binding CurrentControllerType, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Adb}}"
             Margin="0,25,0,0" Padding="25,10,25,10">
             <StackPanel>
                 <DockPanel>
@@ -36,7 +35,7 @@
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
                         DisplayMemberBinding="{Binding Name}"
-                        IsEnabled="{calcBinding:Binding Idle,Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding AdbControlScreenCapTypes}"
                         SelectedValue="{Binding AdbControlScreenCapType}"
                         SelectedValueBinding="{Binding Other}"
@@ -54,8 +53,7 @@
                         DisplayMemberBinding="{Binding Name}"
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle,
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding AdbControlInputTypes}"
                         SelectedValue="{Binding AdbControlInputType}"
                         SelectedValueBinding="{Binding Other}"
@@ -178,7 +176,7 @@
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel"
-            IsVisible="{calcBinding:Binding 'CurrentControllerType == maa:MaaControllerTypes.MacOS'}"
+            IsVisible="{Binding CurrentControllerType, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.MacOS}}"
             Margin="0,25,0,0"
             Padding="25,10,25,10">
             <StackPanel Spacing="15">
@@ -186,7 +184,7 @@
                     <ComboBox
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding MacOSControlScreenCapTypes}"
                         SelectedValue="{Binding MacOSControlScreenCapType}"
                         Width="215" />
@@ -200,7 +198,7 @@
                     <ComboBox
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding MacOSControlInputTypes}"
                         SelectedValue="{Binding MacOSControlInputType}"
                         Width="215" />
@@ -213,7 +211,7 @@
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel"
-            IsVisible="{calcBinding:Binding 'CurrentControllerType == maa:MaaControllerTypes.Win32'}"
+            IsVisible="{Binding CurrentControllerType, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Win32}}"
             Margin="0,25,0,0"
             Padding="25,10,25,10">
             <StackPanel Spacing="15">
@@ -221,8 +219,7 @@
                     <ComboBox
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle,
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding Win32ControlScreenCapTypes}"
                         SelectedValue="{Binding Win32ControlScreenCapType}"
                         Width="215" />
@@ -238,8 +235,7 @@
                     <ComboBox
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle,
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding Win32ControlInputTypes}"
                         SelectedValue="{Binding Win32ControlMouseType}"
                         Width="215" />
@@ -255,8 +251,7 @@
                     <ComboBox
                         DockPanel.Dock="Right"
                         HorizontalAlignment="Center"
-                        IsEnabled="{calcBinding:Binding Idle,
-                                                        Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding Win32ControlInputTypes}"
                         SelectedValue="{Binding Win32ControlKeyboardType}"
                         Width="215" />
@@ -301,14 +296,14 @@
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel"
-            IsVisible="{calcBinding:Binding 'CurrentControllerType == maa:MaaControllerTypes.Gamepad'}"
+            IsVisible="{Binding CurrentControllerType, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Gamepad}}"
             Margin="0,25,0,0"
             Padding="25,10,25,10">
             <StackPanel Spacing="15">
                 <DockPanel>
                     <ComboBox
                         DockPanel.Dock="Right"
-                        IsEnabled="{calcBinding:Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding GamepadControlScreenCapTypes}"
                         SelectedValue="{Binding GamepadControlScreenCapType}"
                         Width="215" />
@@ -319,7 +314,7 @@
                 <DockPanel>
                     <ComboBox
                         DockPanel.Dock="Right"
-                        IsEnabled="{calcBinding:Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
+                        IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding GamepadTypes}"
                         SelectedValue="{Binding GamepadType}"
                         Width="215" />

@@ -162,7 +162,7 @@ public partial class MobileSettingsView : UserControl
         LanguageLabel.Text = MobileLocalization.Get("DisplayLanguage", language);
         InstanceModeTitle.Text = MobileLocalization.Get("Configurations", language);
         InstanceModeValue.Text = MobileLocalization.Get("SingleActiveConfiguration", language);
-        InstanceNameEditor.Watermark = MobileLocalization.Get("ConfigurationName", language);
+        InstanceNameEditor.PlaceholderText = MobileLocalization.Get("ConfigurationName", language);
         VersionTitle.Text = GetDesktopLabel(LangKeys.UpdateSettings, "Version settings", language);
         InterfaceSettingsTitle.Text = GetDesktopLabel(LangKeys.ProjectSettings, "Project settings", language);
         ExternalNotificationTitle.Text = GetDesktopLabel(

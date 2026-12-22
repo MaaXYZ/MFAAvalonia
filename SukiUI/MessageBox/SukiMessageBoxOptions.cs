@@ -1,4 +1,4 @@
-﻿﻿using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Media;
 using SukiUI.Controls;
 using SukiUI.Enums;
@@ -14,6 +14,16 @@ public record SukiMessageBoxOptions
     /// Gets if the window should use the native <see cref="Window"/>, otherwise it will use the <see cref="SukiWindow"/>.
     /// </summary>
     public bool UseNativeWindow { get; init; }
+
+    /// <summary>
+    /// Gets the icon to display for the window.
+    /// </summary>
+    public WindowIcon? Icon { get; init; }
+
+    /// <summary>
+    /// Gets if the window is topmost.
+    /// </summary>
+    public bool Topmost { get; init; }
 
     /// <summary>
     /// Gets if the window can resize.
@@ -93,7 +103,7 @@ public record SukiMessageBoxOptions
     /// <summary>
     /// Gets the window title to display in the title har.
     /// </summary>
-    public string Title { get; init; } = string.Empty;
+    public string? Title { get; init; }
 
 
     /// <inheritdoc cref="SukiBackground.AnimationEnabled"/>

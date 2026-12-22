@@ -27,12 +27,22 @@ public partial class MonitorItemViewModel : ViewModelBase
     private Window? _fullScreenWindow;
     private readonly MonitorViewModel? _owner;
 
+    public bool CanStart => IsConnected && !IsRunning;
+    public bool CanStop => IsConnected && IsRunning;
+    public bool IsDisconnectedAndIdle => !IsRunning && !IsConnected;
+
     [ObservableProperty] private Bitmap? _image;
 
     [ObservableProperty] private string _name = string.Empty;
 
+    [NotifyPropertyChangedFor(nameof(CanStart))]
+    [NotifyPropertyChangedFor(nameof(CanStop))]
+    [NotifyPropertyChangedFor(nameof(IsDisconnectedAndIdle))]
     [ObservableProperty] private bool _isConnected;
 
+    [NotifyPropertyChangedFor(nameof(CanStart))]
+    [NotifyPropertyChangedFor(nameof(CanStop))]
+    [NotifyPropertyChangedFor(nameof(IsDisconnectedAndIdle))]
     [ObservableProperty] private bool _isRunning;
 
     [ObservableProperty] private bool _hasImage;
@@ -186,7 +196,7 @@ public partial class MonitorItemViewModel : ViewModelBase
             Title = Name,
             Content = imageControl,
             Background = Avalonia.Media.Brushes.Black,
-            SystemDecorations = SystemDecorations.None,
+            WindowDecorations = WindowDecorations.None,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             WindowState = WindowState.FullScreen
         };
@@ -237,7 +247,7 @@ public partial class MonitorItemViewModel : ViewModelBase
         if (result?.TryGetLocalPath() is not { } path) return;
 
         using var stream = File.Create(path);
-        Image.Save(stream);
+        Image.Save(stream, new PngBitmapEncoderOptions());
     }
 
     [RelayCommand]
@@ -263,7 +273,7 @@ public partial class MonitorItemViewModel : ViewModelBase
         {
             var tempPath = Path.Combine(Path.GetTempPath(), "MFAAvalonia_Clipboard", $"monitor_{Guid.NewGuid()}.png");
             Directory.CreateDirectory(Path.GetDirectoryName(tempPath)!);
-            Image.Save(tempPath);
+            Image.Save(tempPath, new PngBitmapEncoderOptions());
             IStorageFile? storageFile = null;
             var storageProvider = Instances.StorageProvider;
             if (storageProvider != null)

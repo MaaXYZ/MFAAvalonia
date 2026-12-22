@@ -1,11 +1,11 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:dimensions="using:SukiUI.Converters"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glassMorphism="clr-namespace:SukiUI.Controls.GlassMorphism"
         xmlns:objectModel="clr-namespace:System.Collections.ObjectModel;assembly=netstandard"
         xmlns:suki="https://github.com/kikipoulet/SukiUI"
         xmlns:system="clr-namespace:System;assembly=netstandard"
         xmlns:theme="clr-namespace:SukiUI.Theme"
-        xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
         xmlns:animations="clr-namespace:SukiUI.Animations"
         xmlns:avalonia="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
         xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent;assembly=FluentIcons.Avalonia.Fluent"
@@ -177,7 +177,7 @@
                                                             </TextBox.InnerRightContent>
                                                         </TextBox>
                                                         <ScrollViewer Grid.Row="1"
-                                                            MaxHeight="{calcBinding:Binding 'MaxDropDownHeight - 60', RelativeSource={RelativeSource TemplatedParent}}"
+                                                            MaxHeight="{Binding MaxDropDownHeight, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownHeight}}"
                                                             HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
                                                             VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
 
@@ -271,10 +271,10 @@
     </Style>
     <Style Selector="ComboBox.LimitWidth /template/ Popup#PART_Popup">
         <Setter Property="MinWidth"
-                Value="{calcBinding:Binding 'Bounds.Width * 1.2', RelativeSource={RelativeSource TemplatedParent}}" />
+                Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownWidth}}" />
         
         <Setter Property="MaxWidth"
-                Value="{calcBinding:Binding 'Bounds.Width * 1.2', RelativeSource={RelativeSource TemplatedParent}}" />
+                Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownWidth}}" />
     </Style>
 
     <Style Selector="ComboBox:pointerover /template/ suki|GlassCard#border">

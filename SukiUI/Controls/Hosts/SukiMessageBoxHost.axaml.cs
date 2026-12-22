@@ -5,17 +5,20 @@ using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using SukiUI.MessageBox;
-using System;
 
 namespace SukiUI.Controls;
 
+[TemplatePart("PART_Root", typeof(Border))]
+[TemplatePart("PART_AlternativeHeaderGlassCard", typeof(GlassCard))]
 [TemplatePart("PART_AlternativeHeaderGrid", typeof(Grid))]
 [TemplatePart("PART_AlternativeIcon", typeof(ContentPresenter))]
 [TemplatePart("PART_AlternativeHeader", typeof(ContentPresenter))]
 [TemplatePart("PART_HeaderGrid", typeof(Grid))]
 [TemplatePart("PART_Icon", typeof(ContentPresenter))]
 [TemplatePart("PART_Header", typeof(ContentPresenter))]
+[TemplatePart("PART_ContentGlassCard", typeof(GlassCard))]
 [TemplatePart("PART_Content", typeof(ScrollViewer))]
+[TemplatePart("PART_FooterGlassCard", typeof(GlassCard))]
 [TemplatePart("PART_FooterGrid", typeof(Grid))]
 [TemplatePart("PART_LeftContentItems", typeof(ItemsControl))]
 [TemplatePart("PART_ActionButtons", typeof(ItemsControl))]
@@ -171,20 +174,33 @@ public class SukiMessageBoxHost : HeaderedContentControl
             ReferenceEquals(e.Property, IconPresetSizeProperty))
         {
             var preset = IconPreset;
-            if (preset is null) return;
+            if (preset is null)
+            {
+                Icon = null;
+                return;
+            }
 
             Icon = SukiMessageBoxIconsFactory.CreateIcon(preset.Value, IconPresetSize);
         }
         else if (ReferenceEquals(e.Property, ActionButtonsPresetProperty))
         {
             var preset = ActionButtonsPreset;
-            if (preset is null) return;
+            if (preset is null)
+            {
+                ActionButtonsSource?.Clear();
+                return;
+            }
 
             Button[] buttons = preset switch
             {
                 SukiMessageBoxButtons.OK =>
                 [
                     SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.OK)
+                ],
+                SukiMessageBoxButtons.OKAbort =>
+                [
+                    SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.OK),
+                    SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.Abort)
                 ],
                 SukiMessageBoxButtons.OKCancel =>
                 [
@@ -195,6 +211,12 @@ public class SukiMessageBoxHost : HeaderedContentControl
                 [
                     SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.Yes),
                     SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.No)
+                ],
+                SukiMessageBoxButtons.YesNoAbort =>
+                [
+                    SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.Yes),
+                    SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.No),
+                    SukiMessageBoxButtonsFactory.CreateButton(SukiMessageBoxResult.Abort)
                 ],
                 SukiMessageBoxButtons.YesNoCancel =>
                 [

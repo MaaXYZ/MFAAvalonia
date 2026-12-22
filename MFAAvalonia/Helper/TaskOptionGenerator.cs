@@ -24,7 +24,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
-using Lang.Avalonia.MarkupExtensions;
 using SukiUI.Extensions;
 using SukiUI.Dialogs;
 using Action = System.Action;
@@ -625,7 +624,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         textBox.Bind(TextBox.BorderBrushProperty, new DynamicResourceExtension("SukiControlBorderBrush"));
         
         if (!string.IsNullOrWhiteSpace(input.PatternMsg))
-            textBox.Bind(TextBox.WatermarkProperty, new ResourceBinding(input.PatternMsg));
+            textBox.Bind(TextBox.PlaceholderTextProperty, new ResourceBinding(input.PatternMsg));
         
         BindIdleEnabled(textBox);
         OptionInputPicker.Attach(textBox, input, () => CanEditOptions);
@@ -933,7 +932,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         ComboBoxExtensions.SetDisableNavigationOnLostFocus(comboBox, true);
         ComboBoxExtensions.SetCanSearch(comboBox, true);
         ComboBoxExtensions.SetSearchMemberPath(comboBox, "DisplayName");
-        comboBox.Bind(ComboBoxExtensions.SearchWatermarkProperty, new I18nBinding(LangKeys.Search));
+        comboBox.Bind(ComboBoxExtensions.SearchWatermarkProperty, LanguageHelper.CreateI18nBinding(LangKeys.Search));
         // Header
         var labelPanel = CreateLabelPanel(interfaceOption.DisplayName, option.Name, interfaceOption.Description, interfaceOption.Document);
         var icon = CreateIcon(interfaceOption);
@@ -978,7 +977,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Margin = OptionRowMargin
         };
         if (option.SelectionError != null)
-            status.Bind(TextBlock.TextProperty, new I18nBinding(option.SelectionError));
+            status.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(option.SelectionError));
         return status;
     }
     
@@ -1111,7 +1110,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         };
         AutomationProperties.SetAutomationId(button, automationId);
         AutomationProperties.SetName(button, $"{tooltipKey.ToLocalization()}: {targetName}");
-        button.Bind(ToolTip.TipProperty, new I18nBinding(tooltipKey));
+        button.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(tooltipKey));
         button.Bind(Control.IsEnabledProperty, new MultiBinding
         {
             Converter = BoolConverters.And,
@@ -1353,7 +1352,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         };
         
         if (useI18n)
-            textBlock.Bind(TextBlock.TextProperty, new I18nBinding(displayName));
+            textBlock.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(displayName));
         else if (isResourceBinding)
             textBlock.Bind(TextBlock.TextProperty, new ResourceBinding(displayName));
         else
@@ -1383,7 +1382,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        textBlock.Bind(TextBlock.TextProperty, new I18nBinding(key));
+        textBlock.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(key));
         textBlock.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
         return textBlock;
     }
@@ -1951,7 +1950,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         programBox.AddHandler(DragDrop.DropEvent, (_, e) =>
         {
 #pragma warning disable CS0618
-            if (e.Data.GetFiles() is { } files)
+            if (e.DataTransfer.TryGetFiles() is { } files)
 #pragma warning restore CS0618
             {
                 var file = files.FirstOrDefault();
@@ -2088,7 +2087,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 MinWidth = 120,
                 Margin = new Thickness(0, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center,
-                Watermark = LangKeys.SpecialTask_ProcessNamePlaceholder.ToLocalization(),
+                PlaceholderText = LangKeys.SpecialTask_ProcessNamePlaceholder.ToLocalization(),
             };
             BindIdleEnabled(textBox);
             textBox.TextChanged += (_, _) =>
@@ -2181,7 +2180,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             MinWidth = 120,
             Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
-            Watermark = "https://example.com/webhook",
+            PlaceholderText = "https://example.com/webhook",
         };
         BindIdleEnabled(urlBox);
         urlBox.TextChanged += (_, _) =>

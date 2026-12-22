@@ -63,7 +63,7 @@
             <TextBox
                 Classes="remark-input"
                 Text="{Binding Remark, Mode=TwoWay}"
-                Watermark="{markup:I18n {x:Static helper:LangKeys.TaskRemarkPlaceholder}}" />
+                PlaceholderText="{markup:I18n {x:Static helper:LangKeys.TaskRemarkPlaceholder}}" />
         </StackPanel>
 
         <StackPanel

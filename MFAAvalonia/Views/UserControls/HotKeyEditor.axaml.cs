@@ -34,7 +34,7 @@ public class HotKeyEditor : TemplatedControl
         if (key == Key.Escape || key == Key.Delete || key == Key.Back)
         {
             HotKey = MFAHotKey.NOTSET;
-            focusManager?.ClearFocus();
+            focusManager?.Focus(null);
             e.Handled = true;
             return;
         }
@@ -67,7 +67,7 @@ public class HotKeyEditor : TemplatedControl
         var gesture = new KeyGesture(key, modifiers);
         HotKey = new MFAHotKey(gesture);
         
-        focusManager?.ClearFocus();
+        focusManager?.Focus(null);
         e.Handled = true;
     }
 

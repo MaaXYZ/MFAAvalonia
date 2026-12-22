@@ -15,6 +15,9 @@ namespace MFAAvalonia.Helper;
 
 public static class LanguageHelper
 {
+    public static Avalonia.Data.BindingBase CreateI18nBinding(string key) =>
+        (Avalonia.Data.BindingBase)new Lang.Avalonia.MarkupExtensions.I18nBinding(key).ProvideValue(null!);
+
     public static event EventHandler<LanguageEventArgs>? LanguageChanged;
     private static readonly string[] SupportedLanguageKeys = ["zh-CN", "zh-Hant", "en-US", "ja-JP", "ko-KR"];
     private static readonly Dictionary<object, string> LegacyLanguageMappings = new()

@@ -1,8 +1,5 @@
 using System.Diagnostics;
 using Avalonia.Threading;
-using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace SukiUI.Toasts;
 
@@ -116,7 +113,6 @@ public class SukiToastManager : ISukiToastManager, IDisposable
             {
                 toast.DismissProgressValue = 0;
                 Dismiss(i, SukiToastDismissSource.Timeout);
-                toast.OnDismissed?.Invoke(toast, SukiToastDismissSource.Timeout);
             }
             else
             {

@@ -36,16 +36,6 @@
                         ClipToBounds="True"
                         CornerRadius="{TemplateBinding CornerRadius}">
                     <VisualLayerManager Name="PART_VisualLayerManager" IsHitTestVisible="True">
-                        <VisualLayerManager.ChromeOverlayLayer>
-                            <!-- <suki:SukiHost /> -->
-                            <ItemsControl ItemsSource="{Binding Hosts, RelativeSource={RelativeSource AncestorType={x:Type suki:SukiMainHost}}}">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate>
-                                        <Panel />
-                                    </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                            </ItemsControl>
-                        </VisualLayerManager.ChromeOverlayLayer>
                                                 <Panel Name="PART_Root">
                                                     <!--  Margin -100 is there to exclude the unwanted bright corners  -->
                                                     <suki:SukiBackground Name="PART_Background"
@@ -89,6 +79,13 @@
                                               ContentTemplate="{TemplateBinding ContentTemplate}"
                                               CornerRadius="{TemplateBinding CornerRadius}"
                                               IsHitTestVisible="True" />
+                            <ItemsControl ItemsSource="{Binding Hosts, RelativeSource={RelativeSource AncestorType={x:Type suki:SukiMainHost}}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <Panel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
                         </Panel>
                     </VisualLayerManager>
                 </Border>

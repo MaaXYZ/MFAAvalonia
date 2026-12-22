@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using SukiUI.Dialogs;
+using SukiUI.Enums;
 
 namespace SukiUI.Controls
 {
@@ -56,7 +57,17 @@ namespace SukiUI.Controls
             get => GetValue(ShowCardBackgroundProperty);
             set => SetValue(ShowCardBackgroundProperty, value);
         }
-        
+
+        public static readonly StyledProperty<SukiDialogBackgroundStyle> BackgroundStyleProperty =
+            AvaloniaProperty.Register<SukiDialog, SukiDialogBackgroundStyle>(
+                nameof(BackgroundStyle), defaultValue: SukiDialogBackgroundStyle.Flat);
+
+        public SukiDialogBackgroundStyle BackgroundStyle
+        {
+            get => GetValue(BackgroundStyleProperty);
+            set => SetValue(BackgroundStyleProperty, value);
+        }
+
         public static readonly StyledProperty<IBrush?> IconColorProperty = AvaloniaProperty.Register<SukiDialog, IBrush?>(nameof(IconColor));
 
         public IBrush? IconColor
@@ -72,18 +83,18 @@ namespace SukiUI.Controls
             get => GetValue(ActionButtonsProperty);
             set => SetValue(ActionButtonsProperty, value);
         }
-        
+
         public ISukiDialogManager? Manager { get; set; }
-        
+
         public Action<ISukiDialog>? OnDismissed { get; set; }
 
         public bool CanDismissWithBackgroundClick { get; set; }
-        
+
         public SukiDialog()
         {
             ActionButtons = [];
         }
-        
+
         public void Dismiss() => Manager?.TryDismissDialog(this);
 
         public void ResetToDefault()
@@ -93,6 +104,13 @@ namespace SukiUI.Controls
             Title = null;
             Content = null;
             IsViewModelOnly = false;
+            Icon = null;
+            IconColor = null;
+            ShowCardBackground = true;
+            BackgroundStyle = SukiDialogBackgroundStyle.Flat;
+            CanDismissWithBackgroundClick = false;
+            OnDismissed = null;
+            Manager = null;
         }
     }
 }

@@ -585,6 +585,9 @@ namespace ColorTextBlock.Avalonia
             InvalidateVisual();
         }
 
+        private static bool WidthsAreClose(double a, double b) =>
+            a == b || Math.Abs(a - b) < (Math.Abs(a) + Math.Abs(b) + 10) * 2.2204460492503131e-16;
+
         /// <summary>
         /// Check to see if the arrangement size is different from the size of measuring.
         /// </summary>
@@ -602,7 +605,7 @@ namespace ColorTextBlock.Avalonia
 
                 indicator.Control.Arrange(new Rect(indicator.Left, indicator.Top, indicator.Width, indicator.Height));
             }
-            if (MathUtilities.AreClose(_constraint.Width, finalSize.Width))
+            if (WidthsAreClose(_constraint.Width, finalSize.Width))
             {
                 return finalSize;
             }
@@ -615,7 +618,7 @@ namespace ColorTextBlock.Avalonia
 
         protected override Size MeasureOverride(Size availableSize)
         {
-            if (_measured.Width == 0d || !MathUtilities.AreClose(availableSize.Width, _constraint.Width) || _measureRequested)
+            if (_measured.Width == 0d || !WidthsAreClose(availableSize.Width, _constraint.Width) || _measureRequested)
             {
                 _measureRequested = false;
                 _constraint = availableSize;

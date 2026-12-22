@@ -15,14 +15,14 @@
                     </TabItem>
                     <TabItem Header="Disabled" IsEnabled="False" />
                 </TabControl>
-               
+
                    <Border BorderBrush="Black" BorderThickness="1">
                        <TabControl Classes="NoContent">
                            <TabItem Header="A"></TabItem>
                            <TabItem Header="B"></TabItem>
                        </TabControl>
                    </Border>
-               
+
             </StackPanel>
         </Border>
     </Design.PreviewWith>
@@ -36,7 +36,7 @@
         <Setter Property="Template">
             <ControlTemplate>
                 <Border Name="PART_LayoutRoot"
-                        Margin="8,0"
+                        Margin="{DynamicResource SukiCompactness.TabItem.LayoutRoot.Margin}"
                         Padding="{TemplateBinding Padding}"
                         Background="Transparent"
                         BorderBrush="{TemplateBinding BorderBrush}"
@@ -48,7 +48,7 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <ContentPresenter Name="PART_HeaderPresenter"  Grid.Row="0"
-                                          Padding="0,5"
+                                          Padding="{DynamicResource SukiCompactness.TabItem.HeaderPresenter.Padding}"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           HorizontalContentAlignment="Center"
@@ -64,7 +64,7 @@
                             </ContentPresenter.Transitions>
                         </ContentPresenter>
                         <Border Name="PART_Underline"  Grid.Row="1"
-                                Height="3" 
+                                Height="3"
                                 Margin="10,0,10,0"
                                 Background="{DynamicResource SukiPrimaryColor}"
                                 CornerRadius="55"
@@ -79,7 +79,7 @@
                 </Border>
             </ControlTemplate>
         </Setter>
-        
+
         <Style Selector="^[TabStripPlacement=Bottom]">
             <Style Selector="^ /template/ ContentPresenter#PART_HeaderPresenter">
                 <Setter Property="Grid.Row" Value="1"/>
@@ -90,7 +90,7 @@
                 <Setter Property="Margin" Value="10,0,10,5"/>
             </Style>
         </Style>
-        
+
         <Style Selector="^:selected /template/ Border#PART_Underline">
             <Setter Property="Opacity" Value="1" />
         </Style>
@@ -130,7 +130,7 @@
                 <Setter Property="Margin" Value="10,0,10,0" />
             </Style>
         </Style>
-        
+
         <Style Selector="^.NoUnderline /template/ Border#PART_Underline">
             <Setter Property="IsVisible" Value="False" />
         </Style>

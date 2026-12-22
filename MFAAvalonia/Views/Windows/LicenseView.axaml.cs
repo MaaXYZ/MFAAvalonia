@@ -1,9 +1,9 @@
 using Avalonia;
+using Avalonia.Input.Platform;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using Lang.Avalonia.MarkupExtensions;
 using MFAAvalonia.Helper;
 using SukiUI.Controls;
 using System;
@@ -58,11 +58,11 @@ public partial class LicenseView : SukiWindow
             // 显示提示
             if (sender is Control control)
             {
-                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, new Lang.Avalonia.MarkupExtensions.I18nBinding(LangKeys.CopiedToClipboard)));
+                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(LangKeys.CopiedToClipboard)));
                 DispatcherHelper.PostOnMainThread(() => ToolTip.SetIsOpen(control, true));
                 await Task.Delay(1000);
                 DispatcherHelper.PostOnMainThread(() => ToolTip.SetIsOpen(control, false));
-                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, new Lang.Avalonia.MarkupExtensions.I18nBinding(LangKeys.CopyToClipboard)));
+                DispatcherHelper.PostOnMainThread(() => control.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(LangKeys.CopyToClipboard)));
             }
         }, name: "复制许可证内容到剪贴板");
     }

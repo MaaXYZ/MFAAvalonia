@@ -1,9 +1,11 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:animations="clr-namespace:SukiUI.ControlsAnimation"
                     xmlns:content="clr-namespace:SukiUI.Content"
                     xmlns:controls="clr-namespace:SukiUI.Controls"
                     xmlns:converters="clr-namespace:Avalonia.Controls.Converters;assembly=Avalonia.Controls"
-                    xmlns:system="clr-namespace:System;assembly=netstandard">
+                    xmlns:system="clr-namespace:System;assembly=netstandard"
+                    xmlns:theme="clr-namespace:SukiUI.Theme">
     <converters:PlatformKeyGestureConverter x:Key="KeyGestureConverter" />
 
     <Design.PreviewWith>
@@ -24,13 +26,11 @@
                                   Icon="🗙"
                                   InputGesture="Ctrl + Alt + O" />
                     </MenuItem>
-                    <MenuItem ToggleType="Radio"
-                              Header="Save"
+                    <MenuItem Header="Save"
                               Icon="💾"
                               InputGesture="Ctrl + S" />
                     <MenuItem Header="Fullscreen"
                               HotKey="F11"
-                              ToggleType="CheckBox"
                               Icon="⛶"
                               InputGesture="F11" />
                     <MenuItem Header="Close"
@@ -71,19 +71,32 @@
 
     <ControlTheme x:Key="SukiMenuItemStyle" TargetType="MenuItem">
 
-        <Setter Property="Background" Value="{DynamicResource SukiBackground}" />
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="1.5" />
-        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontSize" Value="{DynamicResource SukiCompactness.MenuItem.FontSize}" />
         <Setter Property="Margin" Value="0" />
         <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+
+        <!--  Open/close animation lives in SukiPopupMotion (Menu preset): the engine owns
+              PART_Popup.IsOpen — no template binding on it. Avalonia's menu interaction
+              logic flips IsSubMenuOpen and the behavior animates both directions.  -->
+        <Style Selector="^:not(:empty)">
+            <Setter Property="animations:SukiPopupMotion.PopupPart" Value="PART_Popup" />
+            <Setter Property="animations:SukiPopupMotion.OpenProperty" Value="{x:Static MenuItem.IsSubMenuOpenProperty}" />
+            <Setter Property="animations:SukiPopupMotion.CloseOnOutsidePress" Value="False" />
+            <Setter Property="animations:SukiPopupMotion.Preset" Value="Menu" />
+            <Setter Property="animations:SukiPopupMotion.Enable" Value="True" />
+        </Style>
+
         <Setter Property="Template">
             <ControlTemplate>
                 <Border Name="root"
                         Background="{TemplateBinding Background}"
                         BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
                         ClipToBounds="True">
                     <Panel>
-                        <Grid Margin="5,10">
+                        <Grid Margin="{DynamicResource SukiCompactness.MenuItem.Row.Margin}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"
                                                   SharedSizeGroup="CheckToggle" />
@@ -100,21 +113,22 @@
 
 
                             <CheckBox Grid.Column="0" Name="PART_CheckBox"
-                                      Margin="5,0,0,0"
+                                      Margin="{DynamicResource SukiCompactness.MenuItem.Toggle.Margin}"
                                       IsChecked="{TemplateBinding IsChecked, Mode=TwoWay}"
                                       IsVisible="False" />
 
                             <RadioButton Grid.Column="0"
                                          Name="PART_RadioButton"
-                                         Margin="5,0,0,0"
+                                         Margin="{DynamicResource SukiCompactness.MenuItem.Toggle.Margin}"
                                          IsChecked="{TemplateBinding IsChecked, Mode=TwoWay}"
+                                         GroupName="{TemplateBinding GroupName}"
                                          IsVisible="False" />
 
                             <ContentPresenter Grid.Column="1"
                                               Name="PART_IconPresenter"
-                                              MinHeight="16"
-                                              MinWidth="16"
-                                              Margin="5,0,0,0"
+                                              MinHeight="{DynamicResource SukiCompactness.MenuItem.Icon.Size}"
+                                              MinWidth="{DynamicResource SukiCompactness.MenuItem.Icon.Size}"
+                                              Margin="{DynamicResource SukiCompactness.MenuItem.Icon.Margin}"
                                               HorizontalAlignment="Center"
                                               VerticalAlignment="Center"
                                               IsVisible="False"
@@ -123,7 +137,7 @@
                             <Rectangle Grid.Column="2"
                                        Name="PART_HorizontalSeparator"
                                        Width="2"
-                                       Margin="10,0,5,-2"
+                                       Margin="{DynamicResource SukiCompactness.MenuItem.HorizontalSeparator.Margin}"
                                        Fill="{DynamicResource SukiLightBorderBrush}">
                                 <Rectangle.IsVisible>
                                     <MultiBinding Converter="{x:Static BoolConverters.Or}">
@@ -139,20 +153,21 @@
 
                             <ContentPresenter Grid.Column="3"
                                               Name="PART_HeaderPresenter"
-                                              Margin="5,0"
+                                              Margin="{DynamicResource SukiCompactness.MenuItem.Header.Margin}"
                                               HorizontalAlignment="Left"
                                               VerticalAlignment="Center"
-                                              Content="{TemplateBinding Header}">
+                                              Content="{TemplateBinding Header}"
+                                              ContentTemplate="{TemplateBinding HeaderTemplate}">
                                 <ContentPresenter.DataTemplates>
                                     <DataTemplate DataType="system:String">
-                                        <TextBlock FontWeight="{DynamicResource DefaultDemiBold}" Text="{Binding}" />
+                                        <AccessText FontWeight="{DynamicResource DefaultDemiBold}" Text="{Binding}" />
                                     </DataTemplate>
                                 </ContentPresenter.DataTemplates>
                             </ContentPresenter>
 
                             <TextBlock Grid.Column="4"
                                        Name="PART_InputGestureText"
-                                       Margin="20,0,0,0"
+                                       Margin="{DynamicResource SukiCompactness.MenuItem.InputGestureText.Margin}"
                                        VerticalAlignment="Center"
                                        DockPanel.Dock="Right"
                                        Foreground="{DynamicResource SukiMuteText}"
@@ -160,10 +175,10 @@
                                        Text="{TemplateBinding InputGesture, Converter={StaticResource KeyGestureConverter}}" />
 
                             <Border Grid.Column="5"
-                                    Width="24">
+                                    Width="{DynamicResource SukiCompactness.MenuItem.RightArrow.Column.Width}">
                                 <PathIcon Name="PART_RightArrow"
-                                          Width="8"
-                                          Height="8"
+                                          Width="{DynamicResource SukiCompactness.MenuItem.RightArrow.Size}"
+                                          Height="{DynamicResource SukiCompactness.MenuItem.RightArrow.Size}"
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"
                                           Classes="Flippable"
@@ -174,32 +189,40 @@
                         </Grid>
 
                         <Popup Name="PART_Popup"
-                               ClipToBounds="True"
-                               HorizontalOffset="-25"
-                               IsLightDismissEnabled="False"
-                               IsOpen="{TemplateBinding IsSubMenuOpen, Mode=TwoWay}"
-                               Opacity="0"
-                               OverlayInputPassThroughElement="{Binding $parent[MenuItem]}"
-                               Placement="RightEdgeAlignedTop"
-                               VerticalOffset="-1">
+                                ClipToBounds="True"
+                                HorizontalOffset="-25"
+                                InheritsTransform="True"
+                                IsLightDismissEnabled="False"
+                                OverlayInputPassThroughElement="{Binding $parent[MenuItem]}"
+                                Placement="RightEdgeAlignedTop"
+                                ShouldUseOverlayLayer="True"
+                                VerticalOffset="-1">
                             <LayoutTransformControl Name="PART_LayoutTransform" RenderTransformOrigin="0%, 0%">
                                 <Panel Margin="0,-8,0,0">
-                                    <Border Margin="16,8,8,8"
+                                    <Border Name="PART_ShadowBorder"
+                                            Margin="16,8,8,8"
                                             BoxShadow="{DynamicResource SukiPopupShadow}"
-                                            CornerRadius="6" />
+                                            CornerRadius="{DynamicResource SukiCompactness.MenuItem.Popup.Shadow.CornerRadius}" />
 
                                     <Border Name="PART_Border"
                                             Margin="16,8,8,8"
-                                            Background="{DynamicResource SukiCardBackground}"
-                                            BorderBrush="{DynamicResource SukiMenuBorderBrush}"
-                                            BorderThickness="1"
-                                            BoxShadow="{DynamicResource SukiPopupShadow}"
                                             ClipToBounds="True"
-                                            CornerRadius="5">
-                                        <Panel Background="{DynamicResource PopupGradientBrush}">
-                                            <ScrollViewer>
-                                                <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
-                                            </ScrollViewer>
+                                            CornerRadius="{DynamicResource SukiCompactness.MenuItem.Popup.CornerRadius}">
+                                        <Panel>
+                                            <controls:GlassCard Name="PART_GlassBackground"
+                                                                IsAnimated="False"
+                                                                Padding="0"
+                                                                BorderThickness="1"
+                                                                ClipToBounds="True"
+                                                                CornerRadius="{DynamicResource SukiCompactness.MenuItem.Popup.CornerRadius}"
+                                                                BlurBackground="True"
+                                                                BlurBackgroundTint="HigherContrastTint" />
+                                            <Border Name="PART_PopupContent">
+                                                <ScrollViewer theme:MenuPopupSizing.ConstrainToScreen="True"
+                                                              Theme="{StaticResource SukiMenuScrollViewer}">
+                                                    <ItemsPresenter Name="PART_ItemsPresenter" ItemsPanel="{TemplateBinding ItemsPanel}" />
+                                                </ScrollViewer>
+                                            </Border>
                                         </Panel>
                                     </Border>
                                 </Panel>
@@ -214,48 +237,18 @@
             <Setter Property="Background" Value="{DynamicResource SukiLightBorderBrush}" />
         </Style>
 
-        <Style Selector="^:open /template/ LayoutTransformControl#PART_LayoutTransform">
-            <Style.Animations>
-                <Animation Easing="{StaticResource MenuEasing}"
-                           FillMode="Forward"
-                           Duration="0:0:0.3">
-                    <KeyFrame Cue="0%">
-                        <Setter Property="ScaleTransform.ScaleY" Value="0.92" />
-                        <Setter Property="ScaleTransform.ScaleX" Value="0.92" />
-
-                    </KeyFrame>
-                    <KeyFrame Cue="100%">
-                        <Setter Property="ScaleTransform.ScaleY" Value="1" />
-                        <Setter Property="ScaleTransform.ScaleX" Value="1" />
-                    </KeyFrame>
-                </Animation>
-                <Animation FillMode="Forward" Duration="0:0:0.25">
-                    <KeyFrame Cue="0%">
-                        <Setter Property="Opacity" Value="0" />
-                    </KeyFrame>
-                    <KeyFrame Cue="100%">
-                        <Setter Property="Opacity" Value="1" />
-                    </KeyFrame>
-                </Animation>
-
-            </Style.Animations>
-        </Style>
-
         <Style Selector="^:selected /template/ Border#root">
             <Setter Property="Background" Value="{DynamicResource SukiLightBorderBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource SukiLightBorderBrush}" />
         </Style>
 
-        <Style Selector="^:disabled">
+        <!-- The popup cascade animates the menu item itself. Dim the template independently. -->
+        <Style Selector="^:disabled /template/ Border#root">
             <Setter Property="Opacity" Value="{DynamicResource ThemeDisabledOpacity}" />
         </Style>
 
         <Style Selector="^:icon /template/ ContentPresenter#PART_IconPresenter">
             <Setter Property="IsVisible" Value="True" />
-        </Style>
-
-        <Style Selector="^:not(.Menu):disabled">
-            <Setter Property="Opacity" Value="{DynamicResource ThemeDisabledOpacity}" />
         </Style>
 
         <Style Selector="^:empty /template/ PathIcon#PART_RightArrow">

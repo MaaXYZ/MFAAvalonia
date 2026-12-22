@@ -1,5 +1,6 @@
 ﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:animations="clr-namespace:SukiUI.ControlsAnimation"
                     xmlns:suki="https://github.com/kikipoulet/SukiUI"
                     xmlns:system="clr-namespace:System;assembly=netstandard">
     <!--  Add Resources Here  -->
@@ -21,9 +22,19 @@
 
     <ControlTheme x:Key="SukiToggleSwitch" TargetType="ToggleSwitch">
         <Setter Property="Foreground" Value="{DynamicResource SukiPrimaryColor}" />
-        <Setter Property="RenderTransform">
-            <ScaleTransform ScaleX="1.1" ScaleY="1.1" />
+         <Setter Property="RenderTransform" Value="scale(1.1)" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.15">
+                    <TransformOperationsTransition.Easing>
+                        <CubicEaseOut />
+                    </TransformOperationsTransition.Easing>
+                </TransformOperationsTransition>
+            </Transitions>
         </Setter>
+        <Style Selector="^:pointerover">
+            <Setter Property="RenderTransform" Value="scale(1.122)" />
+        </Style>
         <Setter Property="OnContent" Value="" />
         <Setter Property="OffContent" Value="" />
         <Setter Property="HorizontalAlignment" Value="Left" />
@@ -31,6 +42,13 @@
         <Setter Property="HorizontalContentAlignment" Value="Left" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FontSize" Value="{DynamicResource ControlContentThemeFontSize}" />
+
+        <!--  The knob's snap lives in SukiToggleSwitchMotion (spring + velocity-driven
+              smear blur + squash & stretch); the template keeps the knob's positioning
+              and resting BoxShadow.  -->
+        <Setter Property="animations:SukiToggleSwitchMotion.Enable" Value="True" />
+        <!--  The knob's travel follows the track width of the current compactness level.  -->
+        <Setter Property="animations:SukiToggleSwitchMotion.TravelScale" Value="{DynamicResource SukiCompactness.ToggleSwitch.Knob.TravelScale}" />
         <Setter Property="Template">
             <ControlTemplate>
                 <DockPanel Name="DP">
@@ -45,7 +63,7 @@
                     </DockPanel.Resources>
 
                     <ContentPresenter x:Name="PART_OffContentPresenter"
-                                      Margin="0,0,7,0"
+                                      Margin="{DynamicResource SukiCompactness.ToggleSwitch.Caption.Margin}"
                                       HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                       VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                       Content="{TemplateBinding OffContent}"
@@ -80,7 +98,7 @@
 
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="12" MaxWidth="12" />
+                                <ColumnDefinition Width="{DynamicResource SukiCompactness.ToggleSwitch.Gap.Width}" MaxWidth="{DynamicResource SukiCompactness.ToggleSwitch.Gap.MaxWidth}" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
@@ -89,14 +107,14 @@
                                   Grid.RowSpan="3"
                                   Grid.Column="0"
                                   Grid.ColumnSpan="3"
-                                  Margin="0,5"
+                                  Margin="{DynamicResource SukiCompactness.ToggleSwitch.Area.Margin}"
                                   TemplatedControl.IsTemplateFocusTarget="True" />
 
 
                             <Border Grid.Row="1"
                                     Grid.Column="0"
-                                    Width="40"
-                                    Height="22"
+                                    Width="{DynamicResource SukiCompactness.ToggleSwitch.Track.Width}"
+                                    Height="{DynamicResource SukiCompactness.ToggleSwitch.Track.Height}"
                                     Background="{DynamicResource SukiPrimaryColor0}"
                                     BorderThickness="0"
                                     CornerRadius="{DynamicResource MediumCornerRadius}">
@@ -110,8 +128,8 @@
 
                             <suki:GlassCard Grid.Row="1"
                                             Grid.Column="0"
-                                            Width="40"
-                                            Height="22"
+                                            Width="{DynamicResource SukiCompactness.ToggleSwitch.Glass.Width}"
+                                            Height="{DynamicResource SukiCompactness.ToggleSwitch.Glass.Height}"
                                             BorderThickness="0"
                                             Classes="Control"
                                             CornerRadius="{DynamicResource MediumCornerRadius}"
@@ -120,15 +138,15 @@
                             <Border x:Name="SwitchBackground"
                                     Grid.Row="1"
                                     Grid.Column="0"
-                                    Width="40"
-                                    Height="22"
+                                    Width="{DynamicResource SukiCompactness.ToggleSwitch.Track.Width}"
+                                    Height="{DynamicResource SukiCompactness.ToggleSwitch.Track.Height}"
                                     Background="Transparent"
                                     BorderThickness="0"
                                     ClipToBounds="True"
                                     CornerRadius="{DynamicResource MediumCornerRadius}">
                                 <Panel Name="PanelSelected"
                                        Width="160"
-                                       Margin="40,0,-160,0"
+                                       Margin="{DynamicResource SukiCompactness.ToggleSwitch.Selected.Margin}"
                                        HorizontalAlignment="Right">
                                     <Panel.Background>
                                         <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
@@ -160,33 +178,18 @@
                             <Canvas x:Name="PART_SwitchKnob"
                                     Grid.Row="1"
                                     Grid.Column="0"
-                                    Width="22"
-                                    Height="22"
+                                    Width="{DynamicResource SukiCompactness.ToggleSwitch.KnobArea.Size}"
+                                    Height="{DynamicResource SukiCompactness.ToggleSwitch.KnobArea.Size}"
                                     HorizontalAlignment="Left">
-                                <Border x:Name="SwitchKnob"
-                                        Canvas.Left="2"
-                                        Canvas.Top="2"
-                                        Width="18"
-                                        Height="18"
+                                <Border x:Name="PART_Knob"
+                                        Canvas.Left="{DynamicResource SukiCompactness.ToggleSwitch.Knob.Left}"
+                                        Canvas.Top="{DynamicResource SukiCompactness.ToggleSwitch.Knob.Top}"
+                                        Width="{DynamicResource SukiCompactness.ToggleSwitch.Knob.Size}"
+                                        Height="{DynamicResource SukiCompactness.ToggleSwitch.Knob.Size}"
                                         Margin="0,0,0,0"
                                         BoxShadow="{DynamicResource SukiSwitchShadow}"
-                                        CornerRadius="{DynamicResource MediumCornerRadius}">
-                                    <Border.Transitions>
-                                        <Transitions>
-
-                                            <DoubleTransition Property="Width" Duration="0:0:0.15">
-                                                <DoubleTransition.Easing>
-                                                    <QuadraticEaseOut />
-                                                </DoubleTransition.Easing>
-                                            </DoubleTransition>
-                                            <DoubleTransition Property="Canvas.Left" Duration="0:0:0.45">
-                                                <DoubleTransition.Easing>
-                                                    <QuarticEaseOut />
-                                                </DoubleTransition.Easing>
-                                            </DoubleTransition>
-                                        </Transitions>
-                                    </Border.Transitions>
-                                </Border>
+                                        CornerRadius="{DynamicResource MediumCornerRadius}"
+                                        RenderTransformOrigin="50%,50%" />
 
                                 <Grid x:Name="PART_MovingKnobs" />
                                 <!--  dont remove this  -->
@@ -197,20 +200,14 @@
             </ControlTemplate>
         </Setter>
 
-        <Style Selector="^ /template/ Border#SwitchKnob">
+        <Style Selector="^ /template/ Border#PART_Knob">
             <Setter Property="Background" Value="#fcfcfc" />
         </Style>
 
-        <Style Selector="^:unchecked /template/ Border#SwitchKnob">
-            <Setter Property="Width" Value="18" />
-            <Setter Property="Canvas.Left" Value="2" />
+        <Style Selector="^:checked /template/ Border#PART_Knob">
+            <Setter Property="BoxShadow" Value="0 0 0 0 White" />
         </Style>
 
-        <Style Selector="^:checked /template/ Border#SwitchKnob">
-            <Setter Property="BoxShadow" Value="0 0 0 0 White" />
-            <Setter Property="Width" Value="18" />
-            <Setter Property="Canvas.Left" Value="20" />
-        </Style>
 
 
         <!--
@@ -219,7 +216,7 @@
         </Style>
         -->
         <Style Selector="^:checked /template/ Panel#PanelSelected">
-            <Setter Property="Margin" Value="40,0,0,0" />
+            <Setter Property="Margin" Value="{DynamicResource SukiCompactness.ToggleSwitch.Selected.Checked.Margin}" />
         </Style>
     </ControlTheme>
 

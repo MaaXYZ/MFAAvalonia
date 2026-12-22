@@ -14,7 +14,6 @@
     xmlns:windows="clr-namespace:MFAAvalonia.ViewModels.Windows"
     xmlns:converters="clr-namespace:MFAAvalonia.Helper.Converters"
     xmlns:type="clr-namespace:MFAAvalonia.Helper.ValueType"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:extensions="clr-namespace:MFAAvalonia.Extensions"
     WindowStartupLocation="CenterScreen" Icon="{Binding Source={x:Static helper:IconHelper.WindowIcon}}"
     mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"

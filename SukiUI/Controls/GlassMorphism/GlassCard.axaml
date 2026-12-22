@@ -1,77 +1,104 @@
 ﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:suki="clr-namespace:SukiUI.Controls">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <Color x:Key="SukiGlassCardBlurBackground">#59FFFFFF</Color>
+            <Color x:Key="SukiGlassCardBlurHigherContrastBackground">#73FFFFFF</Color>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <Color x:Key="SukiGlassCardBlurBackground">#99262B3A</Color>
+            <Color x:Key="SukiGlassCardBlurHigherContrastBackground">#B3262B3A</Color>
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <Transitions x:Key="SukiGlassCardBorderTransitions">
+        <BrushTransition Property="{x:Static Border.BorderBrushProperty}" Duration="0:0:0.15" />
+        <DoubleTransition Property="{x:Static Visual.OpacityProperty}" Duration="0:0:0.15" />
+    </Transitions>
+    <Transitions x:Key="SukiGlassCardClipBorderTransitions">
+        <BrushTransition Property="{x:Static Border.BorderBrushProperty}" Duration="0:0:0.15" />
+    </Transitions>
+
     <ControlTheme x:Key="SukiGlassCardStyle" TargetType="suki:GlassCard">
         <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
         <Setter Property="Background" Value="{DynamicResource SukiGlassCardBackground}" />
-        <Setter Property="Padding" Value="20" />
+        <Setter Property="Padding" Value="{DynamicResource SukiCompactness.GlassCard.Padding}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource SukiCompactness.GlassCard.CornerRadius}" />
         <Setter Property="Template">
             <ControlTemplate>
                 <Panel Name="RootPanel" Opacity="0">
-                    <Border Name="PART_BorderCard" RenderTransformOrigin="50%,50%"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            ClipToBounds="{TemplateBinding ClipToBounds}"
+                    <Border Name="PART_BlurBackground"
+                            IsVisible="{TemplateBinding BlurBackground}"
+                            ClipToBounds="True"
                             CornerRadius="{TemplateBinding CornerRadius}"
-                            Opacity="{DynamicResource GlassOpacity}">
-                        <Border.Transitions>
-                            <Transitions>
-                                <DoubleTransition Property="Width"
-                                                  Duration="0:0:0.5"
-                                                  Easing="QuadraticEaseOut" />
-                                <DoubleTransition Property="Height"
-                                                  Duration="0:0:0.5"
-                                                  Easing="QuadraticEaseOut" />
-                            </Transitions>
-                        </Border.Transitions>
-                        <Border.Transitions>
-                            <Transitions>
-                                <!-- <BrushTransition Property="Background" Duration="0:0:0.15" /> -->
-                                <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
-                                <DoubleTransition Property="Opacity" Duration="0:0:0.15" />
-                            </Transitions>
-                        </Border.Transitions>
+                            Background="Transparent"
+                            BackdropEffectCache="Retained">
+                        <Border.BackdropEffect>
+                            <BlurEffect Radius="85" />
+                        </Border.BackdropEffect>
                     </Border>
+
+                    <Panel Name="PART_CardChrome">
+                        <suki:GlassCardBorder Name="PART_BorderCard"
+                                              Classes="GlassCardBorderPartCard"
+                                              RenderTransformOrigin="50%,50%"
+                                              Transitions="{StaticResource SukiGlassCardBorderTransitions}"
+                                              Background="{TemplateBinding Background}"
+                                              LightBorderBrush="{TemplateBinding BorderBrush}"
+                                              DarkBorderStartColor="{DynamicResource SukiLiquid1}"
+                                              DarkBorderEndColor="{DynamicResource SukiLiquid2}"
+                                              BorderThickness="{TemplateBinding BorderThickness}"
+                                              ClipToBounds="{TemplateBinding ClipToBounds}"
+                                              CornerRadius="{TemplateBinding CornerRadius}"
+                                              Opacity="{DynamicResource GlassOpacity}" />
+                    </Panel>
+
                     <Border Name="PART_ClipBorder"
+                            Transitions="{StaticResource SukiGlassCardClipBorderTransitions}"
                             Background="{DynamicResource SukiPrimaryColor0}"
                             BorderBrush="{DynamicResource SukiPrimaryColor0}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             ClipToBounds="{TemplateBinding ClipToBounds}"
                             CornerRadius="{TemplateBinding CornerRadius}">
-                        <Border.Transitions>
-                            <Transitions>
-                                <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
-                            </Transitions>
-                        </Border.Transitions>
-                        <ContentPresenter Name="PART_CP" Margin="{TemplateBinding Padding}"
+                        <ContentPresenter Name="PART_CP"
+                                          Margin="{TemplateBinding Padding}"
                                           Content="{TemplateBinding Content}" />
                     </Border>
                 </Panel>
             </ControlTemplate>
         </Setter>
+        <Style Selector="^.LiquidBorder /template/ Border#PART_BorderCard">
+            <Setter Property="suki:GlassCardBorder.UseDarkBorder" Value="{DynamicResource IsDark}" />
+        </Style>
         <Style Selector="^.Control">
-            <Setter Property="IsAnimated" Value="False"></Setter>
-            <Setter Property="Padding" Value="0"></Setter>
+            <Setter Property="IsAnimated" Value="False" />
+            <Setter Property="Padding" Value="0" />
         </Style>
         <Style Selector="^.Discrete">
             <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
-            <Setter Property="Padding" Value="0"></Setter>
+            <Setter Property="Padding" Value="0" />
         </Style>
-        <Style Selector="^.Control /template/ Border#PART_BorderCard">
+        <Style Selector="^.Control /template/ Border.GlassCardBorderPartCard">
             <Setter Property="Background" Value="{DynamicResource ControlSukiGlassCardBackground}" />
             <Setter Property="Opacity" Value="{DynamicResource ControlGlassOpacity}" />
         </Style>
-        <Style Selector="^.Discrete /template/ Border#PART_BorderCard">
+        <Style Selector="^.Discrete /template/ Border.GlassCardBorderPartCard">
             <Setter Property="Background" Value="{DynamicResource SukiGlassCardBackground}" />
             <Setter Property="Opacity" Value="{DynamicResource DiscreteControlGlassOpacity}" />
         </Style>
         <Style Selector="^.Primary /template/ Border#PART_ClipBorder">
             <Setter Property="BorderBrush" Value="{DynamicResource SukiAccentColor0}" />
         </Style>
-        <Style Selector="^[IsOpaque=True] /template/ Border#PART_BorderCard">
+        <Style Selector="^[IsOpaque=True] /template/ Border.GlassCardBorderPartCard">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Background" Value="{DynamicResource SukiGlassCardOpaqueBackground}" />
+        </Style>
+        <Style Selector="^[BlurBackgroundTint=Tint] /template/ Border#PART_BlurBackground">
+            <Setter Property="Background" Value="{DynamicResource SukiGlassCardBlurBackground}" />
+        </Style>
+        <Style Selector="^[BlurBackgroundTint=HigherContrastTint] /template/ Border#PART_BlurBackground">
+            <Setter Property="Background" Value="{DynamicResource SukiGlassCardBlurHigherContrastBackground}" />
         </Style>
         <Style Selector="^[IsInteractive=True]:pointerover /template/ Border#PART_ClipBorder">
             <Setter Property="BorderBrush" Value="{DynamicResource SukiPrimaryColor50}" />
@@ -85,13 +112,13 @@
         <Style Selector="^.Primary[IsInteractive=True]:pointerdown /template/ Border#PART_ClipBorder">
             <Setter Property="BorderBrush" Value="{DynamicResource SukiAccentColor}" />
         </Style>
-        <Style Selector="^.Accent /template/ Border#PART_BorderCard">
+        <Style Selector="^.Accent /template/ Border.GlassCardBorderPartCard">
             <Setter Property="Background" Value="{DynamicResource SukiAccentColor25}" />
         </Style>
-        <Style Selector="^.Primary /template/ Border#PART_BorderCard">
+        <Style Selector="^.Primary /template/ Border.GlassCardBorderPartCard">
             <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor25}" />
         </Style>
-        <Style Selector="^.PrimaryOpaque /template/ Border#PART_BorderCard">
+        <Style Selector="^.PrimaryOpaque /template/ Border.GlassCardBorderPartCard">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor}" />
         </Style>

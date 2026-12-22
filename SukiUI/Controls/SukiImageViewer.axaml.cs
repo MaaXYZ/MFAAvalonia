@@ -342,7 +342,7 @@ public class SukiImageViewer : TemplatedControl
     {
         if (Source is not Bitmap bitmap) return;
 
-        var topLevel = this.GetVisualRoot() as TopLevel;
+        var topLevel = TopLevel.GetTopLevel(this);
         var clipboard = topLevel?.Clipboard;
         if (clipboard == null) return;
 

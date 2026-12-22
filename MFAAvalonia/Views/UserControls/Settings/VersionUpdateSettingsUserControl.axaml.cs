@@ -1,9 +1,8 @@
 ﻿using Avalonia;
+using Avalonia.Input.Platform;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Markup.Xaml;
-using AvaloniaExtensions.Axaml.Markup;
-using Lang.Avalonia.MarkupExtensions;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Helper;
 using System;
@@ -52,11 +51,11 @@ public partial class VersionUpdateSettingsUserControl : UserControl
                     }
 
                     DispatcherHelper.PostOnMainThread(async () => await clipboard.SetTextAsync(version));
-                    DispatcherHelper.PostOnMainThread(() => textBlock.Bind(ToolTip.TipProperty, new I18nBinding(LangKeys.CopiedToClipboard)));
+                    DispatcherHelper.PostOnMainThread(() => textBlock.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(LangKeys.CopiedToClipboard)));
                     DispatcherHelper.PostOnMainThread(() => ToolTip.SetIsOpen(textBlock, true));
                     await Task.Delay(1000);
                     DispatcherHelper.PostOnMainThread(() => ToolTip.SetIsOpen(textBlock, false));
-                    DispatcherHelper.PostOnMainThread(() => textBlock.Bind(ToolTip.TipProperty, new I18nBinding(LangKeys.CopyToClipboard)));
+                    DispatcherHelper.PostOnMainThread(() => textBlock.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(LangKeys.CopyToClipboard)));
                 }, name: "复制版本号");
             }
         }

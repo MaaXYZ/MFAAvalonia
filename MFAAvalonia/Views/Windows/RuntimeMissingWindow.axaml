@@ -11,9 +11,8 @@
                  SizeToContent="WidthAndHeight"
                  WindowStartupLocation="CenterScreen"
                  CanResize="False"
-                 SystemDecorations="BorderOnly"
+                 WindowDecorations="BorderOnly"
                  ExtendClientAreaToDecorationsHint="True"
-                 ExtendClientAreaChromeHints="NoChrome"
                  ExtendClientAreaTitleBarHeightHint="-1"
                  Background="Transparent" Icon="{Binding Source={x:Static helper:IconHelper.WindowIcon}}"
                  TransparencyLevelHint="Mica, AcrylicBlur, Blur">

@@ -1,0 +1,48 @@
+﻿# SukiUI 上游同步记录
+
+MFA 使用源码分支，不是官方 NuGet 包。2026-12-22 对照 `kikipoulet/SukiUI` 的 `main` 提交 `c1371e87caf5b1d65280d6de131c270a4efbd29a`（2026-12-04）**选择性移植**。这不是完整的上游快照，不能用上游目录覆盖本目录。
+
+## 新功能入口
+
+`SukiTheme` 仍从 `Theme/Index.axaml` 加载，原有 `suki` 命名空间不变。以下示例均可单独使用，不需要切换整套主题：
+
+```xml
+<CheckBox Classes="Animated" Content="启用" />
+<TabControl Classes="Animated">
+    <TabItem Header="任务" />
+    <TabItem Header="设置" />
+</TabControl>
+<suki:GlassCard Classes="LiquidBorder" BlurBackground="True" />
+<TextBox suki:TextBoxExtensions.ResetText="100" suki:TextBoxExtensions.Unit="ms" />
+<NumericUpDown suki:NumericUpDownExtensions.Prefix="延时" suki:NumericUpDownExtensions.Unit="ms" />
+<StackPanel suki:Compactness.Level="Compact" />
+```
+
+- 全局密度：`SukiTheme.GetInstance().ChangeCompactness(SukiCompactness.Compact)`，可选 `SuperCompact`、`Compact`、`Normal`、`Big`。只影响接入密度资源的控件，`Normal` 保留 MFA 常用尺寸。
+- 动效：`SukiUI.ControlsAnimation.SukiAnimationTheme.Use(SukiAnimationProfile.Lite)`，可选 `Normal`、`Lite`、`Minimal`。只影响后续使用 Motion 的动画，不会接管 MFA 原有的过渡。
+- `VerticalStepper.Steps` 可绑定 `VerticalStepItem` 列表。`PropertyGrid` 只显示带 `[Category]` 的属性，支持 `[PropertyGridIgnore]` 和 `[PropertyGridOptions(nameof(选项源))]`。
+- `SukiSideMenu.UseCustomContent` 默认为 `false`，选择项提供 `PageContent`；设为 `true` 后，侧栏选中项与 `Content` 独立。`SukiDialog.BackgroundStyle` 默认 `Flat`，可选 `Blur`。
+
+## 同步边界
+
+| 上游改动 | MFA 兼容策略 |
+| --- | --- |
+| `SukiWindow` / `SukiMainHost`，原生 macOS 窗口操作、新窗框及缩放 | 保留 MFA 标题栏、窗口按钮、背景图、内容层和 Linux 拖拽区域。补窗口级 `PART_VisualLayerManager`，用于 Avalonia 12 的弹层回退。未迁移新窗框和整窗缩放。 |
+| `SukiSideMenu` / `SettingsLayout` | 保留 `FooterMenuItems`、`FooterActionsContent`、`ClosePaneLength`、移动端选择逻辑和设置页窄屏顶部导航。合入自定义内容、筛选及模板重挂修正；不使用上游侧栏整套 Motion 模板。 |
+| `ComboBox` / `AutoCompleteBox` / `ListBox` | 使用本地模板，保留 `PART_SearchBox`、输入与滚轮控制、宽度限制及无缩放下拉；不强行套上游弹出动画。 |
+| `CheckBox` / `TabControl` / `GlassCard` | 默认保留 MFA 的勾选/三态部件、标签页布局和单边框；上游绘制勾选、滑动指示器及深色渐变边框按上述类名启用。 |
+| 主题、字体及包拆分 | 保留 `CultureInfo`、简繁中/英/日/韩、阿里巴巴普惠体、自定义主题删除，以及内置 DataGrid、ColorPicker 和 ConditionalXAML。`SukiUI.Motion/*.cs` 纳入 `SukiUI/Motion`，不新增运行时程序集。未引入 Demo、Dock、HyperGraphics 等独立项目。 |
+
+## 下一轮同步
+
+1. 在独立上游仓库获取新目标，先运行 `git diff -M --name-status c1371e87caf5b1d65280d6de131c270a4efbd29a <目标提交> -- SukiUI SukiUI.Motion`。这是**上次审查点**，不是所有本地文件的共同祖先。上表跳过的重构需要单独比对完整模板和代码。
+2. 本地 `3f3736c` 是上一次部分同步，旧版结构可参考上游 `5968d156cb67cc47360f3b727df11f664dfe55ca`。上游 `SukiTheme.axaml*` 对应 `Theme/Index.axaml*`；`Controls/Standard` 下已有的标准控件多在 `Theme/`，`Controls/Suki` 下已有的控件多在 `Controls/`、`Dialogs/`、`Toasts/`、`MessageBox/`。新增的模块尽量沿用上游相对路径。调整文件名后检查资源 URI 及 `SukiCompactnessCatalog.axaml`。
+3. 核对 `MFAAvalonia/Assets/Style/ScenicBackgroundStyles.axaml` 的模板部件和 `MFAAvalonia/Views/Mobile/RootViewContent.axaml` 的底部导航。在项目根目录运行：
+
+```powershell
+dotnet build MFAAvalonia.Desktop
+dotnet test MFAAvalonia.Background.Tests
+dotnet test MFAAvalonia.OptionDefaults.Tests
+```
+
+`MFAAvalonia.Background.Tests/SukiCompatibilityTests.cs` 覆盖新旧模板共存、主题、导航、输入、弹窗及通知。设置 `MFAA_STYLE_EVIDENCE` 为输出目录可导出明暗主题、普通和自定义背景下的控件截图。原生窗框、GPU 模糊及 Android 触控仍需在目标系统实测。

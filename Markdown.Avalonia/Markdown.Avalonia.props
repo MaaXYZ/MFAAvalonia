@@ -11,11 +11,11 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <AvaloniaVersion>11.3.0</AvaloniaVersion>
-    <DemoAvaloniaVersion>11.3.0</DemoAvaloniaVersion>
+    <AvaloniaVersion>$(MfaAvaloniaVersion)</AvaloniaVersion>
+    <DemoAvaloniaVersion>$(AvaloniaVersion)</DemoAvaloniaVersion>
     <EnableAvaloniaEdit>enabled</EnableAvaloniaEdit>
-    <AvaloniaEditVersion>11.3.0</AvaloniaEditVersion>
-    <AvaloniaSvgVersion>11.3.0</AvaloniaSvgVersion>
+    <AvaloniaEditVersion>$(MfaAvaloniaEditVersion)</AvaloniaEditVersion>
+    <AvaloniaSvgVersion>$(MfaAvaloniaSvgVersion)</AvaloniaSvgVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition=" '$(AVA_VER)' != '' ">

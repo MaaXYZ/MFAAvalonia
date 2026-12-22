@@ -32,4 +32,7 @@
     <x:String x:Key="STRING_SETTINGS_TOPNAV_SCROLL_RIGHT_TIP">오른쪽으로 스크롤</x:String>
 
     <x:String x:Key="STRING_IMAGE_VIEWER">이미지 뷰어</x:String>
+    <x:String x:Key="STRING_BUTTON_CLEAR">지우기</x:String>
+    <x:String x:Key="STRING_BUTTON_DEFAULT">기본값</x:String>
+    <x:String x:Key="STRING_BUTTON_RESET_TO">다음으로 재설정</x:String>
 </ResourceDictionary>

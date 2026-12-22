@@ -6,9 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using AvaloniaExtensions.Axaml.Markup;
 using FluentAvalonia.UI.Controls;
-using Lang.Avalonia.MarkupExtensions;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper.Converters;
@@ -46,7 +44,7 @@ public class TrayIconManager
                 new Binding("CustomTitle") { Source = viewModel },
                 new Binding("IsCustomTitleVisible") { Source = viewModel },
                 new Binding("ResourceName") { Source = viewModel },
-                new I18nBinding(LangKeys.AppTitle)
+                LanguageHelper.CreateI18nBinding(LangKeys.AppTitle)
             }
         });
         
@@ -58,14 +56,14 @@ public class TrayIconManager
         });
 
         var menuItem1 = new NativeMenuItem();
-        menuItem1.Bind(NativeMenuItem.HeaderProperty, new I18nBinding(LangKeys.StartTask));
+        menuItem1.Bind(NativeMenuItem.HeaderProperty, LanguageHelper.CreateI18nBinding(LangKeys.StartTask));
         menuItem1.Bind(NativeMenuItem.IsVisibleProperty, new Binding("!IsRunning")
         {
             Source = viewModel,
         });
         menuItem1.Click += StartTask;
         var menuItem2 = new NativeMenuItem();
-        menuItem2.Bind(NativeMenuItem.HeaderProperty, new I18nBinding(LangKeys.StopTask));
+        menuItem2.Bind(NativeMenuItem.HeaderProperty, LanguageHelper.CreateI18nBinding(LangKeys.StopTask));
         menuItem2.Bind(NativeMenuItem.IsVisibleProperty, new Binding("IsRunning")
         {
             Source = viewModel,
@@ -76,7 +74,7 @@ public class TrayIconManager
         {
         };
 
-        menuItem3.Bind(NativeMenuItem.HeaderProperty, new I18nBinding(LangKeys.SwitchLanguage));
+        menuItem3.Bind(NativeMenuItem.HeaderProperty, LanguageHelper.CreateI18nBinding(LangKeys.SwitchLanguage));
         menuItem3.Menu = new NativeMenu();
 
         foreach (var lang in LanguageHelper.SupportedLanguages)
@@ -94,21 +92,21 @@ public class TrayIconManager
         }
 
         var menuItem4 = new NativeMenuItem();
-        menuItem4.Bind(NativeMenuItem.HeaderProperty, new I18nBinding(LangKeys.Hide));
+        menuItem4.Bind(NativeMenuItem.HeaderProperty, LanguageHelper.CreateI18nBinding(LangKeys.Hide));
         menuItem4.Bind(NativeMenuItem.IsVisibleProperty, new Binding("IsWindowVisible")
         {
             Source = viewModel,
         });
         menuItem4.Click += App_hide;
         var menuItem5 = new NativeMenuItem();
-        menuItem5.Bind(NativeMenuItem.HeaderProperty, new I18nBinding(LangKeys.Show));
+        menuItem5.Bind(NativeMenuItem.HeaderProperty, LanguageHelper.CreateI18nBinding(LangKeys.Show));
         menuItem5.Bind(NativeMenuItem.IsVisibleProperty, new Binding("!IsWindowVisible")
         {
             Source = viewModel,
         });
         menuItem5.Click += App_show;
         var menuItem6 = new NativeMenuItem();
-        menuItem6.Bind(NativeMenuItem.HeaderProperty, new I18nBinding(LangKeys.Quit));
+        menuItem6.Bind(NativeMenuItem.HeaderProperty, LanguageHelper.CreateI18nBinding(LangKeys.Quit));
         menuItem6.Click += App_exit;
         menu.Add(menuItem1);
         menu.Add(menuItem2);

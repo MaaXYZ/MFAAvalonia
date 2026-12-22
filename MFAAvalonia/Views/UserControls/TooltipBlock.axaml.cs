@@ -293,7 +293,7 @@ public class TooltipBlock : TemplatedControl
         if (control == null || !control.IsEffectivelyVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0)
             return false;
 
-        if (control.GetVisualRoot() is not TopLevel controlTopLevel)
+        if (TopLevel.GetTopLevel(control) is not TopLevel controlTopLevel)
             return false;
 
         var pointerInTopLevel = e.GetPosition(topLevel);

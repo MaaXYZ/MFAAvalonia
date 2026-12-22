@@ -35,7 +35,14 @@ public partial class RootViewModel : ViewModelBase
         });
     }
 
+    public bool CanChangeUpdateSettings => !IsUpdating && Idle;
+    public bool CanChangeController => !LockController && Idle;
+    public bool CanChangeCurrentController => !LockController && CurrentInstanceIdle;
+
+    [NotifyPropertyChangedFor(nameof(CanChangeUpdateSettings))]
+    [NotifyPropertyChangedFor(nameof(CanChangeController))]
     [ObservableProperty] private bool _idle = true;
+    [NotifyPropertyChangedFor(nameof(CanChangeCurrentController))]
     [ObservableProperty] private bool _currentInstanceIdle = true;
     [ObservableProperty] private bool _isWindowVisible = true;
 
@@ -150,12 +157,15 @@ public partial class RootViewModel : ViewModelBase
 
     public void RefreshApplicationDisplayName() => OnPropertyChanged(nameof(ApplicationDisplayName));
 
+    [NotifyPropertyChangedFor(nameof(CanChangeController))]
+    [NotifyPropertyChangedFor(nameof(CanChangeCurrentController))]
     [ObservableProperty] private bool _lockController;
 
     [ObservableProperty] private bool _isDebugMode = ConfigurationManager.Maa.GetValue(ConfigurationKeys.Recording, false)
         || ConfigurationManager.Maa.GetValue(ConfigurationKeys.SaveDraw, false)
         || ConfigurationManager.Maa.GetValue(ConfigurationKeys.ShowHitDraw, false);
     private bool _shouldTip = true;
+    [NotifyPropertyChangedFor(nameof(CanChangeUpdateSettings))]
     [ObservableProperty] private bool _isUpdating;
     [ObservableProperty] private bool _isConfigSwitching;
     [ObservableProperty] private double _configSwitchProgress;

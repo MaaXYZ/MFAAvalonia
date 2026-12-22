@@ -1,10 +1,13 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml.MarkupExtensions;
@@ -15,10 +18,21 @@ namespace SukiUI.Controls.Gauges;
 
 public class RadialGauge : Panel
 {
-    
+    private static readonly IBrush DefaultTrailBrush = new ImmutableLinearGradientBrush(new LinearGradientBrush
+    {
+        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+        StartPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(Colors.White, 0),
+            new GradientStop(Colors.Transparent, 0.7),
+            new GradientStop(Colors.Transparent, 1)
+        }
+    });
+
     public static readonly StyledProperty<string> SubtitleTextProperty =
         AvaloniaProperty.Register<RadialGauge, string>(nameof(SubtitleText), "");
-    
+
     public static readonly StyledProperty<double> MinimumProperty =
         AvaloniaProperty.Register<RadialGauge, double>(nameof(Minimum), 0d);
 
@@ -27,21 +41,24 @@ public class RadialGauge : Panel
 
     public static readonly StyledProperty<double> ValueProperty =
         AvaloniaProperty.Register<RadialGauge, double>(nameof(Value), 0d);
-    
+
     public static readonly StyledProperty<double> StartAngleProperty =
         AvaloniaProperty.Register<RadialGauge, double>(nameof(StartAngle), -140d);
 
     public static readonly StyledProperty<double> EndAngleProperty =
-        AvaloniaProperty.Register<RadialGauge, double>(nameof(EndAngle), -40d); 
+        AvaloniaProperty.Register<RadialGauge, double>(nameof(EndAngle), -40d);
 
     public static readonly StyledProperty<int> TickCountProperty =
-        AvaloniaProperty.Register<RadialGauge, int>(nameof(TickCount), 10);
+        AvaloniaProperty.Register<RadialGauge, int>(nameof(TickCount), 10,
+            coerce: (_, value) => Math.Max(0, value));
 
     public static readonly StyledProperty<double> TickSizeProperty =
-        AvaloniaProperty.Register<RadialGauge, double>(nameof(TickSize), 4d);
+        AvaloniaProperty.Register<RadialGauge, double>(nameof(TickSize), 4d,
+            coerce: (_, value) => Math.Max(0, value));
 
     public static readonly StyledProperty<double> RimThicknessProperty =
-        AvaloniaProperty.Register<RadialGauge, double>(nameof(RimThickness), 2d);
+        AvaloniaProperty.Register<RadialGauge, double>(nameof(RimThickness), 2d,
+            coerce: (_, value) => Math.Max(0, value));
 
     public static readonly StyledProperty<IBrush?> RimBrushProperty =
         AvaloniaProperty.Register<RadialGauge, IBrush?>(nameof(RimBrush), Brushes.White);
@@ -53,34 +70,26 @@ public class RadialGauge : Panel
         AvaloniaProperty.Register<RadialGauge, IBrush?>(nameof(NeedleBrush), Brushes.White);
 
     public static readonly StyledProperty<double> NeedleThicknessProperty =
-        AvaloniaProperty.Register<RadialGauge, double>(nameof(NeedleThickness), 3d);
+        AvaloniaProperty.Register<RadialGauge, double>(nameof(NeedleThickness), 3d,
+            coerce: (_, value) => Math.Max(1, value));
 
     public static readonly StyledProperty<double> NeedleLengthRatioProperty =
-        AvaloniaProperty.Register<RadialGauge, double>(nameof(NeedleLengthRatio), 0.68d);
+        AvaloniaProperty.Register<RadialGauge, double>(nameof(NeedleLengthRatio), 0.68d,
+            coerce: (_, value) => SukiTheme.Clamp(value, 0.2, 0.95));
 
     public static readonly StyledProperty<IBrush?> BackgroundBrushProperty =
         AvaloniaProperty.Register<RadialGauge, IBrush?>(nameof(BackgroundBrush), Brushes.Transparent);
-    
+
     public static readonly StyledProperty<IBrush?> TrailBrushProperty =
-        AvaloniaProperty.Register<RadialGauge, IBrush?>(nameof(TrailBrush), new LinearGradientBrush()
-        {
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-            StartPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-            GradientStops = new GradientStops()
-            {
-                new() { Color = Colors.White, Offset = 0 },
-                new() { Color = Colors.Transparent, Offset = 0.7 },
-                new() { Color = Colors.Transparent, Offset = 1 },
-             
-            }
-        });
+        AvaloniaProperty.Register<RadialGauge, IBrush?>(nameof(TrailBrush), DefaultTrailBrush);
 
     public static readonly StyledProperty<double> TrailThicknessProperty =
-        AvaloniaProperty.Register<RadialGauge, double>(nameof(TrailThickness), 40d);
+        AvaloniaProperty.Register<RadialGauge, double>(nameof(TrailThickness), 40d,
+            coerce: (_, value) => Math.Max(1, value));
 
     public static readonly StyledProperty<IList<RadialGaugeSegment>?> SegmentsProperty =
         AvaloniaProperty.Register<RadialGauge, IList<RadialGaugeSegment>?>(nameof(Segments));
-    
+
     public string SubtitleText { get => GetValue(SubtitleTextProperty); set => SetValue(SubtitleTextProperty, value); }
     public double Minimum { get => GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
     public double Maximum { get => GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }
@@ -102,18 +111,29 @@ public class RadialGauge : Panel
     public IList<RadialGaugeSegment>? Segments { get => GetValue(SegmentsProperty); set => SetValue(SegmentsProperty, value); }
 
 
-    private Border _rim;          
-    private Border _dial;         
+    private Border _rim = null!;
+    private Border _dial = null!;
     private List<Border> _ticks = new();
-    private Grid _gridPath ;
-    private Path   _trailPath;     
-    private Border _needle;       
-    private TextBlock _valueText;        
-    private TextBlock _subtitleText;        
-    private StackPanel _stackText;        
-    private List<Path> _segmentPaths = new();
-    private Grid _segmentsGrid;
-          
+    private Grid _gridPath = null!;
+    private Path _trailPath = null!;
+    private Border _needle = null!;
+    private TextBlock _valueText = null!;
+    private TextBlock _subtitleText = null!;
+    private StackPanel _stackText = null!;
+    private readonly List<SegmentVisual> _segmentVisuals = new();
+    private Grid _segmentsGrid = null!;
+    private readonly RotateTransform _needleTransform = new(0, 0, 0);
+    private readonly ArcSegment _trailArc = new() { SweepDirection = SweepDirection.Clockwise };
+    private readonly PathFigure _trailFigure;
+    private readonly PathGeometry _trailGeometry;
+    private LinearGradientBrush? _segmentTrailBrush;
+    private Color _segmentTrailBrushColor;
+    private string? _lastDisplayText;
+    private readonly HashSet<RadialGaugeSegment> _subscribedSegments = new();
+    private bool _segmentsGeometryDirty = true;
+    private Rect? _segmentsGeometryBounds;
+    private bool _isAttached;
+
 
     static RadialGauge()
     {
@@ -130,17 +150,29 @@ public class RadialGauge : Panel
         BackgroundBrushProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.UpdateColors());
         TrailBrushProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.UpdateColors());
         SegmentsProperty.Changed.AddClassHandler<RadialGauge>((s, e) => s.OnSegmentsChanged(e));
+        SubtitleTextProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.UpdateSubtitle());
+        RimThicknessProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.UpdateRimThickness());
+        MinimumProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.InvalidateSegmentGeometry());
+        MaximumProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.InvalidateSegmentGeometry());
+        StartAngleProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.InvalidateSegmentGeometry());
+        EndAngleProperty.Changed.AddClassHandler<RadialGauge>((s, _) => s.InvalidateSegmentGeometry());
     }
 
     public RadialGauge()
     {
-      
+        _trailFigure = new PathFigure
+        {
+            IsClosed = false,
+            IsFilled = false,
+            Segments = new PathSegments { _trailArc }
+        };
+        _trailGeometry = new PathGeometry { Figures = new PathFigures { _trailFigure } };
     }
 
     private void LoadControls()
     {
-        
-        
+
+
         _dial = new Border
         {
             Background = BackgroundBrush,
@@ -148,7 +180,7 @@ public class RadialGauge : Panel
             BorderThickness = new Thickness(0),
         };
 
-       
+
         _rim = new Border
         {
             Opacity = 0.4,
@@ -171,12 +203,13 @@ public class RadialGauge : Panel
 
         _segmentsGrid = new Grid() { IsHitTestVisible = false };
 
-     
+
         _needle = new Border
         {
             Background = NeedleBrush,
             CornerRadius = new CornerRadius(32),
-            RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative), 
+            RenderTransformOrigin = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+            RenderTransform = _needleTransform,
             IsHitTestVisible = false,
             Classes = { "rg-needle" }
         };
@@ -184,12 +217,12 @@ public class RadialGauge : Panel
         _valueText = new TextBlock()
         {
             Text = "",
-            FontSize =SubtitleText != "" ? 28 : 32, 
+            FontSize =SubtitleText != "" ? 28 : 32,
             Margin = new Thickness(0, 0, 0, SubtitleText != "" ? 0 : 5),
             FontWeight = FontWeight.DemiBold,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom
         };
-        
+
         _subtitleText = new TextBlock()
         {
             [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("SukiMuteText"),
@@ -202,17 +235,17 @@ public class RadialGauge : Panel
         _stackText = new StackPanel()
         {
             HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom, Width = 100, 
+            VerticalAlignment = VerticalAlignment.Bottom, Width = 100,
             Spacing = 0, Margin = new Thickness(0, 0, 0, 10),
         };
-        
+
         _stackText.Children.Add(_valueText);
         _stackText.Children.Add(_subtitleText);
 
-    
+
         Children.Add(_dial);
-        
-        Children.Add(_rim); 
+
+        Children.Add(_rim);
         _gridPath.Children.Add(_trailPath);
         Children.Add(_gridPath);
         Children.Add(_segmentsGrid);
@@ -226,20 +259,29 @@ public class RadialGauge : Panel
     private bool IsInitialize = false;
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        base.OnAttachedToVisualTree(e);
+        _isAttached = true;
+        AttachSegments(Segments);
         if (!IsInitialize)
         {
             IsInitialize = true;
             LoadControls();
         }
-        
-        base.OnAttachedToVisualTree(e);
+
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _isAttached = false;
+        DetachSegments(Segments);
+        base.OnDetachedFromVisualTree(e);
     }
 
     private void UpdateColors()
     {
         if (_rim == null)
-            return; 
-        
+            return;
+
         _rim.BorderBrush = RimBrush;
         _dial.Background = BackgroundBrush;
         _needle.Background = NeedleBrush;
@@ -248,6 +290,25 @@ public class RadialGauge : Panel
 
         foreach (var t in _ticks) t.Background = TickBrush;
         InvalidateVisual();
+    }
+
+    private void UpdateSubtitle()
+    {
+        if (!IsInitialize) return;
+        var hasSubtitle = !string.IsNullOrEmpty(SubtitleText);
+        _subtitleText.Text = SubtitleText;
+        _subtitleText.IsVisible = hasSubtitle;
+        _valueText.FontSize = hasSubtitle ? 28 : 32;
+        _valueText.Margin = new Thickness(0, 0, 0, hasSubtitle ? 0 : 5);
+        InvalidateMeasure();
+    }
+
+    private void UpdateRimThickness()
+    {
+        if (!IsInitialize) return;
+        _rim.BorderThickness = new Thickness(Math.Max(0, RimThickness));
+        InvalidateSegmentGeometry();
+        InvalidateArrange();
     }
 
     private void RebuildTicks()
@@ -263,12 +324,12 @@ public class RadialGauge : Panel
                 Background = TickBrush,
                 CornerRadius = new CornerRadius(3),
                 IsHitTestVisible = false,
-                Classes = { "rg-tick" }, 
+                Classes = { "rg-tick" },
                 RenderTransform = new RotateTransform(0,0.5,0.5)
             };
             _ticks.Add(tick);
-           
-            Children.Insert(2, tick); 
+
+            Children.Insert(2, tick);
         }
 
         InvalidateMeasure();
@@ -277,72 +338,99 @@ public class RadialGauge : Panel
 
     private void RebuildSegments()
     {
-        foreach (var path in _segmentPaths) _segmentsGrid.Children.Remove(path);
-        _segmentPaths.Clear();
+        foreach (var visual in _segmentVisuals) _segmentsGrid.Children.Remove(visual.Path);
+        _segmentVisuals.Clear();
 
-        if (Segments == null) return;
+        if (Segments == null)
+        {
+            _segmentsGeometryDirty = false;
+            return;
+        }
+
+        InvalidateSegmentGeometry();
 
         for (int i = 0; i < Segments.Count; i++)
         {
             var segment = Segments[i];
-            var path = new Path
-            {
-                Stroke = new SolidColorBrush(segment.Color),
-                StrokeThickness = segment.Thickness,
-                StrokeLineCap = PenLineCap.Round,
-                IsHitTestVisible = false
-            };
-            _segmentPaths.Add(path);
+            var visual = new SegmentVisual(segment);
+            _segmentVisuals.Add(visual);
 
-            _segmentsGrid?.Children.Add(path);
+            _segmentsGrid?.Children.Add(visual.Path);
         }
 
         InvalidateMeasure();
         InvalidateArrange();
     }
 
-    private void UpdateSegments()
-    {
-        if (Segments == null || _segmentPaths.Count != Segments.Count)
-        {
-            RebuildSegments();
-            return;
-        }
-
-        for (int i = 0; i < Segments.Count; i++)
-        {
-            var segment = Segments[i];
-            var path = _segmentPaths[i];
-            path.Stroke = new SolidColorBrush(segment.Color);
-            path.StrokeThickness = segment.Thickness;
-        }
-
-        InvalidateVisual();
-    }
-
     private void OnSegmentsChanged(AvaloniaPropertyChangedEventArgs e)
     {
         if (e.OldValue is IList<RadialGaugeSegment> oldCollection)
-        {
-            if (oldCollection is INotifyCollectionChanged notifyCollection)
-            {
-                notifyCollection.CollectionChanged -= OnSegmentsCollectionChanged;
-            }
-        }
-        
-        if (e.NewValue is IList<RadialGaugeSegment> newCollection)
-        {
-            if (newCollection is INotifyCollectionChanged notifyCollection)
-            {
-                notifyCollection.CollectionChanged += OnSegmentsCollectionChanged;
-            }
-        }
+            DetachSegments(oldCollection);
+        if (_isAttached && e.NewValue is IList<RadialGaugeSegment> newCollection)
+            AttachSegments(newCollection);
 
-        RebuildSegments();
+        if (IsInitialize)
+            RebuildSegments();
+    }
+
+    private void AttachSegments(IList<RadialGaugeSegment>? segments)
+    {
+        if (segments is null)
+            return;
+        if (segments is INotifyCollectionChanged notifyCollection)
+        {
+            notifyCollection.CollectionChanged -= OnSegmentsCollectionChanged;
+            notifyCollection.CollectionChanged += OnSegmentsCollectionChanged;
+        }
+        foreach (var segment in segments)
+            AttachSegment(segment);
+    }
+
+    private void DetachSegments(IList<RadialGaugeSegment>? segments)
+    {
+        if (segments is INotifyCollectionChanged notifyCollection)
+            notifyCollection.CollectionChanged -= OnSegmentsCollectionChanged;
+        foreach (var segment in _subscribedSegments)
+            segment.PropertyChanged -= OnSegmentPropertyChanged;
+        _subscribedSegments.Clear();
+    }
+
+    private void AttachSegment(RadialGaugeSegment segment)
+    {
+        if (!_subscribedSegments.Add(segment))
+            return;
+        segment.PropertyChanged += OnSegmentPropertyChanged;
+    }
+
+    private void OnSegmentPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        InvalidateSegmentGeometry();
+        InvalidateArrange();
     }
 
     private void OnSegmentsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            foreach (var segment in _subscribedSegments)
+                segment.PropertyChanged -= OnSegmentPropertyChanged;
+            _subscribedSegments.Clear();
+            if (Segments is not null)
+                foreach (var segment in Segments)
+                    AttachSegment(segment);
+        }
+        else
+        {
+            if (e.OldItems is not null)
+                foreach (RadialGaugeSegment segment in e.OldItems)
+                {
+                    segment.PropertyChanged -= OnSegmentPropertyChanged;
+                    _subscribedSegments.Remove(segment);
+                }
+            if (e.NewItems is not null)
+                foreach (RadialGaugeSegment segment in e.NewItems)
+                    AttachSegment(segment);
+        }
         RebuildSegments();
     }
 
@@ -364,39 +452,40 @@ public class RadialGauge : Panel
         var rect = new Rect((finalSize.Width - size) / 2, (finalSize.Height - size) / 2, size, size);
 
         _stackText.Arrange(rect);
-        _valueText.Text = Value.ToString("F0");
+        UpdateValueText();
 
-        
-        
-    
+
+
+
         _dial.CornerRadius = new CornerRadius(size / 2);
         _dial.Arrange(rect);
 
         _rim.CornerRadius = new CornerRadius(size / 2);
         _rim.Arrange(rect);
-        
+
         _segmentsGrid.Arrange(rect);
         UpdateSegmentsGeometry(rect);
 
         var center = rect.Center;
         double radius = size / 2.0;
 
-    
+
         double tickRadius = radius - Math.Max(RimThickness, 2) - 8;
         double tickLen = TickSize;
         double tickWidth = Math.Max(2, 2);
 
-    
+
         double sweep = NormalizeSweep(StartAngle, EndAngle);
 
-      
+
         if (_ticks.Count != TickCount) RebuildTicks();
         for (int i = 0; i < _ticks.Count; i++)
         {
             double u = _ticks.Count <= 1 ? 0 : (double)i / (_ticks.Count - 1);
-            double ang = Deg2Rad(StartAngle - u * sweep); 
-            
-            ((RotateTransform)_ticks[i].RenderTransform).Angle = -(StartAngle - (u * sweep)) -90 ;
+            double ang = Deg2Rad(StartAngle - u * sweep);
+
+            if (_ticks[i].RenderTransform is RotateTransform rotateTransform)
+                rotateTransform.Angle = -(StartAngle - (u * sweep)) - 90;
 
             double cos = Math.Cos(ang);
             double sin = Math.Sin(ang);
@@ -413,23 +502,23 @@ public class RadialGauge : Panel
 
 
         double t = Normalize01(Value, Minimum, Maximum);
-        double angle = StartAngle - t * sweep; 
+        double angle = StartAngle - t * sweep;
 
         var needleRect = new Rect(center.X, center.Y - needleTh / 2, needleLen, needleTh);
         _needle.CornerRadius = new CornerRadius(needleTh / 2);
         _needle.Arrange(needleRect);
-        _needle.RenderTransform = new RotateTransform(-angle, 0, 0);
+        _needleTransform.Angle = -angle;
 
 
-        
+
         angle += 35;
-        
+
         if (angle > StartAngle)
             angle = StartAngle - 2;
-        
+
         double trailRadius = needleLen * 0.55;
 
-   
+
         double deltaDeg = angleDistanceCW(StartAngle, angle );
         if (deltaDeg <= 0.01)
         {
@@ -442,7 +531,7 @@ public class RadialGauge : Panel
             double a = angDeg * Math.PI / 180.0;
             return new Point(
                 center.X + trailRadius * Math.Cos(a),
-                center.Y - trailRadius * Math.Sin(a)); 
+                center.Y - trailRadius * Math.Sin(a));
         }
 
         var startPt = Pt(StartAngle);
@@ -450,27 +539,14 @@ public class RadialGauge : Panel
 
         bool isLarge = deltaDeg >= 180.0;
 
-        var fig = new PathFigure
-        {
-            StartPoint = startPt,
-            IsClosed = false,
-            IsFilled = false
-        };
+        _trailFigure.StartPoint = startPt;
+        _trailArc.Point = endPt;
+        _trailArc.Size = new Size(trailRadius, trailRadius);
+        _trailArc.IsLargeArc = isLarge;
 
-        fig.Segments.Add(new ArcSegment
-        {
-            Point = endPt,
-            Size = new Size(trailRadius, trailRadius),
-            IsLargeArc = isLarge,
-            SweepDirection = SweepDirection.Clockwise
-        });
-
-        var geom = new PathGeometry();
-        geom.Figures = new PathFigures { fig };
-
-        _trailPath.Data = geom;
+        _trailPath.Data = _trailGeometry;
         _trailPath.StrokeThickness = TrailThickness;
-        
+
         IBrush trailBrush = GetTrailBrush();
         _trailPath.Stroke = trailBrush;
         _trailPath.StrokeLineCap = PenLineCap.Round;
@@ -480,37 +556,47 @@ public class RadialGauge : Panel
 
     private void UpdateSegmentsGeometry(Rect rect)
     {
-        if (Segments == null || _segmentPaths.Count != Segments.Count)
+        if (_segmentsGeometryBounds != rect)
+        {
+            _segmentsGeometryBounds = rect;
+            _segmentsGeometryDirty = true;
+        }
+
+        if (_segmentVisuals.Count != (Segments?.Count ?? 0))
         {
             RebuildSegments();
             return;
         }
 
+        if (Segments == null || !_segmentsGeometryDirty)
+            return;
+
         var center = rect.Center;
         double radius = rect.Width / 2.0;
         double sweep = NormalizeSweep(StartAngle, EndAngle);
-        
+
         double segmentRadius = radius - Math.Max(RimThickness, 2) - 6;
 
         for (int i = 0; i < Segments.Count; i++)
         {
             var segment = Segments[i];
-            var path = _segmentPaths[i];
-            
+            var visual = _segmentVisuals[i];
+            var path = visual.Path;
+
             double fromT = Normalize01(segment.FromValue, Minimum, Maximum);
             double toT = Normalize01(segment.ToValue, Minimum, Maximum);
-            
+
             double fromAngle = StartAngle - fromT * sweep;
             double toAngle = StartAngle - toT * sweep;
-            
+
             double deltaDeg = angleDistanceCW(fromAngle, toAngle);
-            
+
             if (deltaDeg <= 0.01)
             {
                 path.Data = null;
                 continue;
             }
-            
+
             Point Pt(double angDeg)
             {
                 double a = angDeg * Math.PI / 180.0;
@@ -524,30 +610,77 @@ public class RadialGauge : Panel
 
             bool isLarge = deltaDeg >= 180.0;
 
-            var fig = new PathFigure
-            {
-                StartPoint = startPt,
-                IsClosed = false,
-                IsFilled = false
-            };
+            visual.Figure.StartPoint = startPt;
+            visual.Arc.Point = endPt;
+            visual.Arc.Size = new Size(segmentRadius, segmentRadius);
+            visual.Arc.IsLargeArc = isLarge;
 
-            fig.Segments.Add(new ArcSegment
-            {
-                Point = endPt,
-                Size = new Size(segmentRadius, segmentRadius),
-                IsLargeArc = isLarge,
-                SweepDirection = SweepDirection.Clockwise
-            });
-
-            var geom = new PathGeometry();
-            geom.Figures = new PathFigures { fig };
-
-            path.Data = geom;
+            path.Data = visual.Geometry;
             path.StrokeThickness = segment.Thickness;
-            path.Stroke = new SolidColorBrush(segment.Color);
+            visual.Brush.Color = segment.Color;
             path.Opacity = segment.Opacity;
             path.StrokeLineCap = PenLineCap.Round;
         }
+
+        _segmentsGeometryDirty = false;
+    }
+
+    private void InvalidateSegmentGeometry() => _segmentsGeometryDirty = true;
+
+    /// <summary>
+    /// Holds the visuals backing one segment so a geometry refresh can mutate them
+    /// in place instead of allocating a new path, figure, arc and brush per pass.
+    /// </summary>
+    private sealed class SegmentVisual
+    {
+        public SegmentVisual(RadialGaugeSegment segment)
+        {
+            Arc = new ArcSegment { SweepDirection = SweepDirection.Clockwise };
+            Figure = new PathFigure
+            {
+                IsClosed = false,
+                IsFilled = false,
+                Segments = new PathSegments { Arc }
+            };
+            Geometry = new PathGeometry { Figures = new PathFigures { Figure } };
+            Brush = new SolidColorBrush(segment.Color);
+            Path = new Path
+            {
+                Stroke = Brush,
+                StrokeThickness = segment.Thickness,
+                StrokeLineCap = PenLineCap.Round,
+                IsHitTestVisible = false
+            };
+        }
+
+        public Path Path { get; }
+        public PathGeometry Geometry { get; }
+        public PathFigure Figure { get; }
+        public ArcSegment Arc { get; }
+        public SolidColorBrush Brush { get; }
+    }
+
+    private void UpdateValueText()
+    {
+        Span<char> displayText = stackalloc char[64];
+        if (!Value.TryFormat(displayText, out var charactersWritten, "F0", CultureInfo.CurrentCulture))
+        {
+            // Preserve the formatting contract even for an unusually long custom number format.
+            var formattedValue = Value.ToString("F0", CultureInfo.CurrentCulture);
+            if (formattedValue == _lastDisplayText)
+                return;
+
+            _lastDisplayText = formattedValue;
+            _valueText.Text = formattedValue;
+            return;
+        }
+
+        var formattedText = displayText[..charactersWritten];
+        if (_lastDisplayText is { } last && formattedText.SequenceEqual(last.AsSpan()))
+            return;
+
+        _lastDisplayText = new string(formattedText);
+        _valueText.Text = _lastDisplayText;
     }
 
     private static double Normalize01(double v, double min, double max)
@@ -561,7 +694,7 @@ public class RadialGauge : Panel
     {
         double sweep = startDeg - endDeg;
         if (sweep < 0) sweep += 360;
-        return SukiTheme.Clamp(sweep, 5, 359); 
+        return SukiTheme.Clamp(sweep, 5, 359);
     }
 
     private static double Deg2Rad(double d) => Math.PI * d / 180.0;
@@ -577,37 +710,42 @@ public class RadialGauge : Panel
     {
         if (Segments == null || Segments.Count == 0)
             return TrailBrush ?? Brushes.Transparent;
-        
+
         foreach (var segment in Segments)
         {
             if (Value >= segment.FromValue && Value <= segment.ToValue)
             {
-
-                return new LinearGradientBrush()
+                var color = segment.Color.WithAlpha(0.75);
+                if (_segmentTrailBrush is null || _segmentTrailBrushColor != color)
                 {
-                    StartPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
-                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                    GradientStops = new GradientStops()
+                    _segmentTrailBrushColor = color;
+                    _segmentTrailBrush = new LinearGradientBrush()
                     {
-                        new GradientStop()
+                        StartPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                        EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                        GradientStops = new GradientStops()
                         {
-                            Offset = 0,
-                            Color = segment.Color.WithAlpha(0.75)
-                        },
-                 
-                        new GradientStop()
-                        {
-                            Offset = 0.7,
-                            Color = Colors.Transparent
-                        },
-                        new GradientStop()
-                        {
-                            Offset = 1,
-                            Color = Colors.Transparent
-                        },
-                    }
-                };
-              
+                            new GradientStop()
+                            {
+                                Offset = 0,
+                                Color = color
+                            },
+
+                            new GradientStop()
+                            {
+                                Offset = 0.7,
+                                Color = Colors.Transparent
+                            },
+                            new GradientStop()
+                            {
+                                Offset = 1,
+                                Color = Colors.Transparent
+                            },
+                        }
+                    };
+                }
+
+                return _segmentTrailBrush;
             }
         }
 

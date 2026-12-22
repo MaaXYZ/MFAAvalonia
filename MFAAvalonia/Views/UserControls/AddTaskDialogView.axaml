@@ -152,7 +152,7 @@
 
         <TextBox Margin="4"
                  TextChanged="SearchBar_OnSearchStarted"
-                 Watermark="{markup:I18n {x:Static helper:LangKeys.EnterTaskName}}"
+                 PlaceholderText="{markup:I18n {x:Static helper:LangKeys.EnterTaskName}}"
                  x:Name="SearchBar">
             <TextBox.InnerRightContent>
                 <fluent:FluentIcon Foreground="{DynamicResource SukiLowText}"

@@ -1,36 +1,36 @@
-﻿<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:content="clr-namespace:SukiUI.Content"
-        xmlns:controls="clr-namespace:SukiUI.Controls">
+﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:content="clr-namespace:SukiUI.Content">
     <Design.PreviewWith>
         <Border Padding="0" Background="{DynamicResource SukiBackground}">
             <NotificationCard Content="Testing" />
         </Border>
     </Design.PreviewWith>
-    <Style Selector="NotificationCard">
+    <ControlTheme x:Key="{x:Type NotificationCard}" TargetType="NotificationCard">
         <Setter Property="UseLayoutRounding" Value="True" />
-        <Setter Property="Width" Value="400" />
-        <Setter Property="Height" Value="110" />
+        <Setter Property="MinWidth" Value="280" />
+        <Setter Property="MaxWidth" Value="400" />
+        <Setter Property="MinHeight" Value="80" />
         <Setter Property="FontSize" Value="14" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiCardBackground}" />
+        <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
         <Setter Property="RenderTransformOrigin" Value="50%,75%" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Background" Value="Yellow" />
+        <Setter Property="Background" Value="{DynamicResource SukiCardBackground}" />
         <Setter Property="CornerRadius" Value="{DynamicResource SmallCornerRadius}" />
         <Setter Property="Template">
             <ControlTemplate>
                 <LayoutTransformControl Name="PART_LayoutTransformControl" UseRenderTransform="True">
                     <Border Margin="15,15,15,15"
-                            Background="{DynamicResource SukiCardBackground}"
+                            Background="{TemplateBinding Background}"
                             BorderBrush="{DynamicResource SukiControlBorderBrush}"
                             BorderThickness="1"
                             BoxShadow="{DynamicResource SukiPopupShadow}"
-                            CornerRadius="10">
-                        <Border Background="{DynamicResource SukiCardBackground}"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                        <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 ClipToBounds="True"
-                                CornerRadius="10">
+                                CornerRadius="{TemplateBinding CornerRadius}">
                             <Panel>
 
                                 <DockPanel>
@@ -42,7 +42,6 @@
                                     <Panel x:Name="PART_HeaderBar"
                                            Height="4"
                                            Margin="0,-3,0,0"
-                                           Classes="TextBold"
                                            DockPanel.Dock="Top" />
                                     <ContentControl Name="PART_Content" Content="{TemplateBinding Content}" />
                                 </DockPanel>
@@ -52,17 +51,11 @@
                 </LayoutTransformControl>
             </ControlTemplate>
         </Setter>
-    </Style>
-
-    <Style Selector="Panel.TextBold /template/ TextBlock">
-        <Setter Property="FontWeight" Value="{DynamicResource DefaultDemiBold}" />
-    </Style>
-
-    <Style Selector="NotificationCard/template/ ContentControl#PART_Content">
+    <Style Selector="^ /template/ ContentControl#PART_Content">
         <Setter Property="MinHeight" Value="64" />
     </Style>
 
-    <Style Selector="NotificationCard[IsClosing=true] /template/ LayoutTransformControl#PART_LayoutTransformControl">
+    <Style Selector="^[IsClosing=true] /template/ LayoutTransformControl#PART_LayoutTransformControl">
         <Setter Property="RenderTransformOrigin" Value="50%,0%" />
         <Style.Animations>
             <Animation Easing="QuadraticEaseOut"
@@ -84,7 +77,7 @@
         </Style.Animations>
     </Style>
 
-    <Style Selector="NotificationCard[IsClosing=true]">
+    <Style Selector="^[IsClosing=true]">
         <Style.Animations>
             <Animation Easing="QuadraticEaseOut"
                        FillMode="Forward"
@@ -96,28 +89,25 @@
         </Style.Animations>
     </Style>
 
-    <Style Selector="NotificationCard /template/ Panel#PART_HeaderBar">
+    <Style Selector="^ /template/ Panel#PART_HeaderBar">
         <Setter Property="Background" Value="{DynamicResource SukiCardBackground}" />
     </Style>
-    <Style Selector="NotificationCard /template/ Panel#PART_HeaderBar">
-        <Setter Property="Background" Value="{DynamicResource SukiCardBackground}" />
-    </Style>
-    <Style Selector="NotificationCard:success">
+    <Style Selector="^:success">
 
         <Setter Property="Template">
             <ControlTemplate>
                 <LayoutTransformControl Name="PART_LayoutTransformControl" UseRenderTransform="True">
                     <Border Margin="15,15,15,15"
-                            Background="{DynamicResource SukiCardBackground}"
+                            Background="{TemplateBinding Background}"
                             BorderBrush="{DynamicResource SukiControlBorderBrush}"
                             BorderThickness="1"
                             BoxShadow="{DynamicResource SukiPopupShadow}"
-                            CornerRadius="10">
-                        <Border Background="{DynamicResource SukiCardBackground}"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                        <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 ClipToBounds="True"
-                                CornerRadius="10">
+                                CornerRadius="{TemplateBinding CornerRadius}">
                             <DockPanel>
                                 <PathIcon Margin="11,11,5,5"
                                           VerticalAlignment="Top"
@@ -127,7 +117,6 @@
                                 <Panel x:Name="PART_HeaderBar"
                                        Height="4"
                                        Margin="0,-3,0,0"
-                                       Classes="TextBold"
                                        DockPanel.Dock="Top" />
                                 <ContentControl Name="PART_Content" Content="{TemplateBinding Content}" />
                             </DockPanel>
@@ -137,21 +126,21 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="NotificationCard:warning">
+    <Style Selector="^:warning">
         <Setter Property="Template">
             <ControlTemplate>
                 <LayoutTransformControl Name="PART_LayoutTransformControl" UseRenderTransform="True">
                     <Border Margin="15,15,15,15"
-                            Background="{DynamicResource SukiCardBackground}"
+                            Background="{TemplateBinding Background}"
                             BorderBrush="{DynamicResource SukiControlBorderBrush}"
                             BorderThickness="1"
                             BoxShadow="{DynamicResource SukiPopupShadow}"
-                            CornerRadius="10">
-                        <Border Background="{DynamicResource SukiCardBackground}"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                        <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 ClipToBounds="True"
-                                CornerRadius="10">
+                                CornerRadius="{TemplateBinding CornerRadius}">
                             <DockPanel>
                                 <PathIcon Margin="11,11,5,5"
                                           VerticalAlignment="Top"
@@ -161,7 +150,6 @@
                                 <Panel x:Name="PART_HeaderBar"
                                        Height="4"
                                        Margin="0,-3,0,0"
-                                       Classes="TextBold"
                                        DockPanel.Dock="Top" />
                                 <ContentControl Name="PART_Content" Content="{TemplateBinding Content}" />
                             </DockPanel>
@@ -171,21 +159,21 @@
             </ControlTemplate>
         </Setter>
     </Style>
-    <Style Selector="NotificationCard:error">
+    <Style Selector="^:error">
         <Setter Property="Template">
             <ControlTemplate>
                 <LayoutTransformControl Name="PART_LayoutTransformControl" UseRenderTransform="True">
                     <Border Margin="15,15,15,15"
-                            Background="{DynamicResource SukiCardBackground}"
+                            Background="{TemplateBinding Background}"
                             BorderBrush="{DynamicResource SukiControlBorderBrush}"
                             BorderThickness="1"
                             BoxShadow="{DynamicResource SukiPopupShadow}"
-                            CornerRadius="10">
-                        <Border Background="{DynamicResource SukiCardBackground}"
+                            CornerRadius="{TemplateBinding CornerRadius}">
+                        <Border Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 ClipToBounds="True"
-                                CornerRadius="10">
+                                CornerRadius="{TemplateBinding CornerRadius}">
                             <DockPanel>
                                 <PathIcon Width="26"
                                           Height="26"
@@ -197,7 +185,6 @@
                                 <Panel x:Name="PART_HeaderBar"
                                        Height="4"
                                        Margin="0,-3,0,0"
-                                       Classes="TextBold"
                                        DockPanel.Dock="Top" />
                                 <ContentControl Name="PART_Content" Content="{TemplateBinding Content}" />
                             </DockPanel>
@@ -207,4 +194,5 @@
             </ControlTemplate>
         </Setter>
     </Style>
-</Styles>
+    </ControlTheme>
+</ResourceDictionary>

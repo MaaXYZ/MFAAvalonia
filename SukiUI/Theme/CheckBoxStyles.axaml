@@ -1,6 +1,5 @@
 ﻿<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:suki="https://github.com/kikipoulet/SukiUI"
-        xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva">
+        xmlns:suki="https://github.com/kikipoulet/SukiUI">
     <Design.PreviewWith>
         <Border Padding="20" Background="White">
             <StackPanel Spacing="20">
@@ -15,7 +14,10 @@
         <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
     </Style>
 
-    <Style Selector="CheckBox">
+    <Style Selector="CheckBox.Animated">
+        <Setter Property="Theme" Value="{DynamicResource SukiAnimatedCheckBox}" />
+    </Style>
+    <Style Selector="CheckBox:not(.Animated)">
         <Setter Property="Foreground" Value="{DynamicResource ThemeForegroundBrush}" />
         <Setter Property="Background" Value="{DynamicResource SukiCardBackground}" />
         <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorderMidBrush}" />

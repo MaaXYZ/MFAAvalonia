@@ -7,7 +7,6 @@
              xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent.Markup;assembly=FluentIcons.Avalonia.Fluent"
              xmlns:helper="clr-namespace:MFAAvalonia.Helper"
              xmlns:markup="https://codewf.com"
-             xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
              xmlns:avalonia="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
              xmlns:fluent1="clr-namespace:FluentIcons.Avalonia.Fluent;assembly=FluentIcons.Avalonia.Fluent"
              mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="450"
@@ -51,14 +50,14 @@
                                 <ContextMenu>
                                     <MenuItem Header="{markup:I18n {x:Static helper:LangKeys.StartTask}}"
                                               Command="{Binding StartTaskCommand}"
-                                              IsVisible="{calcBinding:Binding 'IsConnected and !IsRunning'}">
+                                              IsVisible="{Binding CanStart}">
                                         <MenuItem.Icon>
                                             <fluent1:FluentIcon Icon="Play" IconSize="Size16" IconVariant="Regular" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem Header="{markup:I18n {x:Static helper:LangKeys.StopTask}}"
                                               Command="{Binding StopTaskCommand}"
-                                              IsVisible="{calcBinding:Binding 'IsConnected and IsRunning'}">
+                                              IsVisible="{Binding CanStop}">
                                         <MenuItem.Icon>
                                             <fluent1:FluentIcon Icon="Dismiss" IconSize="Size16" IconVariant="Regular" />
                                         </MenuItem.Icon>
@@ -153,20 +152,20 @@
                                                  Classes="RunningPulse" />
                                         <Ellipse Width="8" Height="8"
                                                  Fill="{DynamicResource SukiSuccessColor}"
-                                                 IsVisible="{calcBinding:Binding '!IsRunning and IsConnected'}" />
+                                                 IsVisible="{Binding CanStart}" />
                                         <Ellipse Width="8" Height="8"
                                                  Fill="{DynamicResource SukiDangerColor}"
-                                                 IsVisible="{calcBinding:Binding '!IsRunning and !IsConnected'}" />
+                                                 IsVisible="{Binding IsDisconnectedAndIdle}" />
                                         <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.Running}}"
                                                    IsVisible="{Binding IsRunning}"
                                                    FontSize="12"
                                                    Foreground="{DynamicResource SukiLowText}" />
                                         <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.Connected}}"
-                                                   IsVisible="{calcBinding:Binding '!IsRunning and IsConnected'}"
+                                                   IsVisible="{Binding CanStart}"
                                                    FontSize="12"
                                                    Foreground="{DynamicResource SukiLowText}" />
                                         <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.Unconnected}}"
-                                                   IsVisible="{calcBinding:Binding '!IsRunning and !IsConnected'}"
+                                                   IsVisible="{Binding IsDisconnectedAndIdle}"
                                                    FontSize="12"
                                                    Foreground="{DynamicResource SukiLowText}" />
                                     </StackPanel>

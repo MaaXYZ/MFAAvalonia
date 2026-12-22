@@ -5,7 +5,6 @@
     x:Class="MFAAvalonia.Views.UserControls.Settings.GameSettingsUserControl"
     x:DataType="settings:GameSettingsUserControlModel"
     xmlns="https://github.com/avaloniaui"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extensions="clr-namespace:MFAAvalonia.Extensions"
     xmlns:helper="clr-namespace:MFAAvalonia.Helper"
@@ -13,6 +12,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings"
     xmlns:suki="https://github.com/kikipoulet/SukiUI"
+    xmlns:counts="using:MFAAvalonia.Helper.Converters"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Design.DataContext>
         <settings:GameSettingsUserControlModel />
@@ -20,8 +20,7 @@
     <StackPanel Spacing="15">
         <StackPanel
             HorizontalAlignment="Center"
-            IsVisible="{calcBinding:Binding 'Tabs.Count > 1',
-                                            Source={x:Static helper:Instances.InstanceTabBarViewModel}}"
+            IsVisible="{Binding Tabs.Count, Source={x:Static helper:Instances.InstanceTabBarViewModel}, Converter={x:Static counts:CountConverters.HasMultiple}}"
             Orientation="Horizontal">
             <TextBlock
                 FontWeight="SemiBold"
@@ -38,7 +37,7 @@
                         HorizontalAlignment="Center"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         Text="{Binding Prescript}"
-                        Watermark="e.g. &quot;C:\1.cmd&quot; -minimized"
+                        PlaceholderText="e.g. &quot;C:\1.cmd&quot; -minimized"
                         Width="215"
                         extensions:DragDropExtensions.EnableFileDragDrop="True" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
@@ -55,7 +54,7 @@
                         HorizontalAlignment="Center"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         Text="{Binding PostScript}"
-                        Watermark="e.g. &quot;C:\1.cmd&quot; -minimized"
+                        PlaceholderText="e.g. &quot;C:\1.cmd&quot; -minimized"
                         Width="215"
                         extensions:DragDropExtensions.EnableFileDragDrop="True" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">

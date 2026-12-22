@@ -56,7 +56,7 @@ internal class AutoCompleteBehavior : Behavior<AutoCompleteBox>
         }
     }
 
-    private void OnGotFocus(object? sender, GotFocusEventArgs e)
+    private void OnGotFocus(object? sender, FocusChangedEventArgs e)
     {
         if (!_justSelectedItem && sender is AutoCompleteBox autoCompleteBox && string.IsNullOrEmpty(autoCompleteBox.Text) && autoCompleteBox.ItemsSource != null && autoCompleteBox.ItemsSource.Cast<object>().Any())
         {

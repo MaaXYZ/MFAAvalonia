@@ -27,7 +27,7 @@ namespace Markdown.Avalonia.Extensions
 
         public override object ProvideValue(IServiceProvider serviceProvider)
         {
-            IBinding left;
+            BindingBase left;
             if (Color.TryParse(_frmKey, out var leftColor))
             {
                 left = new Binding { Source = new SolidColorBrush(leftColor), Mode = BindingMode.OneTime };//new StaticBinding(leftColor);
@@ -38,7 +38,7 @@ namespace Markdown.Avalonia.Extensions
                 left = lftExt.ProvideValue(serviceProvider);
             }
 
-            IBinding right;
+            BindingBase right;
             if (Color.TryParse(_toKey, out var rightColor))
             {
                 right = new Binding { Source = new SolidColorBrush(rightColor), Mode = BindingMode.OneTime };//new StaticBinding(rightColor);
@@ -51,7 +51,7 @@ namespace Markdown.Avalonia.Extensions
 
             return new MultiBinding()
             {
-                Bindings = new IBinding[] { left, right },
+                Bindings = new BindingBase[] { left, right },
                 Converter = new DivideConverter(_relate)
             };
         }

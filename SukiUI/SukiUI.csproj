@@ -2,7 +2,8 @@
 
     <PropertyGroup>
         <OutputType>Library</OutputType>
-        <TargetFramework>net8.0</TargetFramework>
+        <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+        <TargetFramework>net10.0</TargetFramework>
         <GenerateDocumentationFile>True</GenerateDocumentationFile>
         <RootNamespace>SukiUI</RootNamespace>
         <Version>5.0.4</Version>
@@ -11,6 +12,7 @@
         <UserSecretsId>712f85e4-12d3-41b0-a417-5714a113666f</UserSecretsId>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
         <LangVersion>preview</LangVersion>
 		<DebugSymbols>False</DebugSymbols>
 		<DebugType>None</DebugType>
@@ -25,21 +27,20 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Avalonia" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Skia" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.12" />
-        <PackageReference Include="CalcBindingAva" Version="2.5.3" />
-        <PackageReference Include="FluentIcons.Avalonia.Fluent" Version="2.0.318" />
-        <PackageReference Include="SkiaSharp" Version="3.119.1">
+        <PackageReference Include="Avalonia" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Skia" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="Avalonia.Themes.Fluent" Version="$(MfaAvaloniaVersion)" />
+        <PackageReference Include="FluentIcons.Avalonia.Fluent" Version="2.1.348" />
+        <PackageReference Include="SkiaSharp" Version="$(MfaSkiaSharpVersion)">
         </PackageReference>
-        <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="3.119.1">
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="$(MfaSkiaSharpVersion)">
             <ExcludeAssets>all</ExcludeAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
         </PackageReference>
-        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="3.119.1" />
-        <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.12" />
-        <PackageReference Include="Avalonia.Themes.Simple" Version="11.3.12" />
+        <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="$(MfaSkiaSharpVersion)" />
+        <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(MfaDataGridVersion)" />
+        <PackageReference Include="Avalonia.Themes.Simple" Version="$(MfaAvaloniaVersion)" />
         <PackageReference Include="System.Linq.Dynamic.Core" Version="1.7.1" />
         <PackageReference Update="Packaging.Targets">
           <Version>0.1.232</Version>
@@ -143,18 +144,9 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Reference Include="Avalonia.Controls.ColorPicker">
-        <HintPath>C:\Users\Fox\.nuget\packages\avalonia.controls.colorpicker\11.3.8\lib\net8.0\Avalonia.Controls.ColorPicker.dll</HintPath>
-      </Reference>
-      <Reference Include="CalcBindingAva">
-        <HintPath>..\..\..\nuget\packages\calcbindingava\2.5.3\lib\net6.0\CalcBindingAva.dll</HintPath>
-      </Reference>
-    </ItemGroup>
-
-    <ItemGroup>
       <Folder Include="Controls\Gauges\" />
     </ItemGroup>
-    
+
     <PropertyGroup>
         <!-- 禁用所有编译器警告 -->
         <WarningLevel>0</WarningLevel>

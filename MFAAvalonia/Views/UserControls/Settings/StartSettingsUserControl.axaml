@@ -13,16 +13,15 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:settings="clr-namespace:MFAAvalonia.ViewModels.UsersControls.Settings"
     xmlns:suki="https://github.com/kikipoulet/SukiUI"
+    xmlns:counts="using:MFAAvalonia.Helper.Converters"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:calcBinding="clr-namespace:CalcBinding;assembly=CalcBindingAva"
     xmlns:maa="clr-namespace:MFAAvalonia.Extensions.MaaFW"
     xmlns:extensions="clr-namespace:SukiUI.Extensions;assembly=SukiUI"
     xmlns:extensions1="clr-namespace:MFAAvalonia.Extensions">
     <StackPanel Spacing="25">
         <StackPanel
             HorizontalAlignment="Center"
-            IsVisible="{calcBinding:Binding 'Tabs.Count > 1',
-                                            Source={x:Static helper:Instances.InstanceTabBarViewModel}}"
+            IsVisible="{Binding Tabs.Count, Source={x:Static helper:Instances.InstanceTabBarViewModel}, Converter={x:Static counts:CountConverters.HasMultiple}}"
             Orientation="Horizontal">
             <TextBlock
                 FontWeight="SemiBold"
@@ -114,8 +113,7 @@
                         <Button FlowDirection="RightToLeft"
                                 BorderBrush="Transparent"
                                 BorderThickness="0"
-                                IsVisible="{calcBinding:Binding 'ActiveTab.TaskQueueViewModel.CurrentController == maa:MaaControllerTypes.Adb',
-                                            Source={x:Static helper:Instances.InstanceTabBarViewModel}}"
+                                IsVisible="{Binding ActiveTab.TaskQueueViewModel.CurrentController, Source={x:Static helper:Instances.InstanceTabBarViewModel}, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Adb}}"
                                 Command="{Binding QuickSettingsCommand}"
                                 Height="40"
                                 HorizontalAlignment="Center"
