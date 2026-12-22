@@ -142,6 +142,18 @@ Two ways to fill:
 
 ---
 
+## Notification Content & Task Result Lists
+
+- **Include Task Results in External Notifications** (enabled by default): When a task queue finishes, the notification includes the run's task results (failed tasks with a single-line error summary are listed first when any task fails, followed by succeeded and skipped tasks, along with the instance name). To respect provider message limits, up to 20 items per section and 80 characters per error summary are shown.
+- **Enable Custom Notification Message**: When enabled, you can use the following placeholders in your custom success/failure text:
+  - `{fail_list}` / `{success_list}` / `{skipped_list}`: lists of failed / succeeded / skipped tasks
+  - `{fail_count}` / `{success_count}` / `{skipped_count}`: counts for each category
+  - `{duration}`: total elapsed time
+  - `{instance}`: current instance name
+  - If your custom text contains **none of these placeholders** and **Include Task Results** is enabled, the task result lists are automatically appended to the end of your custom message.
+
+---
+
 ## Troubleshooting
 
 - **No message**: check required fields and network access  

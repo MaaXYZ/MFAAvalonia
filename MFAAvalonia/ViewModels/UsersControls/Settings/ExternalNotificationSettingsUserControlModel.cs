@@ -75,6 +75,9 @@ public partial class ExternalNotificationSettingsUserControlModel : ViewModelBas
     private void ExternalNotificationSendTest()
         => ExternalNotificationHelper.ExternalNotificationAsync(LangKeys.ExternalNotificationTest.ToLocalization());
 
+    [ObservableProperty] private bool _includeTaskList = ConfigurationManager.Current.GetValue(ConfigurationKeys.ExternalNotificationIncludeTaskList, true);
+    partial void OnIncludeTaskListChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.ExternalNotificationIncludeTaskList, value);
+
     [ObservableProperty] private bool _enabledCustom = ConfigurationManager.Current.GetValue(ConfigurationKeys.ExternalNotificationEnableCustomMessage, false);
     partial void OnEnabledCustomChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.ExternalNotificationEnableCustomMessage, value);
 

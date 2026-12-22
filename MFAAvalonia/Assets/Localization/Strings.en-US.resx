@@ -1230,6 +1230,21 @@
     <data name="ExternalNotificationEnableCustomNotificationMessage" xml:space="preserve">
         <value>Enable Custom Notification Message</value>
     </data>
+    <data name="ExternalNotificationIncludeTaskList" xml:space="preserve">
+        <value>Include Task Results in External Notifications</value>
+    </data>
+    <data name="ExternalNotificationSucceededTasks" xml:space="preserve">
+        <value>Succeeded</value>
+    </data>
+    <data name="ExternalNotificationFailedTasks" xml:space="preserve">
+        <value>Failed</value>
+    </data>
+    <data name="ExternalNotificationSkippedTasks" xml:space="preserve">
+        <value>Skipped</value>
+    </data>
+    <data name="ExternalNotificationMoreTasks" xml:space="preserve">
+        <value>... ({0} total)</value>
+    </data>
     <data name="ExternalNotificationCustomNotificationContent" xml:space="preserve">
         <value>Custom Notification Content</value>
     </data>

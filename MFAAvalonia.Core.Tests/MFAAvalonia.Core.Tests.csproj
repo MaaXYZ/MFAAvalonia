@@ -10,15 +10,20 @@
     <PackageReference Include="xunit.v3" Version="3.0.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
     <PackageReference Include="Maa.Framework" Version="5.10.0" />
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.5-beta1" />
   </ItemGroup>
   <!-- Exercise configuration snapshots without loading Avalonia or native controllers. -->
   <ItemGroup>
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaProcessorConfig.cs" Link="MaaProcessorConfig.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/AdbDeviceWire.cs" Link="AdbDeviceWire.cs" />
     <Compile Include="../MFAAvalonia/Helper/ContentResolver.cs" Link="ContentResolver.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaControllerScreenshotOptions.cs" Link="MaaControllerScreenshotOptions.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/QueueHold.cs" Link="QueueHold.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskRunGate.cs" Link="TaskRunGate.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/SingleFlight.cs" Link="SingleFlight.cs" />
     <Compile Include="../MFAAvalonia/Helper/FileLogExporter.Archive.cs" Link="FileLogExporter.Archive.cs" />
     <Compile Include="../MFAAvalonia/Helper/DownloadStreamCopier.cs" Link="DownloadStreamCopier.cs" />
+    <Compile Include="../MFAAvalonia/Helper/ExternalNotificationMessageBuilder.cs" Link="ExternalNotificationMessageBuilder.cs" />
     <Compile Include="../MFAAvalonia/Helper/TaskManager.cs" Link="TaskManager.cs" />
     <Compile Include="../MFAAvalonia/Helper/UiLogLevel.cs" Link="UiLogLevel.cs" />
     <Compile Include="../MFAAvalonia/ViewModels/Other/InstanceTabGrouping.cs" Link="InstanceTabGrouping.cs" />

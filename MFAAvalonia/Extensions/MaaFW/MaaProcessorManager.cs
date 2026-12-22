@@ -1300,10 +1300,18 @@ public sealed class MaaProcessorManager
             return;
         }
 
+        // 实例的任务链已在运行时不再后台刷新：刷新会先清空连接状态，结果也可能晚于链路自己的连接到达。
+        if (processor?.IsTaskRunActive == true)
+            return;
+
         _ = Task.Run(() =>
         {
             try
             {
+                // 排队期间任务链可能已经启动，执行前再确认一次。
+                if (processor?.IsTaskRunActive == true)
+                    return;
+
                 vm.TryReadAdbDeviceFromConfig(inTask: false, refresh: false, allowAutoDetect: true);
             }
             catch (Exception ex)

@@ -470,7 +470,7 @@ public partial class RootView : SukiWindow
                             }
                             else if (ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.RememberAdb, true) && !delayFingerprintMatching)
                             {
-                                vm.TryReadAdbDeviceFromConfig(false, false);
+                                await Task.Run(() => vm.TryReadAdbDeviceFromConfig(false, false));
                             }
                             var onlyStart = beforeTask.Equals("StartupSoftware", StringComparison.OrdinalIgnoreCase);
                             vm.Processor.Start(onlyStart, checkUpdate: false);
