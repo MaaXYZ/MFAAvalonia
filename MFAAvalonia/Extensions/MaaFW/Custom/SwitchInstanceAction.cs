@@ -101,7 +101,7 @@ public class SwitchInstanceAction : IMaaCustomAction
 
                 // 确认目标可用后再释放旧实例的 MaaTasker / MaaResource / 截图 Tasker / Agent，
                 // 避免多实例接力切换时原生线程和 DirectML/ONNX 内存持续堆积。
-                from.SetTasker();
+                from.SetTasker(requireAllStopped: true);
 
                 MaaProcessorManager.Instance.SwitchCurrent(targetId);
                 DispatcherHelper.PostOnMainThread(() =>
@@ -124,6 +124,7 @@ public class SwitchInstanceAction : IMaaCustomAction
         catch (Exception ex)
         {
             LoggerHelper.Error($"[SwitchInstanceAction] 切换失败：{ex.Message}");
+            from.AddLog($"[切换实例] 接力失败：{ex.Message}");
         }
         finally
         {

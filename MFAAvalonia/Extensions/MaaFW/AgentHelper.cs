@@ -590,7 +590,7 @@ public static class AgentHelper
     /// <summary>
     /// 终止所有 Agent 进程并释放资源
     /// </summary>
-    public static bool KillAllAgents(List<AgentContext> contexts, MaaTasker? taskerToDispose = null)
+    public static bool KillAllAgents(List<AgentContext> contexts)
     {
         var allProcessesExited = true;
         lock (contexts)
@@ -602,9 +602,6 @@ public static class AgentHelper
             });
         }
         _hasPreviousAgentClient = false;
-
-        if (taskerToDispose != null)
-            DisposeMaaTasker(taskerToDispose);
 
         return allProcessesExited;
     }
@@ -808,7 +805,7 @@ public static class AgentHelper
                || input.StartsWith("../", StringComparison.Ordinal);
     }
 
-    private static void DisposeMaaTasker(MaaTasker maaTasker)
+    internal static void DisposeStoppedTasker(MaaTasker maaTasker)
     {
         if (ReferenceEquals(maaTasker, MaaTasker.Null))
             return;
@@ -820,16 +817,6 @@ public static class AgentHelper
         catch (Exception ex) { LoggerHelper.Warning($"读取 MaaTasker Controller 失败：{ex.Message}"); }
         try { resource = maaTasker.Resource; }
         catch (Exception ex) { LoggerHelper.Warning($"读取 MaaTasker Resource 失败：{ex.Message}"); }
-
-        try
-        {
-            if (maaTasker.IsRunning && !maaTasker.IsStopping)
-            {
-                var stopResult = maaTasker.Stop().Wait();
-                LoggerHelper.Info($"MaaTasker 停止结果：{stopResult}");
-            }
-        }
-        catch (Exception ex) { LoggerHelper.Warning($"停止 MaaTasker 失败：{ex.Message}"); }
 
         try
         {
