@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using MaaFramework.Binding;
 using MFAAvalonia;
 using MFAAvalonia.Helper;
+using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.ViewModels.Windows;
 using Newtonsoft.Json;
 using System;
@@ -32,6 +33,13 @@ sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args is [AdbDeviceDiscovery.WorkerArgument, var dataRoot])
+        {
+            ConfigureNativeLibraries();
+            AdbDeviceDiscovery.RunWorker(dataRoot);
+            return;
+        }
+
         var waitArgumentIndex = Array.FindIndex(args, argument => argument.StartsWith("--wait-for-process-exit=", StringComparison.Ordinal));
         if (waitArgumentIndex >= 0)
         {
@@ -88,58 +96,11 @@ sealed class Program
             }
 
             LoggerHelper.InitializeLogger();
-            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
             PendingUpdateDeletionHelper.ProcessPendingDirectories();
-#if DEBUG
-            // Debug must load freshly built managed assemblies from the output root.
-            // Falling back to libs can silently run stale Markdown/UI binaries.
-            PrivatePathHelper.SetupNativeLibraryResolver(enableManagedLibraryResolver: false);
-#else
+#if !DEBUG
             PrivatePathHelper.CleanupDuplicateLibraries(AppContext.BaseDirectory, AppContext.GetData("SubdirectoriesToProbe") as string);
-            PrivatePathHelper.SetupNativeLibraryResolver();
 #endif
-
-            List<string> resultDirectories = new();
-
-            string baseDirectory = AppContext.BaseDirectory;
-
-            string runtimesPath = Path.Combine(baseDirectory, "runtimes");
-
-            if (!Directory.Exists(runtimesPath))
-            {
-                try
-                {
-                    LoggerHelper.Warning("runtimes文件夹不存在");
-                }
-                catch
-                {
-                }
-            }
-            else
-            {
-                var maaFiles = Directory.EnumerateFiles(
-                    runtimesPath,
-                    "*MaaFramework*",
-                    SearchOption.AllDirectories
-                );
-
-                foreach (var filePath in maaFiles)
-                {
-                    var fileDirectory = Path.GetDirectoryName(filePath) ?? string.Empty;
-                    if (!resultDirectories.Contains(fileDirectory) && fileDirectory.Contains(VersionChecker.GetNormalizedArchitecture()))
-                    {
-                        resultDirectories.Add(fileDirectory);
-                    }
-                }
-                try
-                {
-                    LoggerHelper.Info($"检测到 MaaFramework 运行时目录：数量={resultDirectories.Count}，路径=[{string.Join(", ", resultDirectories)}]");
-                }
-                catch
-                {
-                }
-                NativeBindingContext.AppendNativeLibrarySearchPaths(resultDirectories);
-            }
+            ConfigureNativeLibraries();
 
             try
             {
@@ -173,6 +134,60 @@ sealed class Program
 
             // 使用 App类的统一错误处理方法（确保只显示一次）
             App.ShowStartupErrorAndExit(e, "程序启动");
+        }
+    }
+
+    private static void ConfigureNativeLibraries()
+    {
+        Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+#if DEBUG
+        // Debug must load freshly built managed assemblies from the output root.
+        // Falling back to libs can silently run stale Markdown/UI binaries.
+        PrivatePathHelper.SetupNativeLibraryResolver(enableManagedLibraryResolver: false);
+#else
+        PrivatePathHelper.SetupNativeLibraryResolver();
+#endif
+
+        List<string> resultDirectories = new();
+
+        string baseDirectory = AppContext.BaseDirectory;
+
+        string runtimesPath = Path.Combine(baseDirectory, "runtimes");
+
+        if (!Directory.Exists(runtimesPath))
+        {
+            try
+            {
+                LoggerHelper.Warning("runtimes文件夹不存在");
+            }
+            catch
+            {
+            }
+        }
+        else
+        {
+            var maaFiles = Directory.EnumerateFiles(
+                runtimesPath,
+                "*MaaFramework*",
+                SearchOption.AllDirectories
+            );
+
+            foreach (var filePath in maaFiles)
+            {
+                var fileDirectory = Path.GetDirectoryName(filePath) ?? string.Empty;
+                if (!resultDirectories.Contains(fileDirectory) && fileDirectory.Contains(VersionChecker.GetNormalizedArchitecture()))
+                {
+                    resultDirectories.Add(fileDirectory);
+                }
+            }
+            try
+            {
+                LoggerHelper.Info($"检测到 MaaFramework 运行时目录：数量={resultDirectories.Count}，路径=[{string.Join(", ", resultDirectories)}]");
+            }
+            catch
+            {
+            }
+            NativeBindingContext.AppendNativeLibrarySearchPaths(resultDirectories);
         }
     }
 
