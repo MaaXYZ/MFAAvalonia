@@ -295,6 +295,15 @@ public static class ConfigurationKeys
     /// <summary>最后激活的实例名称（当实例ID失效时用于回退匹配）</summary>
     public const string LastActiveInstanceName = "Instances.LastActiveName";
 
+    /// <summary>标签栏当前选中的分组（分组名；"*" 表示全部）</summary>
+    public const string InstanceTabGroup = "Instances.TabGroup";
+
+    /// <summary>用户自己建的标签分组，JSON 数组：[{"Name":"一组","InstanceIds":["..."]}]</summary>
+    public const string InstanceTabGroups = "Instances.TabGroups";
+
+    /// <summary>每个标签分组上次停留在哪个实例，JSON 对象：{"分组名":"实例ID"}（"未分组"的键是 U+0001）</summary>
+    public const string InstanceTabGroupLastActive = "Instances.TabGroupLastActive";
+
     /// <summary>实例名称（存储在各实例独立 JSON 中）</summary>
     public const string InstanceName = "InstanceName";
 

@@ -396,6 +396,7 @@ public partial class App : Application
             .AddView<AdbEditorDialogView, AdbEditorDialogViewModel>(services)
             .AddView<PlayCoverEditorDialog, PlayCoverEditorDialogViewModel>(services)
             .AddView<RenameInstanceDialog, RenameInstanceDialogViewModel>(services)
+            .AddView<TabGroupNameDialog, TabGroupNameDialogViewModel>(services)
             .AddView<MultiInstanceEditorDialogView, MultiInstanceEditorDialogViewModel>(services)
             .AddView<CustomThemeDialogView, CustomThemeDialogViewModel>(services)
             .AddView<ConnectSettingsUserControl, ConnectSettingsUserControlModel>(services)

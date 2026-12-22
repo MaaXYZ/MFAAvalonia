@@ -20,5 +20,6 @@
     <Compile Include="../MFAAvalonia/Helper/FileLogExporter.Archive.cs" Link="FileLogExporter.Archive.cs" />
     <Compile Include="../MFAAvalonia/Helper/DownloadStreamCopier.cs" Link="DownloadStreamCopier.cs" />
     <Compile Include="../MFAAvalonia/Helper/TaskManager.cs" Link="TaskManager.cs" />
+    <Compile Include="../MFAAvalonia/ViewModels/Other/InstanceTabGrouping.cs" Link="InstanceTabGrouping.cs" />
   </ItemGroup>
 </Project>
