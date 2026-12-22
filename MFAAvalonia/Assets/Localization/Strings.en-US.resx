@@ -2176,6 +2176,36 @@ Please do not copy only the main executable by itself.</value>
   <data name="InstanceDropdownSearch" xml:space="preserve">
     <value>Search configs</value>
   </data>
+  <data name="TabGroupAll" xml:space="preserve">
+    <value>All</value>
+  </data>
+  <data name="TabGroupUngrouped" xml:space="preserve">
+    <value>Ungrouped</value>
+  </data>
+  <data name="TabGroupAdd" xml:space="preserve">
+    <value>New group</value>
+  </data>
+  <data name="TabGroupRename" xml:space="preserve">
+    <value>Rename group</value>
+  </data>
+  <data name="TabGroupRemove" xml:space="preserve">
+    <value>Delete group</value>
+  </data>
+  <data name="TabGroupRemoveMessage" xml:space="preserve">
+    <value>Delete the group "{0}"? Its instances go back to "Ungrouped".</value>
+  </data>
+  <data name="TabGroupMoveTo" xml:space="preserve">
+    <value>Move to group</value>
+  </data>
+  <data name="TabGroupNameRequired" xml:space="preserve">
+    <value>Enter a group name</value>
+  </data>
+  <data name="TabGroupNameExists" xml:space="preserve">
+    <value>A group with this name already exists</value>
+  </data>
+  <data name="TabGroupEmpty" xml:space="preserve">
+    <value>No open instances in this group yet</value>
+  </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>Open configs</value>
   </data>

@@ -4,29 +4,16 @@ using MFAAvalonia.Extensions.MaaFW;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace MFAAvalonia.Helper;
 
-public static class FileLogExporter
+public static partial class FileLogExporter
 {
     public const int MAX_LINES = 42000;
-    private const long MaxArchivePayloadBytes = 23_750_000;
-    private const long ZipEntryOverheadBytes = 128;
     private static readonly SemaphoreSlim ExportSemaphore = new(1, 1);
-    // 定义需要处理的图片文件扩展名
-    private static readonly string[] ImageExtensions =
-    {
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".bmp",
-        ".gif",
-        ".webp"
-    };
     private static readonly string ExcludedFolder = "vision";
 
     public async static Task<ExportLogResult> CompressRecentLogs(
@@ -402,11 +389,6 @@ public static class FileLogExporter
         return !cutoff.HasValue || lastWriteTime >= cutoff.Value;
     }
 
-    private static bool IsImageFile(string file)
-    {
-        return ImageExtensions.Contains(Path.GetExtension(file).ToLowerInvariant());
-    }
-
     private static bool IsPathUnderFolder(string file, string folderName)
     {
         var directory = Path.GetDirectoryName(file);
@@ -486,94 +468,6 @@ public static class FileLogExporter
         using var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var destination = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None);
         source.CopyTo(destination);
-    }
-
-    private static List<string> CreateArchiveVolumes(string sourceDirectory, bool allowSplitArchives)
-    {
-        var files = Directory.GetFiles(sourceDirectory, "*", SearchOption.AllDirectories)
-            .OrderBy(file => Path.GetRelativePath(sourceDirectory, file), StringComparer.Ordinal)
-            .ToArray();
-        var archiveDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
-        Directory.CreateDirectory(archiveDirectory);
-
-        try
-        {
-            var groups = allowSplitArchives
-                ? GroupFilesIntoVolumes(sourceDirectory, files)
-                : [files.ToList()];
-            if (groups.Count == 1)
-            {
-                var singleArchive = Path.Combine(archiveDirectory, "archive.zip");
-                CreateArchive(singleArchive, sourceDirectory, groups[0]);
-                return [singleArchive];
-            }
-
-            var width = groups.Count >= 100 ? 3 : 2;
-            var volumes = new List<string>(groups.Count);
-
-            for (var index = 0; index < groups.Count; index++)
-            {
-                var volumePath = Path.Combine(
-                    archiveDirectory,
-                    $"archive-part{(index + 1).ToString($"D{width}")}.zip");
-                CreateArchive(volumePath, sourceDirectory, groups[index]);
-                volumes.Add(volumePath);
-            }
-
-            return volumes;
-        }
-        catch
-        {
-            try { Directory.Delete(archiveDirectory, true); }
-            catch { /* ignore cleanup errors */ }
-            throw;
-        }
-    }
-
-    private static List<List<string>> GroupFilesIntoVolumes(string sourceDirectory, IEnumerable<string> files)
-    {
-        var groups = new List<List<string>>();
-        var currentGroup = new List<string>();
-        long currentSize = 22;
-
-        foreach (var file in files)
-        {
-            var entryName = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
-            // Images are already compressed. Using their source size is both a reliable
-            // volume estimate and avoids a full throw-away Deflate pass for every file.
-            var estimatedSize = new FileInfo(file).Length
-                                + ZipEntryOverheadBytes
-                                + System.Text.Encoding.UTF8.GetByteCount(entryName) * 2L;
-
-            if (currentGroup.Count > 0 && currentSize + estimatedSize > MaxArchivePayloadBytes)
-            {
-                groups.Add(currentGroup);
-                currentGroup = [];
-                currentSize = 22;
-            }
-
-            currentGroup.Add(file);
-            currentSize += estimatedSize;
-        }
-
-        if (currentGroup.Count > 0)
-            groups.Add(currentGroup);
-
-        return groups;
-    }
-
-    private static void CreateArchive(string archivePath, string sourceDirectory, IEnumerable<string> files)
-    {
-        using var stream = new FileStream(archivePath, FileMode.Create, FileAccess.Write, FileShare.None);
-        using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
-        foreach (var file in files)
-        {
-            var entryName = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
-            archive.CreateEntryFromFile(
-                file,
-                entryName,
-                IsImageFile(file) ? CompressionLevel.NoCompression : CompressionLevel.Fastest);
-        }
     }
 
     private static async Task PublishArchiveVolumesAsync(IStorageFile saveFile, IReadOnlyList<string> archiveFiles)
