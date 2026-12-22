@@ -454,6 +454,8 @@ public static partial class Instances
     private static PerformanceUserControlModel _performanceUserControlModel;
     private static GameSettingsUserControl _gameSettingsUserControl;
     private static GameSettingsUserControlModel _gameSettingsUserControlModel;
+    private static InterfaceSettingsUserControl _interfaceSettingsUserControl;
+    private static InterfaceSettingsUserControlModel _interfaceSettingsUserControlModel;
     private static VersionUpdateSettingsUserControl _versionUpdateSettingsUserControl;
     private static VersionUpdateSettingsUserControlModel _versionUpdateSettingsUserControlModel;
     private static StartSettingsUserControl _startSettingsUserControl;
@@ -604,6 +606,11 @@ public static partial class Instances
                 game.Prescript = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.Prescript, string.Empty);
                 game.PostScript = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.Postscript, string.Empty);
                 game.ContinueRunningWhenError = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.ContinueRunningWhenError, true);
+            }
+
+            if (IsResolved<InterfaceSettingsUserControlModel>())
+            {
+                InterfaceSettingsUserControlModel.Refresh();
             }
         });
         await UpdateProgressAsync(60);

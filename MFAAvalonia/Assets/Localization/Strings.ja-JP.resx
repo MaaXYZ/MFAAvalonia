@@ -286,6 +286,9 @@
   <data name="ResourceVersion" xml:space="preserve">
     <value>リソースバージョン</value>
   </data>
+  <data name="ProjectSettings" xml:space="preserve">
+    <value>プロジェクト設定</value>
+  </data>
   <data name="RunningSettings" xml:space="preserve">
     <value>実行設定</value>
   </data>

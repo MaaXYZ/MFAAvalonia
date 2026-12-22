@@ -885,6 +885,9 @@
     <data name="AutoConnectAfterRefresh" xml:space="preserve">
         <value>기기 목록 새로 고침 후 자동 연결</value>
     </data>
+    <data name="ProjectSettings" xml:space="preserve">
+        <value>프로젝트 설정</value>
+    </data>
     <data name="RunningSettings" xml:space="preserve">
         <value>실행 설정</value>
     </data>

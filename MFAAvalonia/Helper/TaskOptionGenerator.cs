@@ -89,7 +89,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             foreach (var option in dragItem.InterfaceItem.Option.ToList())
             {
-                AddOption(panel, option, dragItem);
+                AddOption(panel, option);
             }
         }
 
@@ -118,7 +118,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             foreach (var option in dragItem.InterfaceItem.Option.ToList())
             {
-                AddOption(panel, option, dragItem);
+                AddOption(panel, option);
             }
         }
     }
@@ -139,9 +139,18 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         if (dragItem.ResourceItem?.SelectOptions == null)
             return;
 
+        GenerateOptionsPanelContent(panel, dragItem.ResourceItem.SelectOptions);
+    }
+
+    public void GenerateOptionsPanelContent(StackPanel panel, IEnumerable<MaaInterface.MaaInterfaceSelectOption> selectOptions)
+    {
+        var optionList = selectOptions as IList<MaaInterface.MaaInterfaceSelectOption> ?? selectOptions.ToList();
+        if (optionList.Count == 0)
+            return;
+
         // 收集所有子选项名称（这些选项不应该在顶级显示）
         var subOptionNames = new HashSet<string>();
-        foreach (var selectOption in dragItem.ResourceItem.SelectOptions)
+        foreach (var selectOption in optionList)
         {
             if (MaaProcessor.Interface?.Option?.TryGetValue(selectOption.Name ?? string.Empty, out var interfaceOption) == true)
             {
@@ -161,12 +170,12 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             }
         }
 
-        foreach (var selectOption in dragItem.ResourceItem.SelectOptions)
+        foreach (var selectOption in optionList)
         {
             if (subOptionNames.Contains(selectOption.Name ?? string.Empty))
                 continue;
 
-            AddOption(panel, selectOption, dragItem);
+            AddOption(panel, selectOption);
         }
     }
 
@@ -207,7 +216,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         panel.Children.Add(grid);
     }
 
-    private void AddOption(Panel panel, MaaInterface.MaaInterfaceSelectOption option, DragItemViewModel source)
+    private void AddOption(Panel panel, MaaInterface.MaaInterfaceSelectOption option)
     {
         if (MaaProcessor.Interface?.Option?.TryGetValue(option.Name ?? string.Empty, out var interfaceOption) != true) return;
 
@@ -227,16 +236,16 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         else if (interfaceOption.IsCheckbox)
         {
             // checkbox 类型：多选 ToggleButton 列表（任务 8）
-            control = CreateCheckboxControl(option, interfaceOption, source);
+            control = CreateCheckboxControl(option, interfaceOption);
         }
         else if ((interfaceOption.IsSwitch && interfaceOption.Cases.ShouldSwitchButton(out var yes, out var no)) ||
                  interfaceOption.Cases.ShouldSwitchButton(out yes, out no)) // Try both conditions with/without type checking logic
         {
-            control = CreateToggleControl(option, yes, no, interfaceOption, source);
+            control = CreateToggleControl(option, yes, no, interfaceOption);
         }
         else
         {
-            control = CreateComboBoxControl(option, interfaceOption, source);
+            control = CreateComboBoxControl(option, interfaceOption);
         }
 
         panel.Children.Add(control);
@@ -259,7 +268,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     /// <summary>
     /// 创建 checkbox 类型的多选 ToggleButton 控件（任务 8）
     /// </summary>
-    private Control CreateCheckboxControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, DragItemViewModel source)
+    private Control CreateCheckboxControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, DragItemViewModel? source = null)
     {
         var container = new StackPanel { Margin = new Thickness(10, 10, 10, 6), Spacing = 4 };
         var resetContext = new DefaultResetContext();
@@ -305,7 +314,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                         existing = CreateDefaultSelectOption(subOptionName);
                         option.SubOptions.Add(existing);
                     }
-                    AddSubOption(subOptionsContainer, existing, source);
+                    AddSubOption(subOptionsContainer, existing);
                 }
             }
         }
@@ -738,7 +747,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         int yesValue,
         int noValue,
         MaaInterface.MaaInterfaceOption interfaceOption,
-        DragItemViewModel source)
+        DragItemViewModel? source = null)
     {
         var wrapper = new StackPanel();
         var resetContext = new DefaultResetContext();
@@ -796,7 +805,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                     existing = CreateDefaultSelectOption(subOptionName);
                     option.SubOptions.Add(existing);
                 }
-                AddSubOption(subOptionsContainer, existing, source);
+                AddSubOption(subOptionsContainer, existing);
             }
         }
 
@@ -855,7 +864,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     private Control CreateComboBoxControl(
         MaaInterface.MaaInterfaceSelectOption option, 
         MaaInterface.MaaInterfaceOption interfaceOption,
-        DragItemViewModel source)
+        DragItemViewModel? source = null)
     {
         var wrapper = new StackPanel();
         var resetContext = new DefaultResetContext();
@@ -901,7 +910,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                     existing = CreateDefaultSelectOption(subOptionName);
                     option.SubOptions.Add(existing);
                 }
-                AddSubOption(subOptionsContainer, existing, source);
+                AddSubOption(subOptionsContainer, existing);
             }
         }
 
@@ -1055,7 +1064,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         }
     }
 
-    private void AddSubOption(StackPanel container, MaaInterface.MaaInterfaceSelectOption subOption, DragItemViewModel source)
+    private void AddSubOption(StackPanel container, MaaInterface.MaaInterfaceSelectOption subOption)
     {
          if (MaaProcessor.Interface?.Option?.TryGetValue(subOption.Name ?? string.Empty, out var subInterfaceOption) != true) return;
          
@@ -1065,12 +1074,12 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
          else if (subInterfaceOption.IsInput)
             control = CreateInputControl(subOption, subInterfaceOption);
          else if (subInterfaceOption.IsCheckbox)
-            control = CreateCheckboxControl(subOption, subInterfaceOption, source);
+            control = CreateCheckboxControl(subOption, subInterfaceOption);
          else if ((subInterfaceOption.IsSwitch && subInterfaceOption.Cases.ShouldSwitchButton(out var yes, out var no)) ||
                   subInterfaceOption.Cases.ShouldSwitchButton(out yes, out no))
-            control = CreateToggleControl(subOption, yes, no, subInterfaceOption, source);
+            control = CreateToggleControl(subOption, yes, no, subInterfaceOption);
          else
-            control = CreateComboBoxControl(subOption, subInterfaceOption, source);
+            control = CreateComboBoxControl(subOption, subInterfaceOption);
 
          container.Children.Add(control);
     }

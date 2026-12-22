@@ -304,6 +304,7 @@ public static class LangKeys
 	public static readonly string RetryOnDisconnectedWin32 = "RetryOnDisconnectedWin32";
 	public static readonly string AutoDetectOnConnectionFailed = "AutoDetectOnConnectionFailed";
 	public static readonly string AutoConnectAfterRefresh = "AutoConnectAfterRefresh";
+	public static readonly string ProjectSettings = "ProjectSettings";
 	public static readonly string RunningSettings = "RunningSettings";
 	public static readonly string SaveFailureMessage = "SaveFailureMessage";
 	public static readonly string SavePipelineSuccess = "SavePipelineSuccess";

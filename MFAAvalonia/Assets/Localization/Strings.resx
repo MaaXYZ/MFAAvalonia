@@ -885,6 +885,9 @@
     <data name="AutoConnectAfterRefresh" xml:space="preserve">
         <value>刷新设备列表后自动连接</value>
     </data>
+    <data name="ProjectSettings" xml:space="preserve">
+        <value>项目设置</value>
+    </data>
     <data name="RunningSettings" xml:space="preserve">
         <value>运行设置</value>
     </data>
