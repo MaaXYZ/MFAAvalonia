@@ -50,6 +50,14 @@
                         <Thickness x:Key="SukiCompactness.SukiSideMenuItem.Title.Margin">8,0</Thickness>
                         <CornerRadius x:Key="SukiCompactness.SukiSideMenuItem.Row.CornerRadius">6</CornerRadius>
                     </suki:SukiSideMenu.Resources>
+                    <suki:SukiSideMenu.Styles>
+                        <!-- The full-width rows slide behind the pane. Only the two highlights should shrink to the icon. -->
+                        <Style Selector="suki|SukiSideMenuItem[IsTopMenuExpanded=False] /template/ Border#PART_HoverPlate,
+                                         suki|SukiSideMenuItem[IsTopMenuExpanded=False] /template/ Border#PART_SelectionPlate">
+                            <Setter Property="HorizontalAlignment" Value="Left" />
+                            <Setter Property="Width" Value="{Binding $self.Bounds.Height}" />
+                        </Style>
+                    </suki:SukiSideMenu.Styles>
                     <suki:SukiSideMenu.Items>
                         <suki:SukiSideMenuItem IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Home}}"
