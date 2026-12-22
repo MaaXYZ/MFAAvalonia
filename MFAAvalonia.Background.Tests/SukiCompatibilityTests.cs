@@ -414,12 +414,80 @@ public class SukiCompatibilityTests
             }
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Assert.True(item.IsSelected, item.Header);
+            Assert.True(item.IsSelected, item.Header?.ToString());
             Assert.Same(item, menu.SelectedItem);
             Assert.Same(item.PageContent, presenter.Content);
             Assert.Same(window, TopLevel.GetTopLevel((Control)item.PageContent));
             Assert.Single(new[] { home, monitor, capture, settings }, i => i.IsSelected);
         }
+    });
+
+    [AvaloniaFact]
+    public void SideMenuKeyboardSelectionAndToggleUseTreeViewState() => WithSuki((_, window) =>
+    {
+        var menu = new SukiSideMenu();
+        var home = new SukiSideMenuItem { Header = "Home", PageContent = new Border() };
+        var monitor = new SukiSideMenuItem { Header = "Monitor", PageContent = new Border() };
+        menu.Items.Add(home);
+        menu.Items.Add(monitor);
+        window.Content = menu;
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var toggle = menu.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_SidebarToggleButton");
+        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Right, toggle.HorizontalAlignment);
+        menu.TogglePaneButtonPosition = SideMenuTogglePaneButtonPositionOptions.Left;
+        Assert.Equal(Avalonia.Layout.HorizontalAlignment.Left, toggle.HorizontalAlignment);
+        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(home.IsTopMenuExpanded);
+        Assert.True(home.Focus());
+        window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Same(monitor, menu.SelectedItem);
+        var presenter = menu.GetVisualDescendants().OfType<SukiTransitioningContentControl>().Single();
+        Assert.Same(monitor.PageContent, presenter.Content);
+    });
+
+    [AvaloniaFact]
+    public void SideMenuSearchAndExpansionFollowCurrentMainAndFooterItems() => WithSuki((_, window) =>
+    {
+        var menu = new SukiSideMenu { IsSearchEnabled = true };
+        var home = new SukiSideMenuItem { Header = "Home", PageContent = new Border(), IsContentMovable = false };
+        menu.Items.Add(home);
+        window.Content = menu;
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var search = menu.GetVisualDescendants().OfType<TextBox>().Single(t => t.PlaceholderText == "Search");
+        search.Text = "  home ";
+        menu.IsMenuExpanded = false;
+        var capture = new SukiSideMenuItem { Header = "Capture", PageContent = new Border() };
+        var settings = new SukiSideMenuItem { Header = "Settings", PageContent = new Border() };
+        menu.Items.Add(capture);
+        menu.FooterMenuItemsSource = new[] { settings };
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        static Border ItemBorder(SukiSideMenuItem item) => item.GetVisualDescendants().OfType<Border>()
+            .Single(b => b.Name == "PART_Border");
+        foreach (var item in new[] { home, capture, settings })
+        {
+            ItemBorder(item).Transitions = null;
+            Assert.False(item.IsTopMenuExpanded);
+        }
+        Assert.True(ItemBorder(home).MaxHeight > 0);
+        Assert.Equal(0, ItemBorder(capture).MaxHeight);
+        Assert.Equal(0, ItemBorder(settings).MaxHeight);
+        menu.IsMenuExpanded = true;
+        search.Text = "  SeTTings ";
+        Assert.True(settings.IsTopMenuExpanded);
+        Assert.True(capture.IsTopMenuExpanded);
+        Assert.False(home.IsContentMovable);
+        Assert.Equal(0, ItemBorder(home).MaxHeight);
+        Assert.True(ItemBorder(settings).MaxHeight > 0);
+        search.Text = " ";
+        Assert.True(ItemBorder(capture).MaxHeight > 0);
+        Assert.Same(home, menu.SelectedItem);
     });
 
     [AvaloniaFact]

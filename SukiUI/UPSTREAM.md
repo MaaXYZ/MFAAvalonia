@@ -34,6 +34,15 @@ MFA 使用源码分支，不是官方 NuGet 包。2026-12-22 对照 `kikipoulet/
 | `CheckBox` / `TabControl` / `GlassCard` | 默认保留 MFA 的勾选/三态部件、标签页布局和单边框；上游绘制勾选、滑动指示器及深色渐变边框按上述类名启用。 |
 | 主题、字体及包拆分 | 保留 `CultureInfo`、简繁中/英/日/韩、阿里巴巴普惠体、自定义主题删除，以及内置 DataGrid、ColorPicker 和 ConditionalXAML。`SukiUI.Motion/*.cs` 纳入 `SukiUI/Motion`，不新增运行时程序集。未引入 Demo、Dock、HyperGraphics 等独立项目。 |
 
+## Avalonia 12 对照记录
+
+上游 PR #598（`e710911`）用 `git diff -w e710911^1 e710911 -- SukiUI` 核对净改动。下列记录指功能移植，不表示本仓库合并了上游 Git 历史。
+
+- `a8e0712`、`21077a6`、`a359ee2`：窗口使用审查点的新版实现，见上表。已核对剪贴板、顶层窗口访问、文件选择器、触控弹窗及树节点缩进；树节点主题在 `Controls/Standard/Collections/TreeView`。项目仍使用 MFA 的 `net10.0`、Avalonia `12.2.2` 和 SkiaSharp 依赖，不照搬上游打包配置。
+- `b9800a0`、`a1d28d5` 的输入部分：模板改用 `PlaceholderText`、`UseFloatingPlaceholder`，传递提示色、光标及输入属性。`PasswordBox.Watermark`、`NumericUpDownExtensions.UseFloatingWatermark` 是本地兼容别名；`ComboBoxExtensions.SearchWatermark` 仍控制搜索框而非选中项提示。
+- 侧栏：PR #598 只涉及搜索提示与触控平台设置。高亮和页面不同步源于本地额外注册的 `SelectedItem`，现在仅用 `TreeView.SelectedItem`。主菜单由 `TreeView` 处理，底部独立 `ItemsControl` 的点击和轻触也写回同一选中项。参照 `a1d28d5`、`9bf6565` 对齐动态筛选、展开状态和按钮位置枚举。使用继承的 `TreeViewItem.Header`（`object`），搜索时转为文本；不重新注册同名属性。
+- `c3a661d`：`GlassCard` 和模糊弹窗使用 Avalonia 12.2 的 `BackdropEffect`，不替换 MFA 窗口背景。`27a3ddf` 的整套侧栏动效与本地布局存在冲突，未覆盖 `Glass`、底部操作区和自定义收起宽度。
+
 ## 下一轮同步
 
 1. 在独立上游仓库获取新目标，先运行 `git diff -M --name-status c1371e87caf5b1d65280d6de131c270a4efbd29a <目标提交> -- SukiUI SukiUI.Motion`。这是**上次审查点**，不是所有本地文件的共同祖先。上表跳过的重构需要单独比对完整模板和代码。
@@ -43,6 +52,7 @@ MFA 使用源码分支，不是官方 NuGet 包。2026-12-22 对照 `kikipoulet/
 ```powershell
 dotnet build MFAAvalonia.Desktop
 dotnet test MFAAvalonia.Background.Tests
+dotnet test MFAAvalonia.Controller.Tests
 dotnet test MFAAvalonia.OptionDefaults.Tests
 ```
 

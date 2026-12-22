@@ -13,6 +13,7 @@ public class SukiSideMenuItem : TreeViewItem
         AvaloniaProperty.Register<SukiSideMenuItem, object?>(nameof(Icon));
 
     private Border? _border;
+    private bool _isFiltered;
 
     private Point? _footerPress;
 
@@ -20,15 +21,6 @@ public class SukiSideMenuItem : TreeViewItem
     {
         get => GetValue(IconProperty);
         set => SetValue(IconProperty, value);
-    }
-
-    public static readonly StyledProperty<string?> HeaderProperty =
-        AvaloniaProperty.Register<SukiSideMenuItem, string?>(nameof(Header));
-
-    public string? Header
-    {
-        get => GetValue(HeaderProperty);
-        set => SetValue(HeaderProperty, value);
     }
 
     public static readonly StyledProperty<object> PageContentProperty =
@@ -40,31 +32,35 @@ public class SukiSideMenuItem : TreeViewItem
         set => SetValue(PageContentProperty, value);
     }
 
-    public void Show()
-    {
-        if (_border == null)
-        {
-            return;
-        }
+    public void Show() => SetFiltered(false);
 
-        _border.MaxHeight = 200.0;
+    public void Hide() => SetFiltered(true);
+
+    internal void ApplyFilter(string? search) => SetFiltered(!string.IsNullOrEmpty(search) &&
+        Header?.ToString()?.Contains(search, StringComparison.CurrentCultureIgnoreCase) != true);
+
+    private void SetFiltered(bool filtered)
+    {
+        _isFiltered = filtered;
+        if (_border != null)
+            _border.MaxHeight = filtered ? 0 : 200;
     }
 
-    public void Hide()
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_border == null)
+        base.OnAttachedToVisualTree(e);
+        if (this.FindAncestorOfType<SukiSideMenu>() is { } menu)
         {
-            return;
+            IsTopMenuExpanded = menu.IsMenuExpanded;
+            ApplyFilter(menu.SearchText?.Trim());
         }
-
-        _border.MaxHeight = 0.0;
     }
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
-
         _border = e.NameScope.Find<Border>("PART_Border");
+        SetFiltered(_isFiltered);
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)

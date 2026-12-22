@@ -30,7 +30,7 @@
                                 <DockPanel>
                                     <Button Name="PART_SidebarToggleButton"
                                             Margin="7"
-                                            HorizontalAlignment="{TemplateBinding TogglePaneButtonPosition}"
+                                            HorizontalAlignment="Right"
                                             VerticalAlignment="Top"
                                             Classes="Basic"
                                             Cursor="Hand"
@@ -150,6 +150,9 @@
                 </SplitView>
             </ControlTemplate>
         </Setter>
+        <Style Selector="^[TogglePaneButtonPosition=Left] /template/ Button#PART_SidebarToggleButton">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
         <Style Selector="^[IsToggleButtonVisible=False]">
             <Style Selector="^[IsMenuExpanded=False]">
                 <Style Selector="^ /template/ Button#PART_SidebarToggleButton">
