@@ -2099,11 +2099,7 @@ public class MaaProcessor
             maaResource = await TaskManager.RunTaskAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                if (resources.Count > 0)
-                {
-                    return new MaaResource(resources);
-                }
-                return new MaaResource();
+                return CreateResource(resources);
             }, token: token, name: "截图资源检测", catchException: true, shouldLog: false, noMessage: true);
         }
         catch (Exception ex)
@@ -2155,20 +2151,7 @@ public class MaaProcessor
         {
             token.ThrowIfCancellationRequested();
 
-            // Hold the tasker reference before assigning optional properties or real bindings.
-            tasker = new MaaTasker
-            {
-                Controller = MaaController.Null,
-                Resource = MaaResource.Null,
-                DisposeOptions = DisposeOptions.None,
-            };
-            tasker.Toolkit = MaaProcessor.Toolkit;
-            tasker.Global = MaaProcessor.Global;
-            tasker.Resource = maaResource;
-            tasker.Controller = controller;
-            tasker.DisposeOptions = DisposeOptions.All;
-
-            // ConfigureScreenshotTasker(tasker);
+            tasker = CreateTasker(controller, maaResource);
 
             var linkStatus = tasker.Controller?.LinkStart().Wait();
             if (linkStatus != MaaJobStatus.Succeeded)
@@ -2196,13 +2179,64 @@ public class MaaProcessor
             {
                 if (tasker != null)
                 {
-                    // Keep child ownership here so one failed disposal cannot skip the other handles.
-                    tasker.DisposeOptions = DisposeOptions.None;
-                    DisposeQuietly(tasker, "截图任务执行器");
+                    AgentHelper.DisposeStoppedTasker(tasker);
                 }
-                DisposeQuietly(controller, "截图控制器");
-                DisposeQuietly(maaResource, "截图资源");
+                else
+                {
+                    DisposeQuietly(controller, "截图控制器");
+                    DisposeQuietly(maaResource, "截图资源");
+                }
             }
+        }
+    }
+
+    private static MaaTasker CreateTasker(MaaController controller, MaaResource resource)
+    {
+        // MaaTasker registers itself in a static dictionary in its constructor. An initializer
+        // exception otherwise loses the reference permanently, so GC cannot release it.
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(resource);
+        MaaTasker? tasker = null;
+        try
+        {
+            tasker = new MaaTasker
+            {
+                Controller = MaaController.Null,
+                Resource = MaaResource.Null,
+                DisposeOptions = DisposeOptions.None,
+            };
+            tasker.Toolkit = Toolkit;
+            tasker.Global = Global;
+            tasker.Resource = resource;
+            tasker.Controller = controller;
+            tasker.DisposeOptions = DisposeOptions.Controller | DisposeOptions.Resource;
+            return tasker;
+        }
+        catch
+        {
+            // Children still belong to the caller until this factory succeeds.
+            DisposeQuietly(tasker, "MaaTasker");
+            throw;
+        }
+    }
+
+    private static MaaResource CreateResource(IEnumerable<string> paths, Action<MaaResource>? configure = null)
+    {
+        var resource = new MaaResource();
+        try
+        {
+            // Loading in MaaResource(paths)'s constructor can throw after allocating a native
+            // resource. Keep the reference first, including when GPU configuration fails.
+            foreach (var path in paths)
+                resource.AppendBundle(path).Wait().ThrowIfNot(MaaJobStatus.Succeeded,
+                    MaaJobStatusException.MaaResourceMessage, path);
+            configure?.Invoke(resource);
+            return resource;
+        }
+        catch
+        {
+            DisposeQuietly(resource, "MaaResource");
+            throw;
         }
     }
 
@@ -2301,7 +2335,7 @@ public class MaaProcessor
             // PI v2.6.0 要求 hash 只基于 resource.path，必须在 attach_resource_path 之前校验。
             if (!string.IsNullOrWhiteSpace(currentResource?.Hash))
             {
-                using var hashResource = new MaaResource(resources);
+                using var hashResource = CreateResource(resources);
                 var actualHash = hashResource.Hash;
                 if (!string.Equals(actualHash, currentResource.Hash, StringComparison.OrdinalIgnoreCase))
                 {
@@ -2329,8 +2363,8 @@ public class MaaProcessor
             await TaskManager.RunTaskAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                maaResource = new MaaResource(resources);
-                Instances.PerformanceUserControlModel.ChangeGpuOption(maaResource, Instances.PerformanceUserControlModel.GpuOption);
+                maaResource = CreateResource(resources, resource =>
+                    Instances.PerformanceUserControlModel.ChangeGpuOption(resource, Instances.PerformanceUserControlModel.GpuOption));
             }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
             {
                 HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
@@ -2421,25 +2455,12 @@ public class MaaProcessor
         }
 
         MaaTasker? tasker = null;
-        var boundHandles = DisposeOptions.None;
         Task? pendingLink = null;
         var initialized = false;
         try
         {
             token.ThrowIfCancellationRequested();
-            tasker = new MaaTasker
-            {
-                Controller = MaaController.Null,
-                Resource = MaaResource.Null,
-                Toolkit = Toolkit,
-                Global = Global,
-                DisposeOptions = DisposeOptions.None,
-            };
-            tasker.Controller = controller!;
-            boundHandles |= DisposeOptions.Controller;
-            tasker.Resource = maaResource!;
-            boundHandles |= DisposeOptions.Resource;
-            tasker.DisposeOptions = boundHandles;
+            tasker = CreateTasker(controller!, maaResource!);
             token.ThrowIfCancellationRequested();
 
             // The controller is private until the link succeeds. A canceled wait can
@@ -2572,14 +2593,15 @@ public class MaaProcessor
             {
                 if (tasker != null)
                 {
-                    if (pendingLink == null)
-                        tasker.DisposeOptions = boundHandles;
                     DisposeFailedMainTasker(tasker, pendingLink);
                 }
-                if (!boundHandles.HasFlag(DisposeOptions.Controller) && !ReferenceEquals(controller, MaaController.Null))
-                    AgentHelper.TryDispose(controller, "MaaController");
-                if (!boundHandles.HasFlag(DisposeOptions.Resource) && !ReferenceEquals(maaResource, MaaResource.Null))
-                    AgentHelper.TryDispose(maaResource, "MaaResource");
+                else
+                {
+                    if (!ReferenceEquals(controller, MaaController.Null))
+                        AgentHelper.TryDispose(controller, "MaaController");
+                    if (!ReferenceEquals(maaResource, MaaResource.Null))
+                        AgentHelper.TryDispose(maaResource, "MaaResource");
+                }
             }
         }
     }
