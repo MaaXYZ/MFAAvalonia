@@ -14,6 +14,7 @@
   </ItemGroup>
   <!-- Exercise configuration snapshots without loading Avalonia or native controllers. -->
   <ItemGroup>
+    <Compile Include="../MFAAvalonia/Helper/GitHubAssetPriority.cs" Link="GitHubAssetPriority.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaProcessorConfig.cs" Link="MaaProcessorConfig.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AdbDeviceWire.cs" Link="AdbDeviceWire.cs" />
     <Compile Include="../MFAAvalonia/Helper/ContentResolver.cs" Link="ContentResolver.cs" />
