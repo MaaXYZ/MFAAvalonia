@@ -1,15 +1,12 @@
 ﻿using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Reactive;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.Linq;
 
 namespace SukiUI.Extensions;
@@ -77,21 +74,9 @@ public static class ComboBoxExtensions
     }
 
 
-    private static void HandleDropDownOpened(object sender, EventArgs e) => UpdateInputState((ComboBox)sender);
-    private static void HandleDropDownClosed(object sender, EventArgs e) => UpdateInputState((ComboBox)sender);
-
-    // 更新输入拦截状态
-    private static void UpdateInputState(ComboBox comboBox)
-    {
-
-    }
-
     #endregion
 
     #region CanSearch Property
-
-    // 存储搜索框引用的字典
-    private static readonly Dictionary<ComboBox, TextBox> _searchBoxes = new();
 
     /// <summary>
     /// 附加属性：是否启用搜索功能
@@ -131,131 +116,56 @@ public static class ComboBoxExtensions
 
     private static void OnCanSearchChanged(AvaloniaPropertyChangedEventArgs<bool> args)
     {
-        if (args.Sender is not ComboBox comboBox)
-            return;
+        if (args.Sender is ComboBox combo && combo.IsDropDownOpen)
+            UpdateSearch(combo, args.NewValue.Value);
+    }
 
-        if (args.NewValue.Value)
+    private static void UpdateSearch(ComboBox combo, bool open)
+    {
+        if (open)
         {
-            // 搜索逻辑基于下拉项容器的可见性；禁用虚拟化以确保未滚动到的选项也会生成并参与匹配。
-            comboBox.ItemsPanel = new FuncTemplate<Panel>(() => new StackPanel());
-            comboBox.DropDownOpened += OnSearchableDropDownOpened;
-            comboBox.DropDownClosed += OnSearchableDropDownClosed;
+            // Wait for the overlay and its item containers, not the empty PART_Popup.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!combo.IsDropDownOpen || !GetCanSearch(combo) || FindSearchBox(combo) is not { } search)
+                    return;
+                search.TextChanged -= OnSearchTextChanged;
+                search.TextChanged += OnSearchTextChanged;
+                FilterItems(combo, search.Text);
+                search.Focus();
+            }, DispatcherPriority.Loaded);
         }
         else
         {
-            comboBox.DropDownOpened -= OnSearchableDropDownOpened;
-            comboBox.DropDownClosed -= OnSearchableDropDownClosed;
-            CleanupSearch(comboBox);
-        }
-    }
-
-    private static void OnSearchableDropDownOpened(object? sender, EventArgs e)
-    {
-        if (sender is not ComboBox comboBox)
-            return;
-
-        // 延迟执行以确保下拉框已完全打开
-        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-        {
-            SetupSearchBox(comboBox);
-        }, Avalonia.Threading.DispatcherPriority.Loaded);
-    }
-
-    private static void OnSearchableDropDownClosed(object? sender, EventArgs e)
-    {
-        if (sender is not ComboBox comboBox)
-            return;
-
-        // 恢复所有项目的可见性
-        RestoreAllItemsVisibility(comboBox);
-
-        // 清理搜索框文本
-        if (_searchBoxes.TryGetValue(comboBox, out var searchBox))
-        {
-            searchBox.Text = string.Empty;
-        }
-    }
-
-    /// <summary>
-    /// 恢复所有ComboBoxItem的可见性
-    /// </summary>
-    private static void RestoreAllItemsVisibility(ComboBox comboBox)
-    {
-        var itemsPresenter = comboBox.FindDescendantOfType<ItemsPresenter>();
-        if (itemsPresenter == null)
-            return;
-
-        foreach (var item in itemsPresenter.GetVisualDescendants().OfType<ComboBoxItem>())
-        {
-            item.IsVisible = true;
-        }
-    }
-
-    private static void SetupSearchBox(ComboBox comboBox)
-    {
-        // 查找模板中的PART_SearchBox
-        var popup = comboBox.FindDescendantOfType<Popup>();
-        if (popup?.Child == null)
-            return;
-
-        // 从Popup.Child开始查找TextBox
-        TextBox? searchBox = null;
-        
-        // 首先尝试从Popup.Child的视觉后代中查找
-        if (popup.Child is Visual visual)
-        {
-            foreach (var textBox in visual.GetVisualDescendants().OfType<TextBox>())
+            if (FindSearchBox(combo) is { } search)
             {
-                if (textBox.Name == "PART_SearchBox")
-                {
-                    searchBox = textBox;
-                    break;
-                }
+                search.TextChanged -= OnSearchTextChanged;
+                search.Text = string.Empty;
             }
+            FilterItems(combo, null);
         }
-        
-        if (searchBox == null)
-            return;
-
-        // 检查是否已经设置过
-        if (_searchBoxes.ContainsKey(comboBox))
-            return;
-
-        _searchBoxes[comboBox] = searchBox;
-
-        // 监听搜索文本变化
-        searchBox.TextChanged += (s, args) => OnSearchTextChanged(comboBox, searchBox.Text);
-
-        // 聚焦搜索框
-        searchBox.Focus();
     }
 
-    private static void OnSearchTextChanged(ComboBox comboBox, string? searchText)
+    private static TextBox? FindSearchBox(ComboBox combo) => combo.GetVisualDescendants().OfType<Popup>()
+        .FirstOrDefault(p => p.TemplatedParent == combo && p.Name == "PART_SukiPopup")?
+        .Child?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.Name == "PART_SearchBox");
+
+    private static void OnSearchTextChanged(object? sender, TextChangedEventArgs args)
     {
-        // 查找ItemsPresenter以获取所有ComboBoxItem
-        var popup = comboBox.FindDescendantOfType<Popup>();
-        if (popup?.Child == null)
-            return;
+        if (sender is TextBox { TemplatedParent: ComboBox combo } search)
+            FilterItems(combo, search.Text);
+    }
 
-        var itemsPresenter = popup.Child.FindDescendantOfType<ItemsPresenter>();
-        if (itemsPresenter == null)
-            return;
-
-        var searchLower = searchText?.ToLowerInvariant() ?? string.Empty;
-        var isSearchEmpty = string.IsNullOrWhiteSpace(searchText);
-
-        // 遍历所有ComboBoxItem并设置可见性
-        foreach (var comboBoxItem in itemsPresenter.GetVisualDescendants().OfType<ComboBoxItem>())
+    private static void FilterItems(ComboBox combo, string? query)
+    {
+        query = query?.Trim();
+        foreach (var container in combo.GetRealizedContainers().OfType<ComboBoxItem>())
         {
-            if (isSearchEmpty)
-            {
-                comboBoxItem.IsVisible = true;
-            }
-            else
-            {
-                var itemText = GetItemDisplayText(comboBox, comboBoxItem.DataContext);
-                comboBoxItem.IsVisible = itemText.ToLowerInvariant().Contains(searchLower);
-            }
+            var hidden = !string.IsNullOrEmpty(query) &&
+                !GetItemDisplayText(combo, combo.ItemFromContainer(container))
+                    .Contains(query, StringComparison.OrdinalIgnoreCase);
+            // A class preserves the caller's visibility binding when the search is cleared.
+            container.Classes.Set("SukiSearchHidden", hidden);
         }
     }
 
@@ -312,17 +222,17 @@ public static class ComboBoxExtensions
         return item.ToString() ?? string.Empty;
     }
 
-    private static void CleanupSearch(ComboBox comboBox)
-    {
-        _searchBoxes.Remove(comboBox);
-    }
-
     #endregion
 
     static ComboBoxExtensions()
     {
         DisableNavigationOnLostFocusProperty.Changed.Subscribe(OnDisableNavigationOnLostFocusChanged);
         CanSearchProperty.Changed.Subscribe(OnCanSearchChanged);
+        ComboBox.IsDropDownOpenProperty.Changed.AddClassHandler<ComboBox>((combo, _) =>
+        {
+            if (GetCanSearch(combo))
+                UpdateSearch(combo, combo.IsDropDownOpen);
+        });
     }
     public static IDisposable Subscribe<T>(this IObservable<T> observable, Action<T> action)
     {

@@ -1,287 +1,287 @@
-﻿<Styles xmlns="https://github.com/avaloniaui"
-        xmlns:dimensions="using:SukiUI.Converters"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:glassMorphism="clr-namespace:SukiUI.Controls.GlassMorphism"
-        xmlns:objectModel="clr-namespace:System.Collections.ObjectModel;assembly=netstandard"
-        xmlns:suki="https://github.com/kikipoulet/SukiUI"
-        xmlns:system="clr-namespace:System;assembly=netstandard"
-        xmlns:theme="clr-namespace:SukiUI.Theme"
-        xmlns:animations="clr-namespace:SukiUI.Animations"
-        xmlns:avalonia="clr-namespace:FluentIcons.Avalonia;assembly=FluentIcons.Avalonia"
-        xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent;assembly=FluentIcons.Avalonia.Fluent"
-        xmlns:extensions="clr-namespace:SukiUI.Extensions">
+﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:extensions="clr-namespace:SukiUI.Extensions"
+                    xmlns:dimensions="using:SukiUI.Converters"
+                    xmlns:fluent="clr-namespace:FluentIcons.Avalonia.Fluent;assembly=FluentIcons.Avalonia.Fluent"
+                    xmlns:animations="clr-namespace:SukiUI.ControlsAnimation"
+                    xmlns:objectModel="clr-namespace:System.Collections.ObjectModel;assembly=netstandard"
+                    xmlns:suki="https://github.com/kikipoulet/SukiUI"
+                    xmlns:system="clr-namespace:System;assembly=netstandard">
 
     <Design.PreviewWith>
         <Border Padding="20" Background="Transparent">
-            <StackPanel Height="400"
-                        Background="AliceBlue"
-                        Orientation="Horizontal"
-                        Spacing="10">
-                <ComboBox Width="300"
-                          Height="50"
-                          SelectedIndex="0">
-                    <ComboBox.Styles>
-                        <Style Selector="ComboBoxItem:selected /template/ Border#CheckSelected">
-                            <Setter Property="IsVisible" Value="False" />
-                        </Style>
-                    </ComboBox.Styles>
-                    <ComboBox.ItemsSource>
-                        <objectModel:ObservableCollection x:TypeArguments="system:String">
-                            <system:String>test11124132431413413413413848318538585844</system:String>
-                            <system:String>test 2</system:String>
-                        </objectModel:ObservableCollection>
-                    </ComboBox.ItemsSource>
-                    <ComboBox.SelectionBoxItemTemplate>
-                        <DataTemplate>
-                            <Label Content="{Binding}" />
-                        </DataTemplate>
-                    </ComboBox.SelectionBoxItemTemplate>
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <Grid ColumnDefinitions="*,Auto">
-                                <Label Background="Transparent" Content="{Binding}" />
-                                <Button Grid.Column="1" Content="X" />
-                            </Grid>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-            </StackPanel>
+
+            <ComboBox
+                SelectedIndex="0">
+                <ComboBox.Styles>
+                    <Style Selector="ComboBoxItem:selected /template/ Border#CheckSelected">
+                        <Setter Property="IsVisible" Value="False" />
+                    </Style>
+                </ComboBox.Styles>
+                <ComboBox.ItemsSource>
+                    <objectModel:ObservableCollection x:TypeArguments="system:String">
+                        <system:String>test</system:String>
+                        <system:String>test 2</system:String>
+                    </objectModel:ObservableCollection>
+                </ComboBox.ItemsSource>
+                <ComboBox.SelectionBoxItemTemplate>
+                    <DataTemplate>
+                        <Label Content="{Binding}" />
+                    </DataTemplate>
+                </ComboBox.SelectionBoxItemTemplate>
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label Background="Transparent" Content="{Binding}" />
+                            <Button Grid.Column="1" Content="X" />
+                        </Grid>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
         </Border>
     </Design.PreviewWith>
 
-    <Style Selector="ComboBox">
+    <ControlTheme x:Key="{x:Type ComboBox}" TargetType="ComboBox">
         <Setter Property="BorderThickness" Value="1,1,1,1" />
         <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
         <Setter Property="CornerRadius" Value="{DynamicResource SmallCornerRadius}" />
         <Setter Property="Background" Value="{DynamicResource SukiBackground}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
-        <Setter Property="Padding" Value="6,6,-6,6" />
+        <Setter Property="Padding" Value="7,1,0,0" />
         <Setter Property="MinHeight" Value="45" />
+        <Setter Property="MaxDropDownHeight" Value="345" />
+        <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
         <Setter Property="PlaceholderForeground" Value="{DynamicResource SukiLowText}" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+
+        <Setter Property="RenderTransformOrigin" Value="50%, 50%" />
+        <Setter Property="animations:SukiPressMotion.Enable" Value="True" />
+        <Setter Property="animations:SukiPressMotion.Preset" Value="ComboBox" />
+
+        <Setter Property="animations:SukiPopupMotion.OpenProperty" Value="{x:Static ComboBox.IsDropDownOpenProperty}" />
+        <Setter Property="animations:SukiPopupMotion.Enable" Value="True" />
         <Setter Property="Template">
             <ControlTemplate>
-                <Border Margin="0,0,0,0" Padding="5">
-                    <Border.Styles>
-
-
-                        <Style Selector="ContentControl.ghost TextBlock">
-                            <Setter Property="Foreground" Value="Transparent" />
-                        </Style>
-                        <Style Selector="ToggleButton:pointerover">
-                            <Setter Property="Background" Value="Transparent" />
-                        </Style>
-                        <Style Selector="ToggleButton:checked">
-                            <Setter Property="Background" Value="Transparent" />
-                        </Style>
-                    </Border.Styles>
+                <!--  Padding leaves room for the GlassCard shadow; the popup's HorizontalOffset cancels it.  -->
+                <Border Padding="5">
                     <suki:GlassCard Name="border"
-                                    Padding="{TemplateBinding Padding}"
+                                    Background="{TemplateBinding Background}"
                                     BorderBrush="{TemplateBinding BorderBrush}"
                                     BorderThickness="{TemplateBinding BorderThickness}"
+                                    IsAnimated="False"
                                     Classes="Discrete"
-                                    CornerRadius="{TemplateBinding CornerRadius}"
-                                    IsAnimated="False">
+                                    CornerRadius="{TemplateBinding CornerRadius}">
                         <suki:GlassCard.Transitions>
                             <Transitions>
                                 <BrushTransition Property="BorderBrush" Duration="0:0:0.2" />
                             </Transitions>
                         </suki:GlassCard.Transitions>
+                        <!--  Padding insets the content only. The arrow is chrome and stays pinned to the right edge.  -->
                         <Grid ColumnDefinitions="*,Auto">
-                            <Grid.Resources>
-                                <suki:BiggestItemConverter x:Key="BigItem" />
-                            </Grid.Resources>
                             <TextBlock Name="PlaceholderTextBlock"
                                        Grid.Column="0"
-                                       Margin="7,1,0,0"
+                                       Margin="{TemplateBinding Padding}"
+                                       ClipToBounds="True"
+                                       TextTrimming="CharacterEllipsis"
                                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                        VerticalAlignment="Center"
                                        Foreground="{TemplateBinding PlaceholderForeground}"
-                                       IsVisible="{TemplateBinding SelectionBoxItem,
-                                                                   Converter={x:Static ObjectConverters.IsNull}}"
-                                       Text="{TemplateBinding PlaceholderText}" />
-                            <!--    <ContentControl
-                                Classes="ghost"
-                                Content="{TemplateBinding ItemsSource,
-                                                          Converter={StaticResource BigItem}}"
-                                ContentTemplate="{TemplateBinding ItemTemplate}"
-                                Foreground="Transparent"
-                                HorizontalContentAlignment="Left"
-                                Margin="7,1,0,0"
-                                VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />-->
-                            <ContentControl Margin="7,1,0,0"
+                                       Text="{TemplateBinding PlaceholderText}">
+                                <TextBlock.IsVisible>
+                                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                        <Binding Path="SelectionBoxItem"
+                                                 Converter="{x:Static ObjectConverters.IsNull}"
+                                                 RelativeSource="{RelativeSource TemplatedParent}" />
+                                        <Binding Path="IsEditable"
+                                                 Converter="{x:Static BoolConverters.Not}"
+                                                 RelativeSource="{RelativeSource TemplatedParent}" />
+                                    </MultiBinding>
+                                </TextBlock.IsVisible>
+                            </TextBlock>
+                            <ContentControl Name="SelectionBox"
+                                            Grid.Column="0"
+                                            Margin="{TemplateBinding Padding}"
+                                            ClipToBounds="True"
                                             HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                             VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
                                             Content="{TemplateBinding SelectionBoxItem}"
                                             ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
-                                            Foreground="{DynamicResource SukiText}" />
-                            <ToggleButton Name="toggle" 
-                                          Grid.Column="1" Classes="None" Margin="0,0,8,0"
+                                            Foreground="{TemplateBinding Foreground}"
+                                            IsVisible="{TemplateBinding IsEditable, Converter={x:Static BoolConverters.Not}}" />
+                            <TextBox Name="PART_EditableTextBox"
+                                     Grid.Column="0"
+                                     MinHeight="0"
+                                     Margin="{TemplateBinding Padding}"
+                                     Padding="0"
+                                     HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                     VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     Foreground="{TemplateBinding Foreground}"
+                                     IsVisible="{TemplateBinding IsEditable}"
+                                     PlaceholderForeground="{TemplateBinding PlaceholderForeground}"
+                                     PlaceholderText="{TemplateBinding PlaceholderText}"
+                                     Text="{TemplateBinding Text, Mode=TwoWay}" />
+                            <!--
+                                IsHitTestVisible is off and IsChecked is one-way on purpose. ComboBox
+                                itself toggles IsDropDownOpen on pointer release, so a toggle that also
+                                wrote the property gave it two owners and two competing click paths.
+                                This keeps the button purely as the arrow's visual state.
+                            -->
+                            <ToggleButton Name="toggle"
+                                          Grid.Column="1"
+                                          Padding="8,5"
+                                          Classes="None"
                                           Background="Transparent"
-                                          BorderThickness="0" IsHitTestVisible="False"
+                                          BorderThickness="0"
                                           CornerRadius="{DynamicResource SmallCornerRadius}"
                                           Focusable="False"
-                                          IsChecked="{TemplateBinding IsDropDownOpen,
-                                                                      Mode=TwoWay}">
-                                <Path Width="8"
-                                      Height="4" Name="PART_DropDownIcon"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center"
-                                      Data="F1 M 301.14,-189.041L 311.57,-189.041L 306.355,-182.942L 301.14,-189.041 Z"
-                                      Fill="{DynamicResource SukiText}"
-                                      Stretch="Uniform">
-                                    <Path.Transitions>
-                                        <Transitions>
-                                            <TransformOperationsTransition Property="RenderTransform"
-                                                                           Duration="{StaticResource ShortAnimationDuration}" />
-                                        </Transitions>
-                                    </Path.Transitions>
-                                </Path>
+                                          IsHitTestVisible="False"
+                                          IsChecked="{TemplateBinding IsDropDownOpen}">
+                                <!--
+                                    Drawn as a Path rather than a DrawingImage: Drawing objects sit
+                                    outside the logical tree, so DynamicResource has no resource host
+                                    to resolve or re-resolve against when the theme variant changes.
+                                    The 24-unit grid and 2px stroke are the original values; the
+                                    Viewbox reproduces the old 24 -> 12 scale.
+                                -->
+                                <Viewbox Width="12" Height="12">
+                                    <Panel Width="24" Height="24">
+                                        <Path Data="M7,15 L12,20 L17,15 M7,9 L12,4 L17,9"
+                                              Stroke="{DynamicResource SukiLowText}"
+                                              StrokeThickness="2"
+                                              StrokeLineCap="Round"
+                                              StrokeJoin="Round" />
+                                    </Panel>
+                                </Viewbox>
                             </ToggleButton>
-                            <Popup Name="PART_Popup"
-                                   MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                            <!--  Dummy required template part: content-less, never renders anything.  -->
+                            <Popup Name="PART_Popup" />
+                            <!--  The real drop-down: IsOpen is owned by SukiPopupMotion only (no
+                                  binding, no light dismiss — outside presses are detected by the
+                                  behavior itself, so the popup is never closed behind its back).  -->
+                            <Popup Name="PART_SukiPopup"
+                                   Grid.Column="0"
                                    HorizontalOffset="-5"
-                                   IsLightDismissEnabled="True"
-                                   IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
-                                   Placement="Bottom"
                                    PlacementTarget="{TemplateBinding}"
-                                   InheritsTransform="True">
+                                   InheritsTransform="True"
+                                   ShouldUseOverlayLayer="True">
+                                <!--  Plain Border: RenderTransform is render-only (no relayout per
+                                      frame) and safe for direct writes, unlike LayoutTransformControl
+                                      which rebuilds its own RenderTransform on arrange.  -->
+                                <Border Name="PART_LayoutTransform" RenderTransformOrigin="50%, 0%">
 
-                                <LayoutTransformControl Name="PART_LayoutTransform" RenderTransformOrigin="50%, 0%"
-                                                        Opacity="0">
-
-                                    <Border Name="B1" Padding="5,10,5,5">
+                                    <Border Name="B1"
+                                            MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                            Padding="5,10,5,5">
                                         <Panel>
-                                            <Border Margin="10,-10,0,0"
-                                                    Background="{DynamicResource SukiPopupBackground}"
-                                                    BorderBrush="{DynamicResource SukiMenuBorderBrush}"
-                                                    BorderThickness="1,1,1,1"
+                                            <Border Name="PART_ShadowBorder"
+                                                    Margin="10,-10,0,10"
                                                     BoxShadow="{DynamicResource SukiSmallPopupShadow}"
+                                                    CornerRadius="{DynamicResource SmallCornerRadius}" />
+                                            <Border Margin="10,-10,0,10"
+                                                    ClipToBounds="True"
                                                     CornerRadius="{DynamicResource SmallCornerRadius}">
-                                                <Grid Background="{DynamicResource PopupGradientBrush}">
-                                                    <suki:GlassCard Margin="-1"
+                                                <Panel>
+                                                    <suki:GlassCard Name="PART_GlassBackground"
+                                                                    IsAnimated="False"
+                                                                    Padding="0"
+                                                                    ClipToBounds="True"
                                                                     CornerRadius="{DynamicResource SmallCornerRadius}"
-                                                                    IsAnimated="False" />
-                                                    <Grid RowDefinitions="Auto,*">
-                                                        <!-- 搜索框，根据CanSearch附加属性显示 -->
-                                                        <TextBox Grid.Row="0" Name="PART_SearchBox"
-                                                                 Margin="4"
+                                                                    BlurBackground="True"
+                                                                    BlurBackgroundTint="HigherContrastTint" />
+                                                    <!--
+                                                        AllowAutoHide is off here on purpose: the drop-down is
+                                                        transient, so the thin collapsed thumb would give no hint
+                                                        that the list continues below the fold.
+                                                    -->
+                                                    <Grid Name="PART_PopupContent" RowDefinitions="Auto,*">
+                                                        <TextBox Name="PART_SearchBox" Margin="4"
                                                                  PlaceholderText="{TemplateBinding extensions:ComboBoxExtensions.SearchWatermark}"
                                                                  IsVisible="{TemplateBinding extensions:ComboBoxExtensions.CanSearch}">
                                                             <TextBox.InnerRightContent>
-                                                                <fluent:FluentIcon Margin="0 -2 0 0" VerticalAlignment="Center"
-                                                                    Foreground="{DynamicResource SukiDisabledText}"
-                                                                    Icon="Search"
-                                                                    IconSize="Size16" />
+                                                                <fluent:FluentIcon Margin="0,-2,0,0" VerticalAlignment="Center"
+                                                                                   Foreground="{DynamicResource SukiDisabledText}"
+                                                                                   Icon="Search" IconSize="Size16" />
                                                             </TextBox.InnerRightContent>
                                                         </TextBox>
                                                         <ScrollViewer Grid.Row="1"
-                                                            MaxHeight="{Binding MaxDropDownHeight, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownHeight}}"
-                                                            HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}"
-                                                            VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
+                                                            AllowAutoHide="False"
+                                                            HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
+                                                            IsDeferredScrollingEnabled="{TemplateBinding (ScrollViewer.IsDeferredScrollingEnabled)}"
+                                                            IsScrollChainingEnabled="False"
+                                                            VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}">
 
                                                             <ItemsPresenter Name="PART_ItemsPresenter"
-                                                                            Margin="0,3,0,3"
+                                                                            Margin="0,3"
                                                                             ItemsPanel="{TemplateBinding ItemsPanel}" />
                                                         </ScrollViewer>
                                                     </Grid>
-                                                </Grid>
+                                                </Panel>
                                             </Border>
                                         </Panel>
                                     </Border>
-                                </LayoutTransformControl>
+                                </Border>
                             </Popup>
                         </Grid>
                     </suki:GlassCard>
                 </Border>
             </ControlTemplate>
         </Setter>
-    </Style>
 
-    <Style Selector="ComboBox[IsDropDownOpen=True]">
-        <Style Selector="^ /template/ Path#PART_DropDownIcon">
-            <Setter Property="RenderTransform" Value="rotate(180deg)" />
+        <!--
+            Open/close animations live in SukiPopupMotion (springs, velocity-driven motion
+            blur, staggered item cascade). Selector-triggered keyframe animations cannot
+            survive an IsDropDownOpen flip, so they were removed.
+        -->
+
+        <!-- Search filters realized containers, including items below the viewport. -->
+        <Style Selector="^[(extensions|ComboBoxExtensions.CanSearch)=True]">
+            <Setter Property="ItemsPanel">
+                <ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate>
+            </Setter>
         </Style>
-        <Style Selector="^ /template/ LayoutTransformControl#PART_LayoutTransform">
-            <Style.Animations>
-                <Animation FillMode="Forward" Duration="0:0:0.4">
-                    <Animation.Easing>
-                        <animations:SukiEaseOutBack />
-                    </Animation.Easing>
-                    <KeyFrame Cue="0%">
-                        <Setter Property="ScaleTransform.ScaleY" Value="0.72" />
-                    </KeyFrame>
-
-                    <KeyFrame Cue="100%">
-                        <Setter Property="ScaleTransform.ScaleY" Value="1" />
-                    </KeyFrame>
-                </Animation>
-
-                <Animation FillMode="Forward" Duration="0:0:0.4">
-                    <Animation.Easing>
-                        <animations:SukiEaseOutBack BounceIntensity="Soft" />
-                    </Animation.Easing>
-                    <KeyFrame Cue="0%">
- 
-                        <Setter Property="ScaleTransform.ScaleX" Value="0.92" />
-                    </KeyFrame>
- 
-                    <KeyFrame Cue="100%">
- 
-                        <Setter Property="ScaleTransform.ScaleX" Value="1" />
- 
-                    </KeyFrame>
-                </Animation>
- 
-                <Animation FillMode="Forward" Duration="0:0:0.35">
-                    <KeyFrame Cue="0%">
-                        <Setter Property="Opacity" Value="0" />
-                    </KeyFrame>
-
-                    <KeyFrame Cue="100%">
-                        <Setter Property="Opacity" Value="1" />
-                    </KeyFrame>
-                </Animation>
-
-            </Style.Animations>
+        <Style Selector="^ /template/ Popup#PART_SukiPopup">
+            <Setter Property="MinWidth" Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}" />
         </Style>
-    </Style>
-    <!-- <Style Selector="ComboBox[IsDropDownOpen=false] /template/ LayoutTransformControl#PART_LayoutTransform"> -->
-    <!--     <Style.Animations> -->
-    <!--         <Animation Easing="CircularEaseOut" -->
-    <!--                    FillMode="Forward" -->
-    <!--                    Duration="0:0:0.3"> -->
-    <!--             <KeyFrame Cue="0%"> -->
-    <!--                 <Setter Property="ScaleTransform.ScaleY" Value="1" /> -->
-    <!--                 <Setter Property="ScaleTransform.ScaleX" Value="1" /> -->
-    <!--                 <Setter Property="Opacity" Value="1" /> -->
-    <!--             </KeyFrame> -->
-    <!--             <KeyFrame Cue="100%"> -->
-    <!--                 <Setter Property="ScaleTransform.ScaleY" Value="0.9" /> -->
-    <!--                 <Setter Property="ScaleTransform.ScaleX" Value="0.9" /> -->
-    <!--                 <Setter Property="Opacity" Value="0" /> -->
-    <!--             </KeyFrame> -->
-    <!--         </Animation> -->
-    <!--     </Style.Animations> -->
-    <!-- </Style> -->
-    <Style Selector="ComboBox /template/ Popup#PART_Popup">
-        <Setter Property="MinWidth"
-                Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}" />
-    </Style>
-    <Style Selector="ComboBox.LimitWidth /template/ Popup#PART_Popup">
-        <Setter Property="MinWidth"
-                Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownWidth}}" />
-        
-        <Setter Property="MaxWidth"
-                Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownWidth}}" />
-    </Style>
+        <Style Selector="^.LimitWidth /template/ Popup#PART_SukiPopup">
+            <Setter Property="MinWidth"
+                    Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownWidth}}" />
+            <Setter Property="MaxWidth"
+                    Value="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static dimensions:ComboBoxConverters.DropdownWidth}}" />
+        </Style>
 
-    <Style Selector="ComboBox:pointerover /template/ suki|GlassCard#border">
-        <Setter Property="BorderBrush" Value="{DynamicResource SukiLightBorderBrush}" />
-    </Style>
-    <Style Selector="ComboBox:disabled /template/ suki|GlassCard#border">
-        <Setter Property="Opacity" Value="{DynamicResource ThemeDisabledOpacity}" />
-    </Style>
+        <Style Selector="^[IsEditable=true]">
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Local" />
+        </Style>
 
-</Styles>
+        <!--
+            Trimming applies because the selection box is clipped to its grid column:
+            text can never paint over the arrow, and the boundary reads as an ellipsis
+            rather than a glyph sliced in half.
+        -->
+        <Style Selector="^ /template/ ContentControl#SelectionBox TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <!--
+            The toggle never paints its own chrome; the GlassCard behind it already draws
+            the background, border and corner radius. Only :checked is needed, since the
+            button is not hit-testable and so can never enter :pointerover.
+        -->
+        <Style Selector="^ /template/ ToggleButton#toggle:checked">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+
+        <Style Selector="^:pointerover /template/ suki|GlassCard#border">
+            <Setter Property="BorderBrush" Value="{DynamicResource SukiLightBorderBrush}" />
+        </Style>
+        <Style Selector="^:disabled /template/ suki|GlassCard#border">
+            <Setter Property="Opacity" Value="{DynamicResource ThemeDisabledOpacity}" />
+        </Style>
+    </ControlTheme>
+</ResourceDictionary>

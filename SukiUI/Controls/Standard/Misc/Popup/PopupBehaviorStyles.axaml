@@ -11,15 +11,9 @@
         is no XAML surface to set the flag on. A style reaches them because those popups are given a
         logical parent (SetPopupParent), which is what style resolution walks.
 
-        ShouldUseOverlayLayer=False is required, not cosmetic: OverlayLayer resolves to the nearest
-        VisualLayerManager, and SukiMainHost nests PART_VisualLayerManager *inside* its
-        LayoutTransformControl. An overlay-hosted popup is therefore already a descendant of the
-        scale, and handing it a Transform as well would square it.
-
-        Caveat: this does not cover platform-forced overlay hosting (OverlayPopupHost.CreatePopupHost
-        also falls back to the overlay layer when the platform has no popup implementation), so on
-        such targets popups still take the scale twice. Fixing that properly belongs upstream, where
-        Popup can see which host it actually got.
+        Do not opt all overlay popups in: a layer inside a scaled tree would apply the
+        transform twice. The ComboBox and AutoCompleteBox templates explicitly opt in
+        because their overlay host is outside the scaled content in MFA's SukiWindow.
     -->
     <Style Selector="Popup[ShouldUseOverlayLayer=False]">
         <Setter Property="InheritsTransform" Value="True" />

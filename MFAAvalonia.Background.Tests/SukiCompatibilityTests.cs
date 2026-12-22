@@ -261,7 +261,7 @@ public class SukiCompatibilityTests
         Assert.NotEmpty(steps.GetVisualDescendants().OfType<VerticalStepperItem>());
         combo.IsDropDownOpen = true;
         Dispatcher.UIThread.RunJobs();
-        var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+        var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_SukiPopup");
         var search = popup.Child!.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_SearchBox");
         Assert.Equal("Filter tasks", search.PlaceholderText);
         search.Text = "Beta";
@@ -270,6 +270,146 @@ public class SukiCompatibilityTests
         Assert.True(combo.ContainerFromIndex(1)!.IsVisible);
         combo.IsDropDownOpen = false;
         ComboBoxExtensions.SetCanSearch(combo, false);
+    });
+
+    [AvaloniaFact]
+    public void MotionComboSearchSelectsOffscreenItemsAndResetsOnReopen() => WithSuki((_, window) =>
+    {
+        var items = Enumerable.Range(0, 75).Select(i => new { LabelText = $"Task {i}" }).ToArray();
+        var combo = new ComboBox
+        {
+            Width = 200, ItemsSource = items, SelectedIndex = 0, MaxDropDownHeight = 210, Classes = { "LimitWidth" }
+        };
+        ComboBoxExtensions.SetDisableNavigationOnLostFocus(combo, true);
+        ComboBoxExtensions.SetSearchMemberPath(combo, "LabelText");
+        ComboBoxExtensions.SetCanSearch(combo, true);
+        window.Content = new StackPanel { Children = { combo } };
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        static Point Center(Control target, Window owner) =>
+            target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), owner)!.Value;
+        void Click(Control target)
+        {
+            var point = Center(target, window);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+
+        Assert.True(combo.Focus());
+        window.MouseWheel(Center(combo, window), new Vector(0, -1), RawInputModifiers.None);
+        window.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+        Assert.Equal(0, combo.SelectedIndex);
+        Click(combo);
+        var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_SukiPopup");
+        Assert.True(popup.IsOpen);
+        Assert.Equal(240, popup.MinWidth);
+        Assert.Equal(240, popup.MaxWidth);
+        var scroll = popup.Child!.GetVisualDescendants().OfType<ScrollViewer>().Single(v => v.TemplatedParent == combo);
+        Assert.True(scroll.Viewport.Height > 0 && scroll.Extent.Height > scroll.Viewport.Height);
+        var search = popup.Child!.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_SearchBox");
+        Assert.True(search.IsFocused);
+        window.KeyTextInput("tAsK 74");
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.Equal("tAsK 74", search.Text);
+        Assert.False(combo.ContainerFromIndex(0)!.IsVisible);
+        var result = Assert.IsType<ComboBoxItem>(combo.ContainerFromIndex(74));
+        Assert.True(result.IsVisible);
+        WaitForMotion(() => result.Opacity > 0.95 && result.Bounds.Height > 0);
+        Click(result);
+        Assert.Equal(74, combo.SelectedIndex);
+        Assert.False(combo.IsDropDownOpen);
+        WaitForMotion(() => !popup.IsOpen);
+        Click(combo);
+        Assert.True(popup.IsOpen);
+        Assert.True(search.IsFocused);
+        Assert.True(string.IsNullOrEmpty(search.Text));
+        Assert.True(combo.ContainerFromIndex(0)!.IsVisible);
+        Assert.True(result.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "CheckSelected").IsVisible);
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        Assert.False(combo.IsDropDownOpen);
+        Assert.Equal(74, combo.SelectedIndex);
+    });
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OverlayDropDownsFollowScaleExactlyOnce(bool scaleContent) => WithSuki((_, window) =>
+    {
+        var items = new[] { "Alpha", "Beta" };
+        var combo = new ComboBox { Width = 200, ItemsSource = items };
+        var suggest = new AutoCompleteBox { Width = 200, ItemsSource = items, MinimumPopulateDelay = TimeSpan.Zero };
+        var content = new StackPanel { Children = { combo, suggest } };
+        // MFA applies FontService.ScaleTransform inside the window instead of scaling SukiMainHost.
+        if (scaleContent)
+            window.Content = new LayoutTransformControl { LayoutTransform = new ScaleTransform(1.25, 1.25), Child = content };
+        else
+        {
+            window.RenderScaleX = window.RenderScaleY = 1.25;
+            window.Content = content;
+        }
+        window.Show();
+        window.UpdateLayout();
+
+        void CheckScale(Control owner, string part)
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var popup = owner.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == part);
+            Assert.True(popup.IsOpen);
+            Assert.Equal(1.25, owner.TransformToVisual(window)!.Value.M11, 3);
+            // The overlay lives outside the scaled SukiMainHost. Wait for the opening spring to settle.
+            WaitForMotion(() => popup.Child!.TransformToVisual(window) is { } transform &&
+                Math.Abs(transform.M11 - 1.25) < 0.001 && Math.Abs(transform.M22 - 1.25) < 0.001);
+        }
+
+        combo.IsDropDownOpen = true;
+        CheckScale(combo, "PART_SukiPopup");
+        var outside = new Point(20, 450);
+        window.MouseDown(outside, MouseButton.Left);
+        window.MouseUp(outside, MouseButton.Left);
+        Assert.False(combo.IsDropDownOpen);
+        var editor = suggest.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_TextBox");
+        Assert.True(editor.Focus());
+        window.KeyTextInput("Al");
+        CheckScale(suggest, "PART_Popup");
+    });
+
+    [AvaloniaFact]
+    public void EditableComboAndAutoCompleteUseTheirNativeEditors() => WithSuki((_, window) =>
+    {
+        var combo = new ComboBox { IsEditable = true, PlaceholderText = "Enter task" };
+        var suggest = new AutoCompleteBox
+        {
+            ItemsSource = new[] { "Alpha", "Beta" }, MinimumPrefixLength = 1, MinimumPopulateDelay = TimeSpan.Zero
+        };
+        window.Content = new StackPanel { Children = { combo, suggest } };
+        window.Show();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        var editor = combo.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_EditableTextBox");
+        Assert.True(editor.IsVisible);
+        Assert.Equal("Enter task", editor.PlaceholderText);
+        Assert.True(editor.Focus());
+        window.KeyTextInput("Custom");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Custom", combo.Text);
+        var input = suggest.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_TextBox");
+        Assert.True(TextBoxExtensions.GetAddDeleteButton(input));
+        Assert.True(input.Focus());
+        window.KeyTextInput("Al");
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        var popup = suggest.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
+        Assert.True(popup.IsOpen);
+        var list = popup.Child!.GetVisualDescendants().OfType<ListBox>().Single();
+        Assert.Equal("Alpha", Assert.Single(list.Items));
+        Assert.Contains(popup.Child!.GetVisualDescendants().OfType<GlassCard>(), card => card.BlurBackground);
     });
 
     [AvaloniaFact]
