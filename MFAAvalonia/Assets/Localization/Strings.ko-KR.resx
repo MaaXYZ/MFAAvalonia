@@ -885,6 +885,9 @@
     <data name="AutoConnectAfterRefresh" xml:space="preserve">
         <value>기기 목록 새로 고침 후 자동 연결</value>
     </data>
+    <data name="ProjectSettings" xml:space="preserve">
+        <value>프로젝트 설정</value>
+    </data>
     <data name="RunningSettings" xml:space="preserve">
         <value>실행 설정</value>
     </data>
@@ -2297,6 +2300,9 @@
   <data name="ExportLogSplitArchive" xml:space="preserve">
       <value>로그를 분할 아카이브로 내보내기</value>
   </data>
+  <data name="MinLogLevelTitle" xml:space="preserve"><value>최소 표시 로그 수준</value></data>
+  <data name="MinLogLevelDescription" xml:space="preserve"><value>UI 로그 패널에 표시할 최소 로그 수준을 필터링합니다(디버그 모드에서는 자동으로 Debug를 포함합니다). 이 필터는 패널 표시에만 적용되며 이미 파일에 기록된 내용을 삭제하지 않습니다. Debug 및 Trace 기록은 여전히 디버그 모드에서만 로그 파일에 저장됩니다</value></data>
+  <data name="LogLevelFollowDefault" xml:space="preserve"><value>기본값 따르기</value></data>
 </root>
 
 

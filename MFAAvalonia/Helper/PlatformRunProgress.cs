@@ -11,6 +11,7 @@ public readonly record struct RunProgressSnapshot(
     int Total,
     bool Indeterminate = false);
 
+/// <param name="Timestamp">日志产生时刻的 <see cref="DateTime.Ticks"/>，重放历史日志时沿用原值，供平台端按时间排序</param>
 public readonly record struct RunLogEntry(
     string InstanceId,
     string Time,
@@ -18,7 +19,8 @@ public readonly record struct RunLogEntry(
     bool UseMarkdown,
     bool ShowTime,
     uint ForegroundArgb,
-    uint BackgroundArgb);
+    uint BackgroundArgb,
+    long Timestamp);
 
 public static class PlatformRunProgress
 {

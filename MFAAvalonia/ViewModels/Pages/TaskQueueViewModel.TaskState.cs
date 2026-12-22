@@ -139,8 +139,29 @@ public partial class TaskQueueViewModel
         JsonConvert.DeserializeObject<List<MaaInterface.MaaInterfaceSelectOption>>(
             JsonConvert.SerializeObject(options)) ?? [];
 
-    private static void CaptureOptionState(TaskQueueState state, IEnumerable<DragItemViewModel> items)
+    private void CaptureOptionState(TaskQueueState state, IEnumerable<DragItemViewModel> items)
     {
+        if (GlobalSelectOptions is { Count: > 0 })
+        {
+            state.ExtraValues[ConfigurationKeys.GlobalOptionItems] = CloneOptions(GlobalSelectOptions);
+        }
+
+        if (SettingSectionOptions is { Count: > 0 })
+        {
+            if (!state.ExtraValues.TryGetValue(ConfigurationKeys.ResourceOptionItems, out var value)
+                || value is not Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>> settingBuckets)
+            {
+                settingBuckets = new(StringComparer.Ordinal);
+                state.ExtraValues[ConfigurationKeys.ResourceOptionItems] = settingBuckets;
+            }
+
+            foreach (var (settingName, settingOptions) in SettingSectionOptions)
+            {
+                if (settingOptions is { Count: > 0 })
+                    settingBuckets[$"__Setting__{settingName}"] = CloneOptions(settingOptions);
+            }
+        }
+
         foreach (var item in items.Where(item => item.IsResourceOptionItem && item.ResourceItem?.SelectOptions != null))
         {
             var resource = item.ResourceItem!;
@@ -185,9 +206,11 @@ public partial class TaskQueueViewModel
     private void RestoreTaskState(TaskQueueState saved)
     {
         using var publication = SuppressTaskStateSaving();
+        var catalogue = TaskEditing.Interface();
+        RestoreGlobalAndSettingOptionState(saved, catalogue);
         var current = TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList();
         var restored = TaskItemViewModels.Where(item => item.IsResourceOptionItem).ToList();
-        foreach (var item in restored) RestoreOptionState(saved, item, TaskEditing.Interface());
+        foreach (var item in restored) RestoreOptionState(saved, item, catalogue);
         for (var index = 0; index < saved.Tasks.Count; index++)
         {
             var task = saved.Tasks[index].Clone();
@@ -198,6 +221,49 @@ public partial class TaskQueueViewModel
             restored.Add(item);
         }
         TaskItemViewModels = new ObservableCollection<DragItemViewModel>(restored);
+        NotifyInterfaceSettingsChanged();
+    }
+
+    private void RestoreGlobalAndSettingOptionState(TaskQueueState saved, MaaInterface? catalogue)
+    {
+        if (saved.ExtraValues.GetValueOrDefault(ConfigurationKeys.GlobalOptionItems)
+            is List<MaaInterface.MaaInterfaceSelectOption> savedGlobals)
+        {
+            GlobalSelectOptions = CloneOptions(savedGlobals);
+            foreach (var option in GlobalSelectOptions)
+                TaskLoader.PrepareOption(catalogue, option);
+            if (catalogue != null)
+                catalogue.GlobalSelectOptions = GlobalSelectOptions;
+        }
+        else if (catalogue?.GlobalOption is { Count: > 0 })
+        {
+            GlobalSelectOptions = catalogue.GlobalOption
+                .Select(name =>
+                {
+                    var opt = new MaaInterface.MaaInterfaceSelectOption { Name = name };
+                    TaskLoader.PrepareOption(catalogue, opt);
+                    return opt;
+                }).ToList();
+            catalogue.GlobalSelectOptions = GlobalSelectOptions;
+        }
+
+        if (SettingSectionOptions != null
+            && saved.ExtraValues.GetValueOrDefault(ConfigurationKeys.ResourceOptionItems)
+                is Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>> resourceBuckets)
+        {
+            const string settingPrefix = "__Setting__";
+            foreach (var settingName in SettingSectionOptions.Keys.ToList())
+            {
+                var bucketKey = $"{settingPrefix}{settingName}";
+                if (resourceBuckets.TryGetValue(bucketKey, out var savedSettingOptions))
+                {
+                    var cloned = CloneOptions(savedSettingOptions);
+                    foreach (var option in cloned)
+                        TaskLoader.PrepareOption(catalogue, option);
+                    SettingSectionOptions[settingName] = cloned;
+                }
+            }
+        }
     }
 
     private static void RestoreOptionState(TaskQueueState saved, DragItemViewModel item, MaaInterface? catalogue)

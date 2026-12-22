@@ -885,6 +885,9 @@
     <data name="AutoConnectAfterRefresh" xml:space="preserve">
         <value>刷新设备列表后自动连接</value>
     </data>
+    <data name="ProjectSettings" xml:space="preserve">
+        <value>项目设置</value>
+    </data>
     <data name="RunningSettings" xml:space="preserve">
         <value>运行设置</value>
     </data>
@@ -2381,4 +2384,7 @@
   <data name="ExportLogSplitArchive" xml:space="preserve">
       <value>日志导出分卷</value>
   </data>
+  <data name="MinLogLevelTitle" xml:space="preserve"><value>最低显示日志等级</value></data>
+  <data name="MinLogLevelDescription" xml:space="preserve"><value>过滤界面日志面板显示的最低等级（调试模式开启时自动包含 Debug）。该过滤只影响面板显示，不会额外删除文件中的记录；Debug 和 Trace 记录仍只在调试模式下写入日志文件</value></data>
+  <data name="LogLevelFollowDefault" xml:space="preserve"><value>跟随默认</value></data>
 </root>

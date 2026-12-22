@@ -94,6 +94,17 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     private string InstanceName => MaaProcessorManager.Instance.GetInstanceName(Processor.InstanceId);
 
+    /// <summary>当前实例独立的 global_option 选项列表（展示于设置页「项目设置」）</summary>
+    public List<MaaInterface.MaaInterfaceSelectOption> GlobalSelectOptions { get; set; } = [];
+
+    /// <summary>当前实例独立的 setting 专属选项（未归属于 global_option 的 setting.option，按 setting.Name 分桶）</summary>
+    public Dictionary<string, List<MaaInterface.MaaInterfaceSelectOption>> SettingSectionOptions { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>当 global_option、setting 选项或当前资源/控制器上下文变化时触发，通知设置页刷新。</summary>
+    public event Action? InterfaceSettingsChanged;
+
+    public void NotifyInterfaceSettingsChanged() => InterfaceSettingsChanged?.Invoke();
+
     private IDisposable BeginUiLogScope(string operation)
     {
         return LoggerHelper.PushContext(
@@ -804,6 +815,35 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             }
         }
 
+        // 验证设置页中的全局选项与 setting 专属选项
+        if (GlobalSelectOptions is { Count: > 0 })
+        {
+            var globalError = ValidateOptionsRecursive(GlobalSelectOptions);
+            if (globalError != null)
+            {
+                failedTasks.Add(LangKeys.TaskStartValidationFailure.ToLocalizationFormatted(false, LangKeys.GlobalOption.ToLocalization(), globalError));
+                hasSharedValidationError = true;
+            }
+        }
+
+        if (SettingSectionOptions != null)
+        {
+            foreach (var (settingName, settingOptions) in SettingSectionOptions)
+            {
+                if (settingOptions is not { Count: > 0 }) continue;
+                var settingError = ValidateOptionsRecursive(settingOptions);
+                if (settingError != null)
+                {
+                    var settingDef = MaaProcessor.Interface?.Setting?.FirstOrDefault(s => s.Name == settingName);
+                    var displayName = !string.IsNullOrWhiteSpace(settingDef?.Label)
+                        ? LanguageHelper.GetLocalizedString(settingDef.Label)
+                        : settingName;
+                    failedTasks.Add(LangKeys.TaskStartValidationFailure.ToLocalizationFormatted(false, displayName, settingError));
+                    hasSharedValidationError = true;
+                }
+            }
+        }
+
         if (failedTasks.Count > 0)
         {
             ToastHelper.Warn(LangKeys.Tip.ToLocalization(), string.Join("\n", failedTasks));
@@ -1394,6 +1434,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         Processor.AddLogByKey(key, brush, changeColor, transformKey, formatArgsKeys);
     }
 
+    public void AddLogByKey(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
+        Processor.AddLogByKey(key, level, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
     public void AddLogByKey(string key, string color, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
         Processor.AddLogByKey(key, color, changeColor, transformKey, formatArgsKeys);
@@ -1402,6 +1447,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     public void AddMarkdown(string key, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
         Processor.AddMarkdown(key, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
+    public void AddMarkdown(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
+        Processor.AddMarkdown(key, level, brush, changeColor, transformKey, formatArgsKeys);
     }
 
     #endregion
@@ -3138,13 +3188,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// 判断是否为真正的资源选项项（排除全局选项项和控制器选项项）
+    /// 判断是否为真正的资源选项项（排除控制器选项项）
     /// </summary>
     private static bool IsRealResourceOptionItem(DragItemViewModel item) =>
         item.IsResourceOptionItem &&
-        item.ResourceItem?.Name != "__GlobalOption__" &&
-        item.ResourceItem?.Name?.StartsWith("__ControllerOption__") != true &&
-        item.ResourceItem?.Name?.StartsWith("__Setting__") != true;
+        item.ResourceItem?.Name?.StartsWith("__ControllerOption__") != true;
 
     /// <summary>
     /// 根据当前资源更新任务列表的可见性和资源选项项
@@ -3240,6 +3288,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 }
             }
         }
+
+        NotifyInterfaceSettingsChanged();
     }
 
     public void RefreshTaskSupportForCurrentContext(DragItemViewModel task)
@@ -3254,14 +3304,9 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// 计算资源选项项的插入位置（在全局选项项之后）
+    /// 计算资源选项项的插入位置（置顶）
     /// </summary>
-    private int FindResourceOptionInsertIndex()
-    {
-        var globalItem = TaskItemViewModels.FirstOrDefault(t =>
-            t.IsResourceOptionItem && t.ResourceItem?.Name == "__GlobalOption__");
-        return globalItem != null ? TaskItemViewModels.IndexOf(globalItem) + 1 : 0;
-    }
+    private int FindResourceOptionInsertIndex() => 0;
 
     /// <summary>
     /// 更新控制器选项项：移除不匹配当前控制器的旧项，添加当前控制器的新项
@@ -3342,13 +3387,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     {
         // 找到最后一个资源选项项（真正的资源选项项）
         var resourceItem = TaskItemViewModels.LastOrDefault(IsRealResourceOptionItem);
-        if (resourceItem != null)
-            return TaskItemViewModels.IndexOf(resourceItem) + 1;
-
-        // 没有资源选项项，插入到全局选项项之后
-        var globalItem = TaskItemViewModels.FirstOrDefault(t =>
-            t.IsResourceOptionItem && t.ResourceItem?.Name == "__GlobalOption__");
-        return globalItem != null ? TaskItemViewModels.IndexOf(globalItem) + 1 : 0;
+        return resourceItem != null ? TaskItemViewModels.IndexOf(resourceItem) + 1 : 0;
     }
 
     /// <summary>
@@ -3568,11 +3607,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 {
                     if (shouldAbort)
                     {
-                        AddLogByKey(LangKeys.ScreencapTimeoutAbort, Brushes.OrangeRed, changeColor: false);
+                        AddLogByKey(LangKeys.ScreencapTimeoutAbort, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                     }
                     if (shouldDisconnected)
                     {
-                        AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, Brushes.OrangeRed, changeColor: false);
+                        AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                     }
                 });
             }
@@ -3603,7 +3642,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                             SetConnected(false);
                             DispatcherHelper.PostOnMainThread(() =>
                             {
-                                AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, Brushes.OrangeRed, changeColor: false);
+                                AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                             });
                         }
 

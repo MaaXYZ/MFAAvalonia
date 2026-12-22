@@ -304,6 +304,7 @@ public static class LangKeys
 	public static readonly string RetryOnDisconnectedWin32 = "RetryOnDisconnectedWin32";
 	public static readonly string AutoDetectOnConnectionFailed = "AutoDetectOnConnectionFailed";
 	public static readonly string AutoConnectAfterRefresh = "AutoConnectAfterRefresh";
+	public static readonly string ProjectSettings = "ProjectSettings";
 	public static readonly string RunningSettings = "RunningSettings";
 	public static readonly string SaveFailureMessage = "SaveFailureMessage";
 	public static readonly string SavePipelineSuccess = "SavePipelineSuccess";
@@ -771,6 +772,9 @@ public static class LangKeys
 	public static readonly string TaskSkippedInvalidOptions = "TaskSkippedInvalidOptions";
 	
 	public static readonly string ExportLogSplitArchive = "ExportLogSplitArchive";
+	public static readonly string MinLogLevelTitle = "MinLogLevelTitle";
+	public static readonly string MinLogLevelDescription = "MinLogLevelDescription";
+	public static readonly string LogLevelFollowDefault = "LogLevelFollowDefault";
 }
 
 

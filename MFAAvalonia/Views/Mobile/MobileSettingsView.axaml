@@ -99,6 +99,22 @@
                 </StackPanel>
             </Border>
 
+            <Border x:Name="InterfaceSettingsCard" CornerRadius="8" Padding="16"
+                    IsVisible="{Binding HasInterfaceSettings, Source={x:Static helper:Instances.InterfaceSettingsUserControlModel}}"
+                    Background="{DynamicResource SukiCardBackground}"
+                    BorderBrush="{DynamicResource SukiControlBorderBrush}" BorderThickness="1">
+                <Button HorizontalContentAlignment="Stretch" Click="OpenInterfaceSettings" Padding="0" Background="Transparent" BorderThickness="0">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <fluent:FluentIcon Icon="Options" IconSize="Size20" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" x:Name="InterfaceSettingsTitle" Text="Project settings" FontWeight="SemiBold" />
+                        <fluent:FluentIcon Grid.Column="2"
+                                           Icon="ChevronRight"
+                                           IconSize="Size16"
+                                           Foreground="{DynamicResource SukiLowText}"
+                                           VerticalAlignment="Center" />
+                    </Grid>
+                </Button>
+            </Border>
             <Border CornerRadius="8" Padding="16" Background="{DynamicResource SukiCardBackground}"
                     BorderBrush="{DynamicResource SukiControlBorderBrush}" BorderThickness="1">
                 <Button HorizontalContentAlignment="Stretch" Click="OpenExternalNotifications" Padding="0" Background="Transparent" BorderThickness="0">
@@ -143,6 +159,17 @@
             </Border>
         </StackPanel>
         </ScrollViewer>
+
+        <Grid x:Name="InterfaceSettingsPage" IsVisible="False" Background="{DynamicResource SukiBackground}">
+            <Grid RowDefinitions="Auto,*">
+                <Button Click="CloseSubPage" HorizontalAlignment="Left" Padding="4" Background="Transparent" BorderThickness="0">
+                    <StackPanel Orientation="Horizontal" Spacing="6"><fluent:FluentIcon Icon="ArrowLeft" IconSize="Size20" /><TextBlock x:Name="InterfaceSettingsBackText" Text="Back" VerticalAlignment="Center" /></StackPanel>
+                </Button>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <settings:InterfaceSettingsUserControl Margin="4,8,4,18" />
+                </ScrollViewer>
+            </Grid>
+        </Grid>
 
         <Grid x:Name="VersionSettingsPage" IsVisible="False" Background="{DynamicResource SukiBackground}">
             <Grid RowDefinitions="Auto,*">
