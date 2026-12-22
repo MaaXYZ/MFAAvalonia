@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 
 namespace MFAAvalonia.Extensions.MaaFW;
@@ -8,6 +9,8 @@ namespace MFAAvalonia.Extensions.MaaFW;
 /// </summary>
 public sealed class TaskRunGate
 {
+    private readonly object _completionLock = new();
+    private Action? _afterRun;
     private long _ownerRunId;
     private long _nextRunId;
 
@@ -31,7 +34,28 @@ public sealed class TaskRunGate
     /// <summary>仅当 runId 仍是持有者时释放。</summary>
     public bool TryEnd(long runId)
     {
-        return runId != 0 && Interlocked.CompareExchange(ref _ownerRunId, 0, runId) == runId;
+        Action? afterRun;
+        lock (_completionLock)
+        {
+            if (runId == 0 || Interlocked.CompareExchange(ref _ownerRunId, 0, runId) != runId)
+                return false;
+            afterRun = _afterRun;
+            _afterRun = null;
+        }
+        afterRun?.Invoke();
+        return true;
+    }
+
+    // A stop callback may itself request a new run. Never call it under the gate.
+    public bool TryAfterRun(long runId, Action callback)
+    {
+        lock (_completionLock)
+        {
+            if (!IsCurrent(runId))
+                return false;
+            _afterRun += callback;
+            return true;
+        }
     }
 
     private long NextRunId()
