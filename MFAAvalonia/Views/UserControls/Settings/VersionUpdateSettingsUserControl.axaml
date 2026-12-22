@@ -145,7 +145,7 @@
                     </StackPanel>
                     <WrapPanel Grid.Column="1" HorizontalAlignment="Right" Margin="0,5,0,0" FlowDirection="RightToLeft">
                         <suki:PasswordBox FlowDirection="LeftToRight"
-                                          Watermark="{markup:I18n {x:Static helper:LangKeys.Optional}}"
+                                          PlaceholderText="{markup:I18n {x:Static helper:LangKeys.Optional}}"
                                           HorizontalAlignment="Center" MinHeight="40"
                                           Password="{Binding GitHubToken}"
                                           Width="215" />

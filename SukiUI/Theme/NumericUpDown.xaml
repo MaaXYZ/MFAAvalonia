@@ -15,9 +15,9 @@
                 <TextBox Width="223" Text="120" ></TextBox>
                 <NumericUpDown AllowSpin="False" Value="120" />
                 <NumericUpDown Height="64"
-                               suki:NumericUpDownExtensions.UseFloatingWatermark="True"
+                               suki:NumericUpDownExtensions.UseFloatingPlaceholder="True"
                                Increment="0.05"
-                               Watermark="Large height"
+                               PlaceholderText="Large height"
                                Value="120" />
                 <NumericUpDown suki:NumericUpDownExtensions.Unit="mm"
                                FormatString="F0"
@@ -34,7 +34,7 @@
                                FormatString="F0"
                                InnerLeftContent="[L]"
                                InnerRightContent="[R]"
-                               Watermark="Validation"
+                               PlaceholderText="Validation"
                                Value="120">
                     <DataValidationErrors.Error>
                         <system:Exception>
@@ -45,11 +45,11 @@
                     </DataValidationErrors.Error>
                 </NumericUpDown>
                 <NumericUpDown suki:NumericUpDownExtensions.Unit="mm"
-                               suki:NumericUpDownExtensions.UseFloatingWatermark="True"
+                               suki:NumericUpDownExtensions.UseFloatingPlaceholder="True"
                                FormatString="F0"
                                InnerLeftContent="[L]"
                                InnerRightContent="[R]"
-                               Watermark="Validation"
+                               PlaceholderText="Validation"
                                Value="120">
                     <DataValidationErrors.Error>
                         <system:Exception>
@@ -139,6 +139,7 @@
     <ControlTheme x:Key="SukiNumericUpDown" TargetType="NumericUpDown">
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource SukiLowText}" />
         <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
         <Setter Property="CornerRadius" Value="{DynamicResource SmallCornerRadius}" />
         <Setter Property="Background" Value="{DynamicResource SukiGlassCardBackground}" />

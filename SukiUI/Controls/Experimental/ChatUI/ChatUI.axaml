@@ -62,7 +62,7 @@
                </Button>
                <Image Source="{TemplateBinding UserImageSource}" DockPanel.Dock="Left"  Height="38" Width="38"></Image>
               
-               <TextBox  HorizontalAlignment="Stretch" Classes="B NoShadow" Watermark="Type your message here .." Text="{TemplateBinding Text, Mode=TwoWay}" Margin="0,0,10,0" TextWrapping="Wrap" Padding="10,5"></TextBox>
+               <TextBox  HorizontalAlignment="Stretch" Classes="B NoShadow" PlaceholderText="Type your message here .." Text="{TemplateBinding Text, Mode=TwoWay}" Margin="0,0,10,0" TextWrapping="Wrap" Padding="10,5"></TextBox>
            </DockPanel>
        </Grid>
                 

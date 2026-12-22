@@ -169,6 +169,70 @@ public class SukiCompatibilityTests
     });
 
     [AvaloniaFact]
+    public void TextBoxUsesAvalonia12PlaceholderAndCaretBindings() => WithSuki((_, window) =>
+    {
+        var input = new TextBox
+        {
+            PlaceholderText = "Task name", PlaceholderForeground = Brushes.Coral, CaretBrush = Brushes.Teal
+        };
+        window.Content = input;
+        window.Show();
+        window.UpdateLayout();
+        var parts = input.GetVisualDescendants().OfType<TextBlock>().ToArray();
+        var inline = parts.Single(t => t.Name == "PART_Placeholder");
+        var floating = parts.Single(t => t.Name == "PART_FloatingPlaceholder");
+        Assert.Equal("Task name", inline.Text);
+        Assert.Same(Brushes.Coral, inline.Foreground);
+        Assert.True(inline.IsVisible);
+        Assert.False(floating.IsVisible);
+        var presenter = input.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
+        Assert.Same(Brushes.Teal, presenter.CaretBrush);
+        input.Text = "Task";
+        Assert.False(inline.IsVisible);
+        input.UseFloatingPlaceholder = true;
+        input.PlaceholderText = "Rename";
+        Assert.True(floating.IsVisible);
+        Assert.Equal("Rename", floating.Text);
+        input.PlaceholderText = null;
+        Assert.False(floating.IsVisible);
+    });
+
+    [AvaloniaFact]
+    public void CompositeInputsForwardPlaceholderChangesAndKeepLegacyAliases() => WithSuki((_, window) =>
+    {
+        var password = new PasswordBox { Watermark = "Optional" };
+        var number = new NumericUpDown { PlaceholderText = "Delay" };
+        NumericUpDownExtensions.SetUseFloatingWatermark(number, true);
+        var suggest = new AutoCompleteBox
+        {
+            PlaceholderText = "Search", PlaceholderForeground = Brushes.Coral, MaxLength = 20, InnerLeftContent = "#"
+        };
+        window.Content = new StackPanel { Children = { password, number, suggest } };
+        window.Show();
+        window.UpdateLayout();
+        static TextBox Editor(Control control) => control.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => t.Name == "PART_TextBox");
+
+        var passwordEditor = Editor(password);
+        Assert.Equal("Optional", passwordEditor.PlaceholderText);
+        password.PlaceholderText = "Token";
+        Assert.Equal("Token", password.Watermark);
+        Assert.Equal("Token", passwordEditor.PlaceholderText);
+        password.SetValue(PasswordBox.WatermarkProperty, "New token");
+        Assert.Equal("New token", passwordEditor.PlaceholderText);
+        var numberEditor = Editor(number);
+        Assert.Equal("Delay", numberEditor.PlaceholderText);
+        Assert.True(numberEditor.UseFloatingPlaceholder);
+        NumericUpDownExtensions.SetUseFloatingPlaceholder(number, false);
+        Assert.False(numberEditor.UseFloatingPlaceholder);
+        var searchEditor = Editor(suggest);
+        Assert.Equal("Search", searchEditor.PlaceholderText);
+        Assert.Same(Brushes.Coral, searchEditor.PlaceholderForeground);
+        Assert.Equal(20, searchEditor.MaxLength);
+        Assert.Equal("#", searchEditor.InnerLeftContent);
+    });
+
+    [AvaloniaFact]
     public void SukiTemplatesSupportResetAndSearchInTheSameWindow() => WithSuki((_, window) =>
     {
         var input = new TextBox { Text = "changed" };
@@ -179,6 +243,7 @@ public class SukiCompatibilityTests
         NumericUpDownExtensions.SetResetText(number, "5");
         var combo = new ComboBox { ItemsSource = new[] { "Alpha", "Beta" } };
         ComboBoxExtensions.SetCanSearch(combo, true);
+        ComboBoxExtensions.SetSearchWatermark(combo, "Filter tasks");
         var steps = new VerticalStepper { Steps = new[] { new VerticalStepItem("One"), new VerticalStepItem("Two") } };
         window.Content = new StackPanel { Children = { input, combo, number, new CheckBox(), new ToggleSwitch(), steps } };
         window.Show();
@@ -198,6 +263,7 @@ public class SukiCompatibilityTests
         Dispatcher.UIThread.RunJobs();
         var popup = combo.GetVisualDescendants().OfType<Popup>().Single(p => p.Name == "PART_Popup");
         var search = popup.Child!.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "PART_SearchBox");
+        Assert.Equal("Filter tasks", search.PlaceholderText);
         search.Text = "Beta";
         Dispatcher.UIThread.RunJobs();
         Assert.False(combo.ContainerFromIndex(0)!.IsVisible);

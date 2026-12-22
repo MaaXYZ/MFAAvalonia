@@ -14,6 +14,8 @@
     </Design.PreviewWith>
 
     <Style Selector="AutoCompleteBox">
+        <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource SukiLowText}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="MinWidth" Value="100" />
         <Setter Property="BorderBrush" Value="{DynamicResource SukiControlBorderBrush}" />
@@ -36,8 +38,14 @@
                                  BorderBrush="{TemplateBinding BorderBrush}"
                                  BorderThickness="{TemplateBinding BorderThickness}" Height="{TemplateBinding Height}"
                                  CornerRadius="{TemplateBinding CornerRadius}"
-                                 Foreground="{DynamicResource SukiText}"
-                                 Watermark="{TemplateBinding Watermark}" />
+                                 Foreground="{TemplateBinding Foreground}"
+                                 CaretIndex="{TemplateBinding CaretIndex, Mode=TwoWay}"
+                                 ClearSelectionOnLostFocus="{TemplateBinding ClearSelectionOnLostFocus}"
+                                 InnerLeftContent="{TemplateBinding InnerLeftContent}"
+                                 InnerRightContent="{TemplateBinding InnerRightContent}"
+                                 MaxLength="{TemplateBinding MaxLength}"
+                                 PlaceholderForeground="{TemplateBinding PlaceholderForeground}"
+                                 PlaceholderText="{TemplateBinding PlaceholderText}" />
                     </Border>
                   
                     <Popup Name="PART_Popup"
@@ -63,6 +71,7 @@
                                                      BorderThickness="0"
                                                      Foreground="{DynamicResource SukiText}"
                                                      ItemTemplate="{TemplateBinding ItemTemplate}"
+                                                     ScrollViewer.IsScrollChainingEnabled="False"
                                                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                                      ScrollViewer.VerticalScrollBarVisibility="Auto" />
                                         </Panel>

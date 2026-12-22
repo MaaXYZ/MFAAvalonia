@@ -36,12 +36,22 @@ public class PasswordBox : TemplatedControl
         RoutedEvent.Register<PasswordBox, PasswordChangedEventArgs>(
             nameof(PasswordChanged), RoutingStrategies.Bubble);
 
-    public static readonly StyledProperty<string?> WatermarkProperty = AvaloniaProperty.Register<TextBox, string>(nameof(Watermark));
+    public static readonly StyledProperty<string?> PlaceholderTextProperty =
+        TextBox.PlaceholderTextProperty.AddOwner<PasswordBox>();
+
+    public string? PlaceholderText
+    {
+        get => GetValue(PlaceholderTextProperty);
+        set => SetValue(PlaceholderTextProperty, value);
+    }
+
+    // Keep existing MFA bindings on the same property as Avalonia 12 templates.
+    public static readonly StyledProperty<string?> WatermarkProperty = PlaceholderTextProperty;
 
     public string? Watermark
     {
-        get => this.GetValue<string>(TextBox.WatermarkProperty);
-        set => this.SetValue<string>(TextBox.WatermarkProperty, value);
+        get => PlaceholderText;
+        set => PlaceholderText = value;
     }
 
     public event EventHandler<PasswordChangedEventArgs>? PasswordChanged

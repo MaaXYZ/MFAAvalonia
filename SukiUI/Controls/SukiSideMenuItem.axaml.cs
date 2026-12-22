@@ -101,7 +101,7 @@ public class SukiSideMenuItem : TreeViewItem
             return;
 
         var point = e.GetCurrentPoint(this);
-        var tapSize = Application.Current?.PlatformSettings?.GetTapSize(point.Pointer.Type) ?? new Size(4, 4);
+        var tapSize = this.GetPlatformSettings()?.GetTapSize(point.Pointer.Type) ?? new Size(4, 4);
         var tapRect = new Rect(press, new Size()).Inflate(new Thickness(tapSize.Width, tapSize.Height));
         if (new Rect(Bounds.Size).ContainsExclusive(point.Position) && tapRect.ContainsExclusive(point.Position) &&
             this.FindAncestorOfType<SukiSideMenu>() is { } owner)

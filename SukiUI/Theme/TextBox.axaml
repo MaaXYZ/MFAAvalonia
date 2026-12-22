@@ -21,13 +21,13 @@
 
                     <TextBox IsEnabled="False"
                              Text="Disabled text"
-                             Watermark="TextBox" />
+                             PlaceholderText="TextBox" />
 
                     <TextBox suki:TextBoxExtensions.AddDeleteButton="True"
                              BorderBrush="Red"
                              BorderThickness="10"
                              Text="Thick border"
-                             UseFloatingWatermark="True" />
+                             UseFloatingPlaceholder="True" />
 
                     <TextBox suki:TextBoxExtensions.AddDeleteButton="True" Text="Error validation">
                         <DataValidationErrors.Error>
@@ -41,14 +41,14 @@
 
                     <TextBox suki:TextBoxExtensions.Prefix="https://"
                              Text="test.com"
-                             UseFloatingWatermark="True"
-                             Watermark="Url" />
+                             UseFloatingPlaceholder="True"
+                             PlaceholderText="Url" />
 
                     <TextBox InnerLeftContent="[L]"
                              InnerRightContent="[R]"
                              Text="InnerContent" />
 
-                    <TextBox Classes="NoShadow" Watermark="NoShadow" />
+                    <TextBox Classes="NoShadow" PlaceholderText="NoShadow" />
 
                     <NumericUpDown Value="1">
                         <DataValidationErrors.Error>
@@ -171,7 +171,7 @@
 
     <system:Double x:Key="SukiTextBoxElementSpacing">5</system:Double>
     <suki:StringToDoubleConverter x:Key="StringToDoubleC" />
-    <converters:MarginMultiplierConverter x:Key="FloatingWatermarkPaddingMultiplier"
+    <converters:MarginMultiplierConverter x:Key="FloatingPlaceholderPaddingMultiplier"
                                           Bottom="True"
                                           Indent="1"
                                           Left="False"
@@ -231,6 +231,8 @@
         <Setter Property="CornerRadius" Value="{DynamicResource SmallCornerRadius}" />
         <Setter Property="Background" Value="{DynamicResource SukiGlassCardBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+        <Setter Property="PlaceholderForeground" Value="{DynamicResource SukiLowText}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource SukiLowText}" />
         <Setter Property="SelectionBrush" Value="{DynamicResource SukiPrimaryColor75}" />
         <Setter Property="animations:SukiTypingMotion.Enable" Value="True" />
         <Setter Property="MinHeight" Value="24" />
@@ -254,17 +256,17 @@
                                    LastChildFill="True"
                                    VerticalSpacing="3">
 
-                            <TextBlock Name="PART_FloatingWatermark"
+                            <TextBlock Name="PART_FloatingPlaceholder"
                                        DockPanel.Dock="Top"
                                        Foreground="{DynamicResource SukiPrimaryColor120}"
-                                       Text="{TemplateBinding Watermark}">
-                                <TextBox.IsVisible>
+                                       Text="{TemplateBinding PlaceholderText}">
+                                <TextBlock.IsVisible>
                                     <MultiBinding Converter="{x:Static BoolConverters.And}">
                                         <TemplateBinding Converter="{x:Static StringConverters.IsNotNullOrEmpty}"
-                                                         Property="Watermark" />
-                                        <TemplateBinding Property="UseFloatingWatermark" />
+                                                         Property="PlaceholderText" />
+                                        <TemplateBinding Property="UseFloatingPlaceholder" />
                                     </MultiBinding>
-                                </TextBox.IsVisible>
+                                </TextBlock.IsVisible>
                             </TextBlock>
 
                             <Grid HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -293,7 +295,11 @@
                                                       IsVisible="{TemplateBinding suki:TextBoxExtensions.Prefix, Converter={x:Static ObjectConverters.IsNotNull}}" />
                                 </StackPanel>
 
-                                <ScrollViewer Grid.Column="1"
+                                <ScrollViewer Name="PART_ScrollViewer"
+                                              Grid.Column="1"
+                                              AllowAutoHide="{TemplateBinding (ScrollViewer.AllowAutoHide)}"
+                                              BringIntoViewOnFocusChange="{TemplateBinding (ScrollViewer.BringIntoViewOnFocusChange)}"
+                                              IsScrollChainingEnabled="{TemplateBinding (ScrollViewer.IsScrollChainingEnabled)}"
                                               HorizontalScrollBarVisibility="{TemplateBinding (ScrollViewer.HorizontalScrollBarVisibility)}"
                                               VerticalScrollBarVisibility="{TemplateBinding (ScrollViewer.VerticalScrollBarVisibility)}">
                                     <ScrollViewer.Styles>
@@ -302,11 +308,12 @@
                                         </Style>
                                     </ScrollViewer.Styles>
                                     <Panel>
-                                        <TextBlock Name="PART_Watermark"
+                                        <TextBlock Name="PART_Placeholder"
                                                    HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                    VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                   Foreground="{TemplateBinding PlaceholderForeground}"
                                                    Opacity="0.5"
-                                                   Text="{TemplateBinding Watermark}"
+                                                   Text="{TemplateBinding PlaceholderText}"
                                                    TextAlignment="{TemplateBinding TextAlignment}"
                                                    TextWrapping="{TemplateBinding TextWrapping}">
                                             <TextBlock.IsVisible>
@@ -318,7 +325,7 @@
                                                         Converter="{x:Static StringConverters.IsNullOrEmpty}"
                                                         Property="Text" />
                                                     <TemplateBinding Converter="{x:Static BoolConverters.Not}"
-                                                                     Property="UseFloatingWatermark" />
+                                                                     Property="UseFloatingPlaceholder" />
                                                 </MultiBinding>
                                             </TextBlock.IsVisible>
                                         </TextBlock>
@@ -326,7 +333,7 @@
                                                        HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                                        CaretBlinkInterval="{TemplateBinding CaretBlinkInterval}"
-                                                       CaretBrush="{DynamicResource SukiLowText}"
+                                                       CaretBrush="{TemplateBinding CaretBrush}"
                                                        CaretIndex="{TemplateBinding CaretIndex}"
                                                        LetterSpacing="{TemplateBinding LetterSpacing}"
                                                        LineHeight="{TemplateBinding LineHeight}"

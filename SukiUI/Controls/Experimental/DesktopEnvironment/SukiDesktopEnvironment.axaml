@@ -64,7 +64,7 @@
                   </FlyoutBase.AttachedFlyout>
               </Image>
               
-              <TextBox Width="180" CornerRadius="50" Height="24" VerticalAlignment="Center" Watermark="Search"></TextBox>
+              <TextBox Width="180" CornerRadius="50" Height="24" VerticalAlignment="Center" PlaceholderText="Search"></TextBox>
               
               <ItemsControl  ItemsSource="{TemplateBinding Softwares}">
                   <ItemsControl.ItemTemplate>

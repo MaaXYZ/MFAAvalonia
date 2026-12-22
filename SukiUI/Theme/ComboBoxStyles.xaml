@@ -167,7 +167,7 @@
                                                         <!-- 搜索框，根据CanSearch附加属性显示 -->
                                                         <TextBox Grid.Row="0" Name="PART_SearchBox"
                                                                  Margin="4"
-                                                                 Watermark="{TemplateBinding extensions:ComboBoxExtensions.SearchWatermark}"
+                                                                 PlaceholderText="{TemplateBinding extensions:ComboBoxExtensions.SearchWatermark}"
                                                                  IsVisible="{TemplateBinding extensions:ComboBoxExtensions.CanSearch}">
                                                             <TextBox.InnerRightContent>
                                                                 <fluent:FluentIcon Margin="0 -2 0 0" VerticalAlignment="Center"
