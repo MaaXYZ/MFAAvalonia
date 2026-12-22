@@ -41,7 +41,7 @@ internal sealed class MainTaskerSession<T>(T tasker, Func<T, bool> stop, Action<
         return _stop;
     }
 
-    public Task<bool> RetireAsync()
+    public Task<bool> RetireAsync(Task? readers = null)
     {
         lock (_gate)
         {
@@ -53,6 +53,7 @@ internal sealed class MainTaskerSession<T>(T tasker, Func<T, bool> stop, Action<
                 {
                     if (!await stopped.ConfigureAwait(false))
                         return false;
+                    if (readers != null) await readers.ConfigureAwait(false);
                     release(tasker);
                     return true;
                 });

@@ -1,0 +1,134 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace MFAAvalonia.Extensions.MaaFW;
+
+/// <summary>Owns at most one dedicated preview, including an unpublished or retiring one.</summary>
+internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Exception> report,
+    TimeSpan retryDelay) where T : class
+{
+    // Also serializes publication of the pipelined frame with detachment.
+    public object Gate { get; } = new();
+    private Task<T?>? _initialization;
+    private CancellationTokenSource? _cancel;
+    private Task<bool> _retirement = Task.FromResult(true);
+    private long _retryAfter;
+    private int _readers;
+    private TaskCompletionSource? _idle;
+    private bool _closed;
+    private T? _current;
+    public T? Current
+    {
+        get { lock (Gate) return _current; }
+    }
+    public bool HasDedicated
+    {
+        get { lock (Gate) return _initialization != null; }
+    }
+
+    public Task Start(Func<CancellationToken, Task<T?>> create, CancellationToken token)
+    {
+        lock (Gate)
+        {
+            if (!Available || token.IsCancellationRequested || Environment.TickCount64 < _retryAfter)
+                return Task.CompletedTask;
+            if (_initialization != null) return _initialization;
+            var owner = _cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+            return _initialization = Task.Run(async () =>
+            {
+                T? result = null;
+                try { result = await create(owner.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (owner.IsCancellationRequested) { }
+                catch (Exception error) { report(error); }
+                lock (Gate)
+                {
+                    // Detach owns a late result through the captured initialization task.
+                    if (!ReferenceEquals(_cancel, owner)) return result;
+                    if (result != null && !owner.IsCancellationRequested)
+                    {
+                        _current = result;
+                        return result;
+                    }
+                    if (result != null)
+                    {
+                        // Cancellation raced a successful native return. Transfer ownership
+                        // exactly as for an explicit disconnect, including any active leases.
+                        _ = Detach();
+                        return result;
+                    }
+                    _retryAfter = Environment.TickCount64 + (long)retryDelay.TotalMilliseconds;
+                    _cancel = null;
+                    _initialization = null;
+                    owner.Dispose();
+                    return null;
+                }
+            });
+        }
+    }
+
+    private bool Available => !_closed && _retirement is { IsCompletedSuccessfully: true, Result: true };
+
+    // A shared main controller can be borrowed, but is never released by this session.
+    public Lease? Acquire(T? shared = null)
+    {
+        lock (Gate)
+        {
+            var value = shared ?? _current;
+            if (!Available || value == null) return null;
+            _readers++;
+            return new Lease(this, value);
+        }
+    }
+
+    internal sealed class Lease(ScreenshotSession<T> owner, T value) : IDisposable
+    {
+        private ScreenshotSession<T>? _owner = owner;
+        public T Value { get; } = value;
+        public void Dispose()
+        {
+            var session = Interlocked.Exchange(ref _owner, null);
+            if (session == null) return;
+            lock (session.Gate)
+                if (--session._readers == 0) session._idle?.TrySetResult();
+        }
+    }
+
+    public Task ReadersDrained { get; private set; } = Task.CompletedTask;
+
+    public Task<bool> Detach(bool close = false)
+    {
+        lock (Gate)
+        {
+            _closed |= close;
+            if (_retirement is not { IsCompletedSuccessfully: true, Result: true }) return _retirement;
+            var pending = _initialization;
+            var cancel = _cancel;
+            _current = null;
+            _initialization = null;
+            _cancel = null;
+            _retryAfter = 0;
+            if (pending == null && _readers == 0) return _retirement;
+            _idle = _readers == 0 ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var readers = ReadersDrained = _idle?.Task ?? Task.CompletedTask;
+            return _retirement = Task.Run(async () =>
+            {
+                try
+                {
+                    if (cancel != null) await cancel.CancelAsync().ConfigureAwait(false);
+                }
+                catch (Exception error) { report(error); }
+                var value = pending == null ? null : await pending.ConfigureAwait(false);
+                cancel?.Dispose();
+                await readers.ConfigureAwait(false);
+                return value == null || await RetireAsync(value).ConfigureAwait(false);
+            });
+        }
+    }
+
+    private async Task<bool> RetireAsync(T value)
+    {
+        try { return await retire(value).ConfigureAwait(false); }
+        catch (Exception error) { report(error); return false; }
+    }
+}

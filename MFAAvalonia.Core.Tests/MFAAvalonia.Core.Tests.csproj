@@ -22,6 +22,7 @@
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/QueueHold.cs" Link="QueueHold.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskRunGate.cs" Link="TaskRunGate.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MainTaskerSession.cs" Link="MainTaskerSession.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/ScreenshotSession.cs" Link="ScreenshotSession.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AgentSession.cs" Link="AgentSession.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/SingleFlight.cs" Link="SingleFlight.cs" />
     <Compile Include="../MFAAvalonia/Helper/FileLogExporter.Archive.cs" Link="FileLogExporter.Archive.cs" />

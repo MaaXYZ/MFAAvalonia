@@ -759,7 +759,7 @@ public class MaaProcessor
         // MaaProcessorManager 的 Lazy 构造完成后，LoadInstanceConfig 才会在主线程应用完整数据。
         IsV3 = GetPreloadedInterfaceVersion() >= 3;
     }
-    private bool _isClosed = false;
+    private volatile bool _isClosed;
     public bool IsClosed => _isClosed;
 
     /// <summary>
@@ -782,33 +782,6 @@ public class MaaProcessor
         _emulatorCancellationTokenSource?.SafeCancel();
         SetTasker();
         DetachScreenshotTasker(requireStopped: true);
-        _detachedScreenshotCleanupCancellationTokenSource?.Cancel();
-        _detachedScreenshotCleanupCancellationTokenSource?.Dispose();
-        _detachedScreenshotCleanupCancellationTokenSource = null;
-
-        // DetachScreenshotTasker 在停止超时等情况下会把句柄重新排队，等清理循环处理。
-        // 这里紧接着取消循环并清空列表，若不兜底释放，这些原生句柄将再无机会释放。
-        // 放到后台回收，避免在 UI 线程上再等一次停止超时。
-        List<DetachedScreenshotTaskerRecord> leftovers;
-        lock (_detachedScreenshotTaskersLock)
-        {
-            leftovers = _detachedScreenshotTaskers.ToList();
-            _detachedScreenshotTaskers.Clear();
-        }
-        if (leftovers.Count > 0)
-        {
-            // 事件来自实例关闭路径，进程余下寿命足够完成一次有界回收尝试。
-            _ = Task.Run(() =>
-            {
-                foreach (var record in leftovers)
-                {
-                    if (StopAndDisposeScreenshotTasker(record.Tasker))
-                        continue;
-                    LoggerHelper.Warning($"关闭实例时未能回收旧截图任务执行器：attempts={record.Attempts}");
-                }
-            });
-        }
-
         // 实例不再使用，同时清除它在平台端（Android 悬浮面板）的日志，避免已删除实例的日志一直留着
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
         DispatcherHelper.RunOnMainThread(() => Processors.Remove(this));
@@ -941,25 +914,9 @@ public class MaaProcessor
     // Accessed under _mainTaskerInitLock. Keep at most one detached session per instance.
     private MainTaskerSession<MaaTasker>? _retiringSession;
     public MaaTasker? MaaTasker => _mainSession?.Tasker;
-    private MaaTasker? _screenshotTasker;
-    private Task<MaaTasker?>? _screenshotTaskerInitTask;
-    private long _screenshotTaskerGeneration;
-    private long _screenshotTaskerInitGeneration;
-    private readonly Lock _screenshotTaskerInitLock = new();
-
-    private sealed class DetachedScreenshotTaskerRecord
-    {
-        public MaaTasker Tasker { get; init; } = null!;
-        public DateTime DetachedAtUtc { get; set; } = DateTime.UtcNow;
-        public DateTime NextCleanupAttemptUtc { get; set; } = DateTime.UtcNow.AddSeconds(15);
-        public int Attempts { get; set; }
-    }
-
-    private readonly List<DetachedScreenshotTaskerRecord> _detachedScreenshotTaskers = [];
-    private readonly Lock _detachedScreenshotTaskersLock = new();
-    private CancellationTokenSource? _detachedScreenshotCleanupCancellationTokenSource;
-    private Task? _detachedScreenshotCleanupTask;
-    public MaaTasker? ScreenshotTasker => _screenshotTasker;
+    private readonly ScreenshotSession<MaaTasker> _screenshots = new(RetireScreenshotAsync,
+        ex => LoggerHelper.Warning($"截图会话异常：{ex.Message}"), TimeSpan.FromSeconds(1));
+    public MaaTasker? ScreenshotTasker => _screenshots.Current;
     private readonly SemaphoreSlim _mainTaskerConnectionGate = new(1, 1);
     private readonly Lock _mainTaskerInitLock = new();
     private CancellationTokenSource? _mainTaskerInitCancellation;
@@ -997,9 +954,9 @@ public class MaaProcessor
             _queueHold.ReleaseAll();
             _queueHoldTasker = null;
             _agents.Detach();
+            var screenshotTaskerStopped = DetachScreenshotTasker(requireAllStopped);
             var stopped = DrainMainSession();
             ViewModel?.SetConnected(false);
-            var screenshotTaskerStopped = DetachScreenshotTasker(requireAllStopped);
 
             if (requireAllStopped && (!stopped || !screenshotTaskerStopped))
                 throw new InvalidOperationException("未能停止所有 MaaTasker、截图 Tasker 或 Agent 进程。");
@@ -1024,244 +981,28 @@ public class MaaProcessor
 
     private bool DetachScreenshotTasker(bool requireStopped = false)
     {
-        MaaTasker? screenshotTasker;
-        Task<MaaTasker?>? initTask;
-        lock (_screenshotTaskerInitLock)
+        Task<bool> retirement;
+        lock (_screenshots.Gate)
         {
-            _screenshotTaskerGeneration++;
-            screenshotTasker = _screenshotTasker;
-            _screenshotTasker = null;
-            initTask = _screenshotTaskerInitTask;
-            _screenshotTaskerInitTask = null;
-
-            // Publish the new generation and drop the old job under the same job
-            // lock used by PostScreencapPipelined to prevent republishing a stale job.
-            lock (_liveViewScreencapJobLock)
-            {
-                _liveViewScreencapJob = null;
-            }
+            ResetLiveViewScreencapJob();
+            retirement = _screenshots.Detach(_isClosed);
         }
-
-        if (!requireStopped)
-        {
-            QueueDetachedScreenshotTasker(screenshotTasker);
+        if (!requireStopped || (retirement.Wait(TimeSpan.FromSeconds(5)) && retirement.Result))
             return true;
-        }
-
-        var taskersToStop = new List<MaaTasker>();
-        AddUniqueScreenshotTasker(taskersToStop, screenshotTasker);
-
-        List<DetachedScreenshotTaskerRecord> detachedSnapshot;
-        lock (_detachedScreenshotTaskersLock)
-        {
-            detachedSnapshot = _detachedScreenshotTaskers.ToList();
-            _detachedScreenshotTaskers.Clear();
-        }
-        foreach (var record in detachedSnapshot)
-            AddUniqueScreenshotTasker(taskersToStop, record.Tasker);
-
-        var allStopped = true;
-        if (initTask != null)
-        {
-            try
-            {
-                if (!initTask.Wait(TimeSpan.FromSeconds(5)))
-                {
-                    allStopped = false;
-                    LoggerHelper.Warning("等待截图 Tasker 初始化结束超时：已等待 5 秒。");
-                }
-                else if (initTask.Status == TaskStatus.RanToCompletion)
-                {
-                    AddUniqueScreenshotTasker(taskersToStop, initTask.Result);
-                }
-                else if (initTask.IsFaulted)
-                {
-                    LoggerHelper.Warning($"截图 Tasker 初始化失败：{initTask.Exception?.GetBaseException().Message}");
-                }
-            }
-            catch (Exception ex)
-            {
-                allStopped = false;
-                LoggerHelper.Warning($"等待截图 Tasker 初始化结束失败：{ex.Message}");
-            }
-        }
-
-        foreach (var tasker in taskersToStop)
-        {
-            if (StopAndDisposeScreenshotTasker(tasker)) continue;
-            allStopped = false;
-            QueueDetachedScreenshotTasker(tasker);
-        }
-
-        return allStopped;
+        LoggerHelper.Warning("截图会话尚未安全退出，禁止重复初始化。");
+        return false;
     }
 
-    private static void AddUniqueScreenshotTasker(List<MaaTasker> taskers, MaaTasker? tasker)
+    private static async Task<bool> RetireScreenshotAsync(MaaTasker tasker)
     {
-        if (tasker != null && taskers.All(existing => !ReferenceEquals(existing, tasker)))
-            taskers.Add(tasker);
-    }
-
-    private void QueueDetachedScreenshotTasker(MaaTasker? screenshotTasker)
-    {
-        if (screenshotTasker == null)
-            return;
-
-        // 关闭后不再有清理循环接手。放到后台有界回收，避免阻塞调用方（可能正处在 UI 线程）。
-        if (_isClosed)
+        var session = new MainTaskerSession<MaaTasker>(tasker, StopTasker, AgentHelper.DisposeStoppedTasker);
+        for (var attempt = 0; attempt < 5; attempt++)
         {
-            _ = Task.Run(() =>
-            {
-                if (!StopAndDisposeScreenshotTasker(screenshotTasker))
-                    LoggerHelper.Warning("处理器已关闭，旧截图任务执行器未能回收。");
-            });
-            return;
+            if (attempt > 0) await Task.Delay(TimeSpan.FromSeconds(attempt)).ConfigureAwait(false);
+            if (await session.RetireAsync().ConfigureAwait(false)) return true;
         }
-
-        lock (_detachedScreenshotTaskersLock)
-        {
-            if (_detachedScreenshotTaskers.Any(record => ReferenceEquals(record.Tasker, screenshotTasker)))
-                return;
-            _detachedScreenshotTaskers.Add(new DetachedScreenshotTaskerRecord
-            {
-                Tasker = screenshotTasker
-            });
-        }
-        EnsureDetachedScreenshotTaskerCleanupLoop();
-        LoggerHelper.Warning("主连接上下文已变化，旧截图任务执行器已脱钩，等待按新连接重建。");
-    }
-
-    private bool StopAndDisposeScreenshotTasker(MaaTasker screenshotTasker)
-    {
-        try
-        {
-            var stopTask = Task.Run(() =>
-            {
-                if (screenshotTasker.IsStopping)
-                    throw new InvalidOperationException("截图 Tasker 仍处于停止过程中。");
-                if (screenshotTasker.IsRunning && !screenshotTasker.IsStopping)
-                    screenshotTasker.Stop().Wait();
-            });
-            if (!stopTask.Wait(TimeSpan.FromSeconds(5)))
-            {
-                LoggerHelper.Warning("停止截图 Tasker 超时：已等待 5 秒。");
-                return false;
-            }
-            if (stopTask.IsFaulted)
-            {
-                LoggerHelper.Warning($"停止截图 Tasker 失败：{stopTask.Exception?.GetBaseException().Message}");
-                return false;
-            }
-
-            screenshotTasker.Dispose();
-            return true;
-        }
-        catch (ObjectDisposedException)
-        {
-            return true;
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"停止或释放截图 Tasker 失败：{ex.Message}");
-            return false;
-        }
-    }
-
-    private void EnsureDetachedScreenshotTaskerCleanupLoop()
-    {
-        lock (_detachedScreenshotTaskersLock)
-        {
-            if (_detachedScreenshotCleanupTask is { IsCompleted: false })
-                return;
-
-            _detachedScreenshotCleanupCancellationTokenSource?.Cancel();
-            _detachedScreenshotCleanupCancellationTokenSource?.Dispose();
-            _detachedScreenshotCleanupCancellationTokenSource = new CancellationTokenSource();
-            var token = _detachedScreenshotCleanupCancellationTokenSource.Token;
-            _detachedScreenshotCleanupTask = Task.Run(() => CleanupDetachedScreenshotTaskersLoopAsync(token), token);
-        }
-    }
-
-    private async Task CleanupDetachedScreenshotTaskersLoopAsync(CancellationToken token)
-    {
-        while (!token.IsCancellationRequested)
-        {
-            List<DetachedScreenshotTaskerRecord> snapshot;
-            lock (_detachedScreenshotTaskersLock)
-            {
-                snapshot = _detachedScreenshotTaskers.ToList();
-            }
-
-            if (snapshot.Count == 0)
-                return;
-
-            var nowUtc = DateTime.UtcNow;
-            foreach (var record in snapshot)
-            {
-                token.ThrowIfCancellationRequested();
-                if (record.NextCleanupAttemptUtc > nowUtc)
-                    continue;
-
-                if (TryDisposeDetachedScreenshotTasker(record))
-                {
-                    lock (_detachedScreenshotTaskersLock)
-                    {
-                        _detachedScreenshotTaskers.Remove(record);
-                    }
-                }
-                else
-                {
-                    record.Attempts++;
-                    var delaySeconds = Math.Min(60, 15 + record.Attempts * 10);
-                    record.NextCleanupAttemptUtc = DateTime.UtcNow.AddSeconds(delaySeconds);
-                }
-            }
-
-            await Task.Delay(TimeSpan.FromSeconds(5), token);
-        }
-    }
-
-    private bool TryDisposeDetachedScreenshotTasker(DetachedScreenshotTaskerRecord record)
-    {
-        var screenshotTasker = record.Tasker;
-
-        try
-        {
-            if (screenshotTasker.IsStopping)
-                return false;
-
-            if (screenshotTasker.IsRunning)
-            {
-                LoggerHelper.Info("延迟回收旧截图任务执行器：检测到仍在运行，尝试停止后稍后重试。");
-                screenshotTasker.Stop();
-                return false;
-            }
-        }
-        catch (ObjectDisposedException)
-        {
-            return true;
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"检查旧截图任务执行器状态失败：{ex.Message}");
-            return false;
-        }
-
-        try
-        {
-            screenshotTasker.Dispose();
-            LoggerHelper.Info("延迟回收旧截图任务执行器成功。");
-            return true;
-        }
-        catch (ObjectDisposedException)
-        {
-            return true;
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"延迟回收旧截图任务执行器失败：{ex.Message}");
-            return false;
-        }
+        LoggerHelper.Warning("截图执行器仍在运行，保留句柄，停止重试。");
+        return false;
     }
 
     public MaaTasker? GetTasker(CancellationToken token = default)
@@ -1511,50 +1252,15 @@ public class MaaProcessor
 
     private async Task PrewarmScreenshotTaskerAsync(CancellationToken token)
     {
-        if (!UseSeparateScreenshotTasker || _isClosed || MaaTasker == null || _screenshotTasker != null)
-            return;
-
-        Task<MaaTasker?> initTask;
-        long initGeneration;
-        lock (_screenshotTaskerInitLock)
-        {
-            if (_screenshotTaskerInitTask == null)
-            {
-                _screenshotTaskerInitGeneration = _screenshotTaskerGeneration;
-                _screenshotTaskerInitTask = InitializeScreenshotTaskerAsync(token);
-            }
-            initTask = _screenshotTaskerInitTask;
-            initGeneration = _screenshotTaskerInitGeneration;
-        }
-
-        var publication = PublishPrewarmedScreenshotTaskerAsync(initTask, initGeneration);
+        if (!UseSeparateScreenshotTasker || _isClosed || MaaTasker == null) return;
         try
         {
-            await publication.WaitAsync(TaskRunStopTimeout, token);
+            await _screenshots.Start(InitializeScreenshotTaskerAsync, token).WaitAsync(TaskRunStopTimeout, token);
         }
         catch (TimeoutException)
         {
             LoggerHelper.Warning("截图执行器仍在预热，继续使用主执行器。");
         }
-    }
-
-    private async Task PublishPrewarmedScreenshotTaskerAsync(Task<MaaTasker?> initTask, long initGeneration)
-    {
-        MaaTasker? tasker = null;
-        try
-        {
-            tasker = await initTask;
-        }
-        catch (OperationCanceledException)
-        {
-            // Keep main tasker usable even if screenshot prewarm gets canceled.
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"截图任务执行器预热失败：{ex.Message}");
-        }
-
-        PublishInitializedScreenshotTasker(initTask, tasker, initGeneration);
     }
 
     private MaaInterface.MaaResourceController? GetCurrentInterfaceController()
@@ -1573,82 +1279,8 @@ public class MaaProcessor
         && ViewModel?.CurrentController != MaaControllerTypes.Win32
         && InstanceConfiguration.GetValue(ConfigurationKeys.UseSeparateScreenshotTasker, true);
 
-    private MaaTasker? GetScreenshotTasker(CancellationToken token = default)
+    private bool ShouldRecreateScreenshotTasker(MaaTasker screenshotTasker)
     {
-        // 关闭后不再创建新的原生截图对象；已存在的句柄由 Dispose 负责回收。
-        if (_isClosed)
-            return null;
-
-        if (!UseSeparateScreenshotTasker)
-        {
-            // Detaching increments the generation and clears the in-flight job.
-            // Doing it on every shared-controller lookup makes
-            // PostScreencapPipelined discard every frame as stale.
-            if (_screenshotTasker != null || _screenshotTaskerInitTask != null)
-                DisposeScreenshotTasker();
-            return MaaTasker;
-        }
-
-        if (ShouldRecreateScreenshotTasker())
-        {
-            DisposeScreenshotTasker();
-        }
-
-        if (_screenshotTasker == null && !_isClosed)
-        {
-            Task<MaaTasker?> initTask;
-            long initGeneration;
-            lock (_screenshotTaskerInitLock)
-            {
-                if (_screenshotTaskerInitTask == null)
-                {
-                    _screenshotTaskerInitGeneration = _screenshotTaskerGeneration;
-                    _screenshotTaskerInitTask = InitializeScreenshotTaskerAsync(token);
-                }
-                initTask = _screenshotTaskerInitTask;
-                initGeneration = _screenshotTaskerInitGeneration;
-            }
-
-            initTask.Wait(token);
-            var tasker = initTask.Result;
-
-            PublishInitializedScreenshotTasker(initTask, tasker, initGeneration);
-        }
-
-        return _screenshotTasker;
-    }
-
-    private void PublishInitializedScreenshotTasker(
-        Task<MaaTasker?> initTask,
-        MaaTasker? tasker,
-        long initGeneration)
-    {
-        var accepted = false;
-        lock (_screenshotTaskerInitLock)
-        {
-            if (ReferenceEquals(_screenshotTaskerInitTask, initTask))
-                _screenshotTaskerInitTask = null;
-
-            if (tasker != null
-                && initGeneration == _screenshotTaskerGeneration
-                && MaaTasker != null
-                && !_isClosed)
-            {
-                _screenshotTasker ??= tasker;
-                accepted = ReferenceEquals(_screenshotTasker, tasker);
-            }
-        }
-
-        if (!accepted)
-            QueueDetachedScreenshotTasker(tasker);
-    }
-
-    private bool ShouldRecreateScreenshotTasker()
-    {
-        var screenshotTasker = _screenshotTasker;
-        if (screenshotTasker == null)
-            return false;
-
         try
         {
             var controller = screenshotTasker.Controller;
@@ -1715,12 +1347,29 @@ public class MaaProcessor
     // 测试夹具会绕过字段初始化创建实例（RuntimeHelpers.GetUninitializedObject），此时视为空闲。
     public bool IsTaskRunActive => _taskRunGate?.IsActive == true;
 
-    private MaaController? GetScreenshotController(bool test)
+    private ScreenshotSession<MaaTasker>.Lease? AcquireScreenshot(bool test, bool waitForFrame = false)
     {
-        if (test && !_isClosed)
-            _ = TryConnectForLiveViewAsync();
+        if (test && !_isClosed) _ = TryConnectForLiveViewAsync();
+        if (_isClosed || MaaTasker == null) return null;
+        if (!UseSeparateScreenshotTasker)
+        {
+            if (_screenshots.HasDedicated) DetachScreenshotTasker();
+            lock (_screenshots.Gate)
+                return MaaTasker is { } main ? _screenshots.Acquire(main) : null;
+        }
 
-        return GetScreenshotTasker(CancellationToken.None)?.Controller;
+        var lease = _screenshots.Acquire();
+        if (lease != null && !ShouldRecreateScreenshotTasker(lease.Value)) return lease;
+        if (lease != null)
+        {
+            lease.Dispose();
+            lock (_screenshots.Gate)
+                if (ReferenceEquals(lease.Value, _screenshots.Current)) DetachScreenshotTasker();
+        }
+        // Preview polling must not block the UI while native LinkStart is pending.
+        var initialization = _screenshots.Start(InitializeScreenshotTaskerAsync, CancellationToken.None);
+        if (waitForFrame && !initialization.Wait(TaskRunStopTimeout)) return null;
+        return _screenshots.Acquire();
     }
 
     private async Task TryConnectForLiveViewAsync()
@@ -1757,14 +1406,16 @@ public class MaaProcessor
 
     public Bitmap? GetBitmapImage(bool test = true)
     {
-        var controller = GetScreenshotController(test);
+        using var lease = AcquireScreenshot(test, waitForFrame: true);
+        var controller = lease?.Value.Controller;
         using var buffer = GetImage(controller);
         return buffer?.ToBitmap();
     }
 
     public Bitmap? GetLiveView(bool test = true)
     {
-        var controller = GetScreenshotController(test);
+        using var lease = AcquireScreenshot(test);
+        var controller = lease?.Value.Controller;
         if (controller == null || !controller.IsConnected)
             return null;
         using var buffer = GetImage(controller, ShouldScreencapForLiveView());
@@ -1773,7 +1424,8 @@ public class MaaProcessor
 
     public Bitmap? GetLiveViewCached()
     {
-        var controller = GetScreenshotController(false);
+        using var lease = AcquireScreenshot(false);
+        var controller = lease?.Value.Controller;
         if (controller == null || !controller.IsConnected)
             return null;
 
@@ -1783,7 +1435,8 @@ public class MaaProcessor
 
     public MaaJobStatus PostScreencap()
     {
-        var controller = GetScreenshotController(false);
+        using var lease = AcquireScreenshot(false);
+        var controller = lease?.Value.Controller;
 
         if (controller == null)
             return MaaJobStatus.Invalid;
@@ -1813,7 +1466,7 @@ public class MaaProcessor
     /// 实时视图在途截图任务（流水线复用，非阻塞）。
     /// </summary>
     private MaaJob? _liveViewScreencapJob;
-    private readonly Lock _liveViewScreencapJobLock = new();
+    private ScreenshotSession<MaaTasker>.Lease? _frameLease;
 
     /// <summary>
     /// 流水线式提交实时视图截图：非阻塞，提交后立即返回，截图由控制器在后台执行。
@@ -1825,8 +1478,8 @@ public class MaaProcessor
     /// Failed/Invalid 表示上一帧截图失败（与 PostScreencap 的失败语义一致）。</returns>
     public MaaJobStatus? PostScreencapPipelined()
     {
-        var screenshotTaskerGeneration = Volatile.Read(ref _screenshotTaskerGeneration);
-        var controller = GetScreenshotController(false);
+        using var lease = AcquireScreenshot(false);
+        var controller = lease?.Value.Controller;
         if (controller == null)
         {
             return null;
@@ -1834,7 +1487,7 @@ public class MaaProcessor
 
         if (!controller.IsConnected)
         {
-            if (screenshotTaskerGeneration != Volatile.Read(ref _screenshotTaskerGeneration))
+            if (!ReferenceEquals(lease!.Value, ScreenshotTasker) && !ReferenceEquals(lease.Value, MaaTasker))
             {
                 // The tasker was detached while resolving its controller.
                 return null;
@@ -1845,9 +1498,9 @@ public class MaaProcessor
                 : MaaJobStatus.Invalid;
         }
 
-        lock (_liveViewScreencapJobLock)
+        lock (_screenshots.Gate)
         {
-            if (screenshotTaskerGeneration != Volatile.Read(ref _screenshotTaskerGeneration))
+            if (!ReferenceEquals(lease!.Value, ScreenshotTasker) && !ReferenceEquals(lease.Value, MaaTasker))
             {
                 // The tasker was detached while resolving its controller.
                 return null;
@@ -1864,12 +1517,12 @@ public class MaaProcessor
                 catch (ObjectDisposedException)
                 {
                     // 任务器已重建，放弃旧的在途任务
-                    _liveViewScreencapJob = null;
+                    ClearFrame();
                     return MaaJobStatus.Invalid;
                 }
                 catch
                 {
-                    _liveViewScreencapJob = null;
+                    ClearFrame();
                     return MaaJobStatus.Invalid;
                 }
 
@@ -1880,7 +1533,7 @@ public class MaaProcessor
                 }
 
                 // 上一帧已结束：若失败，先向调用方上报（仅一次），随后替换为新的在途任务
-                _liveViewScreencapJob = null;
+                ClearFrame();
                 if (status is MaaJobStatus.Failed or MaaJobStatus.Invalid)
                 {
                     return status;
@@ -1889,13 +1542,15 @@ public class MaaProcessor
 
             try
             {
+                _frameLease = _screenshots.Acquire(lease.Value);
+                if (_frameLease == null) return null;
                 _liveViewScreencapJob = controller.Screencap();
                 return MaaJobStatus.Succeeded;
             }
             catch (Exception ex)
             {
                 LoggerHelper.Warning($"提交截图任务失败：{ex.Message}");
-                _liveViewScreencapJob = null;
+                ClearFrame();
                 return MaaJobStatus.Invalid;
             }
         }
@@ -1906,10 +1561,27 @@ public class MaaProcessor
     /// </summary>
     public void ResetLiveViewScreencapJob()
     {
-        lock (_liveViewScreencapJobLock)
+        lock (_screenshots.Gate)
         {
+            var job = _liveViewScreencapJob;
+            var lease = _frameLease;
             _liveViewScreencapJob = null;
+            _frameLease = null;
+            if (lease == null) return;
+            _ = Task.Run(() =>
+            {
+                try { job?.Wait(); }
+                catch (Exception ex) { LoggerHelper.Warning($"等待旧截图返回失败：{ex.Message}"); }
+                finally { lease.Dispose(); }
+            });
         }
+    }
+
+    private void ClearFrame()
+    {
+        _liveViewScreencapJob = null;
+        _frameLease?.Dispose();
+        _frameLease = null;
     }
 
     public bool IsMainControllerConnected()
@@ -1937,28 +1609,13 @@ public class MaaProcessor
 
     private bool IsAnyScreenshotRelatedWorkRunning(MaaController? controller)
     {
-        return controller?.IsConnected == true || _screenshotTasker?.IsRunning == true || MaaTasker?.IsRunning == true;
-    }
-
-    private static bool IsControllerRunning(IMaaController? controller)
-    {
-        if (controller == null)
-            return false;
-
-        try
-        {
-            var property = controller.GetType().GetProperty("IsRunning");
-            return property?.PropertyType == typeof(bool) && property.GetValue(controller) is true;
-        }
-        catch
-        {
-            return false;
-        }
+        return controller?.IsConnected == true || ScreenshotTasker?.IsRunning == true || MaaTasker?.IsRunning == true;
     }
 
     public MaaImageBuffer? GetLiveViewBuffer(bool test = true)
     {
-        var controller = GetScreenshotController(test);
+        using var lease = AcquireScreenshot(test);
+        var controller = lease?.Value.Controller;
         return GetImage(controller, false);
     }
 
@@ -2005,72 +1662,16 @@ public class MaaProcessor
 
     #region MaaTasker初始化
 
-    private async Task<IMaaController?> InitializeScreenshotControllerAsync(CancellationToken token)
-    {
-        if (!UseSeparateScreenshotTasker)
-            return MaaTasker?.Controller;
-
-        if (Design.IsDesignMode)
-            return null;
-
-        var mainController = MaaTasker?.Controller;
-        if (mainController == null)
-            return null;
-        _adbControllerSnapshots.TryGetValue(mainController, out var adbSnapshot);
-        var controllerType = adbSnapshot != null ? MaaControllerTypes.Adb : ViewModel?.CurrentController ?? MaaControllerTypes.Adb;
-        if (controllerType == MaaControllerTypes.Adb && adbSnapshot == null)
-            return null;
-
-        MaaController? controller = null;
-        try
-        {
-            controller = await TaskManager.RunTaskAsync(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                return InitializeController(controllerType, logConfig: false, adbSnapshot, LinkOption.None);
-            }, token: token, name: "截图控制器检测", catchException: true, shouldLog: false, noMessage: true);
-
-            if (controller == null)
-                return null;
-            ApplyScreenshotOptions(controller, GetCurrentInterfaceController());
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"截图控制器初始化失败：{ex.Message}");
-            DisposeQuietly(controller, "截图控制器");
-            return null;
-        }
-        try
-        {
-            token.ThrowIfCancellationRequested();
-            var linkStatus = controller.LinkStart().Wait();
-            if (linkStatus != MaaJobStatus.Succeeded)
-            {
-                DisposeQuietly(controller, "截图控制器");
-                return null;
-            }
-
-            return controller;
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"截图控制器连接失败：{ex.Message}");
-            DisposeQuietly(controller, "截图控制器");
-            return null;
-        }
-    }
-
     private async Task<MaaTasker?> InitializeScreenshotTaskerAsync(CancellationToken token)
     {
-        if (!UseSeparateScreenshotTasker)
-            return MaaTasker;
-
-        if (Design.IsDesignMode)
-            return null;
-
-        var mainController = MaaTasker?.Controller;
-        if (mainController == null)
-            return null;
+        if (_isClosed || !UseSeparateScreenshotTasker || Design.IsDesignMode) return null;
+        MaaController? mainController;
+        lock (_screenshots.Gate)
+        {
+            token.ThrowIfCancellationRequested();
+            mainController = MaaTasker?.Controller;
+        }
+        if (mainController == null) return null;
         _adbControllerSnapshots.TryGetValue(mainController, out var adbSnapshot);
         var controllerType = adbSnapshot != null ? MaaControllerTypes.Adb : ViewModel?.CurrentController ?? MaaControllerTypes.Adb;
         if (controllerType == MaaControllerTypes.Adb && adbSnapshot == null)
@@ -2079,11 +1680,6 @@ public class MaaProcessor
         MaaResource? maaResource = null;
         try
         {
-            // var currentResource = ViewModel?.CurrentResources
-            //     .FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
-            // var resources = currentResource?.ResolvedPath ?? currentResource?.Path ?? [];
-            // resources = resources.Select(Path.GetFullPath).ToList();
-
             var resources = new List<string>();
             var controllerConfig = GetCurrentInterfaceController();
 
@@ -2126,7 +1722,7 @@ public class MaaProcessor
             if (controller == null)
             {
                 LoggerHelper.Warning("截图任务控制器初始化结果为空。");
-                DisposeQuietly(maaResource, "截图资源");
+                AgentHelper.TryDispose(maaResource, "截图资源");
                 return null;
             }
 
@@ -2135,8 +1731,8 @@ public class MaaProcessor
         catch (Exception ex)
         {
             LoggerHelper.Warning($"截图任务控制器初始化失败：{ex.Message}");
-            DisposeQuietly(controller, "截图控制器");
-            DisposeQuietly(maaResource, "截图资源");
+            AgentHelper.TryDispose(controller, "截图控制器");
+            AgentHelper.TryDispose(maaResource, "截图资源");
             return null;
         }
 
@@ -2153,12 +1749,14 @@ public class MaaProcessor
 
             tasker = CreateTasker(controller, maaResource);
 
+            token.ThrowIfCancellationRequested();
             var linkStatus = tasker.Controller?.LinkStart().Wait();
             if (linkStatus != MaaJobStatus.Succeeded)
             {
                 return null;
             }
 
+            token.ThrowIfCancellationRequested();
             if (!await WaitForScreenshotFrameAsync(tasker, token))
             {
                 LoggerHelper.Warning("截图控制器已连接，但首帧缓存仍为空。");
@@ -2183,8 +1781,8 @@ public class MaaProcessor
                 }
                 else
                 {
-                    DisposeQuietly(controller, "截图控制器");
-                    DisposeQuietly(maaResource, "截图资源");
+                    AgentHelper.TryDispose(controller, "截图控制器");
+                    AgentHelper.TryDispose(maaResource, "截图资源");
                 }
             }
         }
@@ -2215,7 +1813,7 @@ public class MaaProcessor
         catch
         {
             // Children still belong to the caller until this factory succeeds.
-            DisposeQuietly(tasker, "MaaTasker");
+            AgentHelper.TryDispose(tasker, "MaaTasker");
             throw;
         }
     }
@@ -2235,22 +1833,8 @@ public class MaaProcessor
         }
         catch
         {
-            DisposeQuietly(resource, "MaaResource");
+            AgentHelper.TryDispose(resource, "MaaResource");
             throw;
-        }
-    }
-
-    private static void DisposeQuietly(IDisposable? disposable, string name)
-    {
-        if (disposable == null)
-            return;
-        try
-        {
-            disposable.Dispose();
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"释放{name}失败：{ex.Message}");
         }
     }
 
@@ -2274,15 +1858,6 @@ public class MaaProcessor
         }
 
         return false;
-    }
-
-    private void ConfigureScreenshotTasker(MaaTasker tasker)
-    {
-        var logDir = Path.Combine(AppPaths.LogsDirectory, "log_screencap");
-        // if (!Directory.Exists(logDir))
-        //     Directory.CreateDirectory(logDir);
-        LoggerHelper.Info("截图日志目录：" + logDir);
-        tasker.Global.SetOption_LogDir(logDir);
     }
 
     async private Task<(MaaTasker?, bool, bool)> InitializeMaaTasker(CancellationToken token) // 添加 async 和 token
@@ -2621,25 +2196,26 @@ public class MaaProcessor
 
     private MainTaskerSession<MaaTasker> CreateMainSession(MaaTasker tasker,
         AgentSession<AgentContext> agents, Task? pendingLink = null) => new(tasker,
-        static current =>
-        {
-            try
-            {
-                if (current.IsRunning && !current.IsStopping)
-                    current.Stop().Wait();
-                return !current.IsStopping && !current.IsRunning;
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"停止 MaaTasker 失败：{ex.Message}");
-                return false;
-            }
-        },
+        StopTasker,
         stopped =>
         {
             agents.Stop();
             AgentHelper.DisposeStoppedTasker(stopped);
         }, pendingLink);
+
+    private static bool StopTasker(MaaTasker current)
+    {
+        try
+        {
+            if (current.IsRunning && !current.IsStopping) current.Stop().Wait();
+            return !current.IsStopping && !current.IsRunning;
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"停止 MaaTasker 失败：{ex.Message}");
+            return false;
+        }
+    }
 
     // The worker retains the Agent list until completion. Do not start another handshake
     // or dispose the native handles on a timeout, even during a forced disconnect.
@@ -2648,7 +2224,7 @@ public class MaaProcessor
         if (_retiringSession == null)
             return _agents.Stop();
 
-        var retirement = _retiringSession.RetireAsync();
+        var retirement = _retiringSession.RetireAsync(_screenshots.ReadersDrained);
         try
         {
             if (!retirement.Wait(TimeSpan.FromSeconds(5)) || !retirement.Result)
