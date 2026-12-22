@@ -1,13 +1,23 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:chrome="clr-namespace:Avalonia.Controls.Chrome;assembly=Avalonia.Controls"
                     xmlns:icons="clr-namespace:SukiUI.Content"
                     xmlns:suki="clr-namespace:SukiUI.Controls">
     <Design.PreviewWith>
-        <suki:SukiWindow Title="SukiUI Window"
-                         Width="600"
-                         Height="400"
-                         CanFullScreen="True"
-                         CanPin="True">
+        <suki:SukiWindow
+            Title="SukiUI Window with long text to test the overflow of the Title, use TitleTextWrapping to define"
+            TitleTextWrapping="Wrap"
+            TitleBarControlSize="12"
+            Width="600"
+            Height="400"
+            CanFullScreen="True"
+            CanPin="True">
+            <suki:SukiWindow.LogoContent>
+                <PathIcon Data="{x:Static icons:Icons.CircleInformation}"
+                          Height="20"
+                          Width="20"
+                          Foreground="Goldenrod" />
+            </suki:SukiWindow.LogoContent>
             <suki:GlassCard Margin="20">
                 <suki:GroupBox Header="SukiUI">
                     <SelectableTextBlock
@@ -17,153 +27,202 @@
             </suki:GlassCard>
         </suki:SukiWindow>
     </Design.PreviewWith>
+    <!-- Apply the empty Avalonia 12 decoration overlay to SukiWindow only. Ordinary windows
+         must keep their theme's caption and system buttons. -->
+    <ControlTheme x:Key="SukiWindowDecorationsTheme"
+                  TargetType="chrome:WindowDrawnDecorations">
+        <Setter Property="DefaultTitleBarHeight" Value="32" />
+        <Setter Property="Template">
+            <WindowDrawnDecorationsTemplate>
+                <chrome:WindowDrawnDecorationsContent>
+                    <chrome:WindowDrawnDecorationsContent.Overlay>
+                        <DockPanel Height="{TemplateBinding TitleBarHeight}"
+                                   Margin="{TemplateBinding ShadowThickness}"
+                                   VerticalAlignment="Top" />
+                    </chrome:WindowDrawnDecorationsContent.Overlay>
+                </chrome:WindowDrawnDecorationsContent>
+            </WindowDrawnDecorationsTemplate>
+        </Setter>
+    </ControlTheme>
+
     <ControlTheme x:Key="SukiWindowTheme" TargetType="suki:SukiWindow">
         <Setter Property="Margin" Value="0" />
         <Setter Property="TransparencyLevelHint" Value="Transparent" />
-        <Setter Property="WindowDecorations" Value="{OnPlatform Full, Linux=None, x:TypeArguments=WindowDecorations}" />
-        <Setter Property="ExtendClientAreaTitleBarHeightHint" Value="-1" />
+        <Setter Property="WindowDecorationsTheme" Value="{StaticResource SukiWindowDecorationsTheme}" />
+        <Setter Property="WindowDecorations"
+                Value="{OnPlatform BorderOnly, Windows=Full, Linux=None, x:TypeArguments=WindowDecorations}" />
         <Setter Property="ExtendClientAreaToDecorationsHint" Value="True" />
+        <Setter Property="ExtendClientAreaTitleBarHeightHint" Value="-1" />
         <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
         <Setter Property="FlowDirection" Value="{DynamicResource FlowDirectionPrimary}" />
         <Setter Property="Template">
             <ControlTemplate>
-                <Panel Name="PART_Root">
-                    <!-- Window-level host for Avalonia 12 overlay popups; SukiMainHost owns the content layers. -->
-                    <VisualLayerManager Name="PART_VisualLayerManager">
-                    <suki:SukiMainHost BackgroundAnimationEnabled="{TemplateBinding BackgroundAnimationEnabled}"
-                                       BackgroundForceSoftwareRendering="{TemplateBinding BackgroundForceSoftwareRendering}"
-                                       BackgroundShaderCode="{TemplateBinding BackgroundShaderCode}"
-                                       BackgroundShaderFile="{TemplateBinding BackgroundShaderFile}"
-                                       BackgroundStyle="{TemplateBinding BackgroundStyle}"
-                                       BackgroundTransitionTime="{TemplateBinding BackgroundTransitionTime}"
-                                       BackgroundTransitionsEnabled="{TemplateBinding BackgroundTransitionsEnabled}"
-                                       BackgroundContent="{TemplateBinding BackgroundContent}"
-                                       BackgroundImage="{TemplateBinding BackgroundImage}"
-                                       BackgroundImageStretch="{TemplateBinding BackgroundImageStretch}"
-                                       BackgroundImageOpacity="{TemplateBinding BackgroundImageOpacity}"
-                                       CornerRadius="{TemplateBinding RootCornerRadius}"
-                                       Foreground="{TemplateBinding Foreground}"
-                                       Hosts="{Binding Hosts, RelativeSource={RelativeSource AncestorType={x:Type suki:SukiWindow}}}">
-                        <DockPanel LastChildFill="True">
-                            <Panel ContextMenu="{TemplateBinding TitleBarContextMenu}" DockPanel.Dock="Top">
-                                <StackPanel>
-                                    <LayoutTransformControl Name="PART_LayoutTransform" RenderTransformOrigin="0%,0%">
-                                        <Panel>
-                                            <suki:GlassCard Name="PART_TitleBarBackground"
+                <Panel Name="PART_Root" Margin="{TemplateBinding Margin}">
+                    <Panel Background="Transparent"
+                           IsHitTestVisible="False"
+                           Margin="{TemplateBinding WindowDecorationMargin}" />
+                    <VisualLayerManager Name="PART_VisualLayerManager" IsHitTestVisible="True">
+                        <suki:SukiMainHost BackgroundAnimationEnabled="{TemplateBinding BackgroundAnimationEnabled}"
+                                           BackgroundForceSoftwareRendering="{TemplateBinding BackgroundForceSoftwareRendering}"
+                                           BackgroundShaderCode="{TemplateBinding BackgroundShaderCode}"
+                                           BackgroundShaderFile="{TemplateBinding BackgroundShaderFile}"
+                                           BackgroundStyle="{TemplateBinding BackgroundStyle}"
+                                           BackgroundTransitionTime="{TemplateBinding BackgroundTransitionTime}"
+                                           BackgroundTransitionsEnabled="{TemplateBinding BackgroundTransitionsEnabled}"
+                                           BackgroundContent="{TemplateBinding BackgroundContent}"
+                                           BackgroundImage="{TemplateBinding BackgroundImage}"
+                                           BackgroundImageStretch="{TemplateBinding BackgroundImageStretch}"
+                                           BackgroundImageOpacity="{TemplateBinding BackgroundImageOpacity}"
+                                           CornerRadius="{TemplateBinding RootCornerRadius}"
+                                           Foreground="{TemplateBinding Foreground}"
+                                           RenderScaleX="{TemplateBinding RenderScaleX}"
+                                           RenderScaleY="{TemplateBinding RenderScaleY}"
+                                           Hosts="{Binding Hosts, RelativeSource={RelativeSource AncestorType={x:Type suki:SukiWindow}}}">
+                            <DockPanel LastChildFill="True">
+                                <Panel DockPanel.Dock="Top">
+                                    <StackPanel>
+                                        <LayoutTransformControl Name="PART_TitleBar"
+                                                                RenderTransformOrigin="0%,0%">
+                                            <Panel Background="Transparent">
+                                                <suki:GlassCard Name="PART_TitleBarBackground"
+                                                                BorderThickness="0"
+                                                                CornerRadius="0"
+                                                                IsAnimated="False"
+                                                                IsVisible="{TemplateBinding ShowTitlebarBackground}" />
+
+                                                <DockPanel Background="Transparent"
+                                                           Margin="12,9"
+                                                           LastChildFill="True">
+                                                    <StackPanel Name="PART_WindowControls"
+                                                                VerticalAlignment="Center"
+                                                                DockPanel.Dock="Right"
+                                                                Orientation="Horizontal"
+                                                                Spacing="7">
+                                                        <StackPanel.Styles>
+                                                            <Style Selector="PathIcon">
+                                                                <Setter Property="Height"
+                                                                        Value="{TemplateBinding TitleBarControlSize}" />
+                                                                <Setter Property="Width"
+                                                                        Value="{TemplateBinding TitleBarControlSize}" />
+                                                            </Style>
+                                                        </StackPanel.Styles>
+                                                        <ItemsControl Name="PART_CustomWindowTitleBarControls"
+                                                                      chrome:WindowDecorationProperties.ElementRole="User"
+                                                                      ItemsSource="{TemplateBinding RightWindowTitleBarControls}">
+                                                            <ItemsControl.Styles>
+                                                                <Style Selector="Control">
+                                                                    <Setter
+                                                                        Property="chrome:WindowDecorationProperties.ElementRole"
+                                                                        Value="User" />
+                                                                </Style>
+                                                            </ItemsControl.Styles>
+                                                            <ItemsControl.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <StackPanel
+                                                                        FlowDirection="{DynamicResource FlowDirectionOpposite}"
+                                                                        Orientation="Horizontal" />
+                                                                </ItemsPanelTemplate>
+                                                            </ItemsControl.ItemsPanel>
+                                                        </ItemsControl>
+                                                        <Button Name="PART_FullScreenButton"
+                                                                Classes="WindowControlsButton"
+                                                                chrome:WindowDecorationProperties.ElementRole="User"
+                                                                IsEnabled="{TemplateBinding CanFullScreen}"
+                                                                IsVisible="{TemplateBinding CanFullScreen}">
+                                                            <PathIcon x:Name="FullScreenIcon"
+                                                                      Data="{x:Static icons:Icons.WindowFullScreen}" />
+                                                        </Button>
+                                                        <Button Name="PART_PinButton"
+                                                                Classes="WindowControlsButton"
+                                                                chrome:WindowDecorationProperties.ElementRole="User"
+                                                                IsEnabled="{TemplateBinding CanPin}"
+                                                                IsVisible="{TemplateBinding CanPin}">
+                                                            <PathIcon x:Name="PinIcon"
+                                                                      Data="{x:Static icons:Icons.WindowPin}" />
+                                                        </Button>
+                                                        <Button Name="PART_MinimizeButton"
+                                                                Classes="WindowControlsButton Minimize"
+                                                                chrome:WindowDecorationProperties.ElementRole="User"
+                                                                IsVisible="{TemplateBinding CanMinimize}">
+                                                            <PathIcon Name="MinimizeIcon" Data="{x:Static icons:Icons.WindowMinimize}" />
+                                                        </Button>
+                                                        <Button Name="PART_MaximizeButton"
+                                                                Classes="WindowControlsButton Maximize"
+                                                                chrome:WindowDecorationProperties.ElementRole="MaximizeButton"
+                                                                IsVisible="{TemplateBinding CanMaximize}">
+                                                            <PathIcon x:Name="MaximizeIcon"
+                                                                      Data="{x:Static icons:Icons.WindowMaximize}" />
+                                                        </Button>
+                                                        <Button Name="PART_CloseButton"
+                                                                Classes="WindowControlsButton Close"
+                                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                                            <PathIcon Name="CloseIcon" Data="{x:Static icons:Icons.WindowClose}" />
+                                                        </Button>
+                                                    </StackPanel>
+
+                                                    <Grid ColumnDefinitions="Auto,*,Auto"
+                                                          Background="Transparent"
+                                                          ColumnSpacing="10"
+                                                          VerticalAlignment="Center">
+                                                        <ContentPresenter Grid.Column="0"
+                                                                          Name="PART_Logo"
+                                                                          HorizontalAlignment="Left"
+                                                                          Background="Transparent"
+                                                                          chrome:WindowDecorationProperties.ElementRole="User"
+                                                                          Content="{TemplateBinding LogoContent}" />
+                                                        <DockPanel Grid.Column="1" Background="Transparent"
+                                                                   ClipToBounds="True"
+                                                                   ContextMenu="{TemplateBinding TitleBarContextMenu}">
+                                                            <TextBlock Name="PART_TitleTextBlock"
+                                                                       IsVisible="{TemplateBinding ShowTitle}"
+                                                                       VerticalAlignment="Center"
+                                                                       FontSize="{TemplateBinding TitleFontSize}"
+                                                                       FontWeight="{TemplateBinding TitleFontWeight}"
+                                                                       TextWrapping="{TemplateBinding TitleTextWrapping}"
+                                                                       IsHitTestVisible="False"
+                                                                       Text="{TemplateBinding Title}" />
+                                                            <ContentPresenter Name="PART_NonClientAreaContent"
+                                                                              HorizontalAlignment="Left"
+                                                                              VerticalAlignment="Center"
+                                                                              chrome:WindowDecorationProperties.ElementRole="User"
+                                                                              Content="{TemplateBinding NonClientAreaContent}"
+                                                                              IsHitTestVisible="{TemplateBinding NonClientAreaContentIsHitTestVisible}" />
+                                                        </DockPanel>
+                                                        <ContentControl Grid.Column="2"
+                                                                        Name="PART_MacWindowTitleBarControlsHost"
+                                                                        HorizontalAlignment="Right"
+                                                                        IsVisible="False"
+                                                                        VerticalContentAlignment="Center" />
+                                                    </Grid>
+                                                </DockPanel>
+                                            </Panel>
+                                        </LayoutTransformControl>
+                                        <Panel IsVisible="{TemplateBinding IsMenuVisible}">
+                                            <suki:GlassCard Margin="0,0,0,0"
                                                             BorderThickness="0"
                                                             CornerRadius="0"
                                                             IsAnimated="False"
                                                             IsVisible="{TemplateBinding ShowTitlebarBackground}" />
-                                            <DockPanel Margin="12,9" LastChildFill="True">
-                                                <StackPanel Name="PART_StandardWindowControls"
-                                                            VerticalAlignment="Center"
-                                                            DockPanel.Dock="Right"
-                                                            Orientation="Horizontal"
-                                                            Spacing="7">
-                                                    <StackPanel.Styles>
-                                                        <Style Selector="PathIcon">
-                                                            <Setter Property="Height" Value="10" />
-                                                            <Setter Property="Width" Value="10" />
-                                                        </Style>
-                                                    </StackPanel.Styles>
-                                                    <Button Name="PART_MinimizeButton"
-                                                            VerticalContentAlignment="Center"
-                                                            Classes="WindowControlsButton Minimize"
-                                                            IsVisible="{TemplateBinding CanMinimize}">
-                                                        <PathIcon VerticalAlignment="Bottom"
-                                                                  Data="{x:Static icons:Icons.WindowMinimize}" />
-                                                    </Button>
-                                                    <Button Name="PART_MaximizeButton"
-                                                            Classes="WindowControlsButton Maximize"
-                                                            IsVisible="{TemplateBinding CanMaximize}">
-                                                        <PathIcon x:Name="MaximizeIcon"
-                                                                  Data="{x:Static icons:Icons.WindowMaximize}" />
-                                                    </Button>
-                                                    <Button Name="PART_CloseButton"
-                                                            Classes="WindowControlsButton Close">
-                                                        <PathIcon Data="{x:Static icons:Icons.WindowClose}" />
-                                                    </Button>
-                                                </StackPanel>
-                                                <StackPanel VerticalAlignment="Center"
-                                                            DockPanel.Dock="Right"
-                                                            Orientation="Horizontal"
-                                                            Spacing="7">
-                                                    <StackPanel.Styles>
-                                                        <Style Selector="PathIcon">
-                                                            <Setter Property="Height" Value="10" />
-                                                            <Setter Property="Width" Value="10" />
-                                                        </Style>
-                                                    </StackPanel.Styles>
-                                                    <ItemsControl
-                                                        ItemsSource="{TemplateBinding RightWindowTitleBarControls}">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate>
-                                                                <StackPanel
-                                                                    FlowDirection="{DynamicResource FlowDirectionOpposite}"
-                                                                    Orientation="Horizontal" />
-                                                            </ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                    </ItemsControl>
-                                                    <Button Name="PART_FullScreenButton"
-                                                            Classes="WindowControlsButton"
-                                                            IsEnabled="{TemplateBinding CanFullScreen}"
-                                                            IsVisible="{TemplateBinding CanFullScreen}">
-                                                        <PathIcon x:Name="FullScreenIcon"
-                                                                  Data="{x:Static icons:Icons.WindowFullScreen}" />
-                                                    </Button>
-                                                    <Button Name="PART_PinButton"
-                                                            Classes="WindowControlsButton"
-                                                            IsEnabled="{TemplateBinding CanPin}"
-                                                            IsVisible="{TemplateBinding CanPin}">
-                                                        <PathIcon x:Name="PinIcon"
-                                                                  Data="{x:Static icons:Icons.WindowPin}" />
-                                                    </Button>
-                                                </StackPanel>
-                                                <StackPanel VerticalAlignment="Center"
-                                                            Orientation="Horizontal"
-                                                            Spacing="10">
-                                                    <ContentPresenter Name="PART_Logo"
-                                                                      HorizontalAlignment="Left"
-                                                                      Background="Transparent"
-                                                                      Content="{TemplateBinding LogoContent}" />
-                                                    <TextBlock VerticalAlignment="Center"
-                                                               IsVisible="{TemplateBinding ShowTitle}"
-                                                               FontSize="{TemplateBinding TitleFontSize}"
-                                                               FontWeight="{TemplateBinding TitleFontWeight}"
-                                                               IsHitTestVisible="False"
-                                                               Text="{TemplateBinding Title}" />
-                                                    <ContentPresenter HorizontalAlignment="Left"
-                                                                      Content="{TemplateBinding NonClientAreaContent}"
-                                                                      IsHitTestVisible="{TemplateBinding NonClientAreaContentIsHitTestVisible}" />
-                                                </StackPanel>
-                                            </DockPanel>
+                                            <suki:GlassCard Name="AlternativeGlassMenuBackground"
+                                                            Margin="10,2,10,10"
+                                                            CornerRadius="13" />
+                                            <Menu Name="PART_Menu"
+                                                  IsEnabled="{TemplateBinding IsMenuVisible}"
+                                                  ItemsSource="{TemplateBinding MenuItems}" />
                                         </Panel>
-                                    </LayoutTransformControl>
-                                    <Panel IsVisible="{TemplateBinding IsMenuVisible}">
-                                        <suki:GlassCard Margin="0,0,0,0"
-                                                        BorderThickness="0"
-                                                        CornerRadius="0"
-                                                        IsAnimated="False"
-                                                        IsVisible="{TemplateBinding ShowTitlebarBackground}" />
-                                        <suki:GlassCard Name="AlternativeGlassMenuBackground"
-                                                        Margin="12,3,10,3"
-                                                        CornerRadius="13" />
-                                        <Menu Name="PART_Menu"
-                                              IsEnabled="{TemplateBinding IsMenuVisible}"
-                                              ItemsSource="{TemplateBinding MenuItems}" />
-                                    </Panel>
-                                    <Border Name="PART_BottomBorder" BorderBrush="{DynamicResource SukiBorderBrush}" />
-                                </StackPanel>
-                            </Panel>
-                            <ContentPresenter x:Name="PART_ContentPresenter"
-                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                              Content="{TemplateBinding Content}"
-                                              ContentTemplate="{TemplateBinding ContentTemplate}"
-                                              CornerRadius="10"
-                                              IsHitTestVisible="True" />
-                        </DockPanel>
-                    </suki:SukiMainHost>
+                                        <Border Name="PART_BottomBorder" BorderBrush="{DynamicResource SukiBorderBrush}" />
+                                    </StackPanel>
+                                </Panel>
+                                <ContentPresenter x:Name="PART_ContentPresenter"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  CornerRadius="10"
+                                                  IsHitTestVisible="True" />
+                            </DockPanel>
+                        </suki:SukiMainHost>
                     </VisualLayerManager>
                 </Panel>
             </ControlTemplate>
@@ -176,41 +235,12 @@
             <Setter Property="IsVisible" Value="False" />
         </Style>
 
-        <Style Selector="^:macos /template/ StackPanel#PART_StandardWindowControls">
-            <Setter Property="DockPanel.Dock" Value="Left" />
-            <Setter Property="FlowDirection" Value="LeftToRight" />
-            <Setter Property="Margin" Value="0,0,12,0" />
-            <Setter Property="Spacing" Value="8" />
-        </Style>
-        <Style Selector="^:macos /template/ StackPanel#PART_StandardWindowControls Button.WindowControlsButton">
-            <Setter Property="Width" Value="13" />
-            <Setter Property="Height" Value="13" />
-            <Setter Property="MinWidth" Value="13" />
-            <Setter Property="MinHeight" Value="13" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="BorderThickness" Value="0" />
-        </Style>
-        <Style Selector="^:macos /template/ StackPanel#PART_StandardWindowControls Button.WindowControlsButton PathIcon">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="^:macos /template/ Button.WindowControlsButton.Close">
-            <Setter Property="Background" Value="#FF5F57" />
-        </Style>
-        <Style Selector="^:macos /template/ Button.WindowControlsButton.Minimize">
-            <Setter Property="Background" Value="#FEBC2E" />
-        </Style>
-        <Style Selector="^:macos /template/ Button.WindowControlsButton.Maximize">
-            <Setter Property="Background" Value="#28C840" />
-        </Style>
-
         <Style Selector="^[Topmost=False] /template/ PathIcon#PinIcon">
             <Setter Property="Data" Value="{x:Static icons:Icons.WindowPin}" />
         </Style>
         <Style Selector="^[Topmost=True] /template/ PathIcon#PinIcon">
             <Setter Property="Data" Value="{x:Static icons:Icons.WindowPinOff}" />
         </Style>
-
 
         <Style Selector="^[WindowState=Maximized] /template/ PathIcon#MaximizeIcon">
             <Setter Property="Data" Value="{x:Static icons:Icons.WindowRestore}" />
@@ -226,6 +256,34 @@
             <Setter Property="Data" Value="{x:Static icons:Icons.WindowFullScreenOff}" />
         </Style>
 
+        <!-- Keep platform-specific overrides in styles so switching back restores template bindings. -->
+        <Style Selector="^:macos[CanMaximize=True]">
+            <Setter Property="CanFullScreen" Value="True" />
+        </Style>
+        <Style Selector="^:macos /template/ Button#PART_MaximizeButton">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="^:macos /template/ StackPanel#PART_WindowControls PathIcon">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+        </Style>
+        <Style Selector="^:macos /template/ StackPanel#PART_WindowControls:pointerover PathIcon">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="^:macos /template/ PathIcon#CloseIcon">
+            <Setter Property="Data" Value="{x:Static icons:Icons.MacOSClose}" />
+        </Style>
+        <Style Selector="^:macos /template/ PathIcon#MinimizeIcon">
+            <Setter Property="Data" Value="{x:Static icons:Icons.MacOSMinimize}" />
+        </Style>
+        <Style Selector="^:macos /template/ PathIcon#FullScreenIcon">
+            <Setter Property="Data" Value="{x:Static icons:Icons.MacOSFullScreen}" />
+        </Style>
+        <Style Selector="^:macos[WindowState=FullScreen] /template/ PathIcon#FullScreenIcon">
+            <Setter Property="Data" Value="{x:Static icons:Icons.MacOSFullScreenOff}" />
+        </Style>
+
         <Style Selector="^[ShowBottomBorder=True] /template/ Border#PART_BottomBorder">
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
@@ -233,57 +291,10 @@
             <Setter Property="BorderThickness" Value="0,0,0,0" />
         </Style>
 
-        <Style Selector="^[IsTitleBarVisible=True]">
-            <Style Selector="^[TitleBarAnimationEnabled=True]">
-                <Style Selector="^ /template/ LayoutTransformControl#PART_LayoutTransform">
-                    <Style.Animations>
-                        <Animation Easing="{StaticResource MenuEasing}"
-                                   FillMode="Forward"
-                                   Duration="{StaticResource MediumAnimationDuration}">
-                            <KeyFrame Cue="0%">
-                                <Setter Property="ScaleTransform.ScaleY" Value="0" />
-                                <Setter Property="IsVisible" Value="True" />
-                            </KeyFrame>
-                            <KeyFrame Cue="100%">
-                                <Setter Property="ScaleTransform.ScaleY" Value="1" />
-                            </KeyFrame>
-                        </Animation>
-                    </Style.Animations>
-                </Style>
-            </Style>
-            <Style Selector="^[TitleBarAnimationEnabled=False]">
-                <Style Selector="^ /template/ LayoutTransformControl#PART_LayoutTransform">
-                    <Setter Property="IsVisible" Value="True" />
-                </Style>
-            </Style>
-        </Style>
-        <Style Selector="^[IsTitleBarVisible=False]">
-            <Style Selector="^[TitleBarAnimationEnabled=True]">
-                <Style Selector="^ /template/ LayoutTransformControl#PART_LayoutTransform">
-                    <Style.Animations>
-                        <Animation Easing="{StaticResource MenuEasing}"
-                                   FillMode="Forward"
-                                   Duration="{StaticResource MediumAnimationDuration}">
-                            <KeyFrame Cue="0%">
-                                <Setter Property="ScaleTransform.ScaleY" Value="1" />
-                            </KeyFrame>
-                            <KeyFrame Cue="100%">
-                                <Setter Property="ScaleTransform.ScaleY" Value="0" />
-                                <Setter Property="IsVisible" Value="False" />
-                            </KeyFrame>
-                        </Animation>
-                    </Style.Animations>
-                </Style>
-            </Style>
-            <Style Selector="^[TitleBarAnimationEnabled=False]">
-                <Style Selector="^ /template/ LayoutTransformControl#PART_LayoutTransform">
-                    <Setter Property="IsVisible" Value="False" />
-                </Style>
-            </Style>
-        </Style>
     </ControlTheme>
 
     <ControlTheme x:Key="{x:Type suki:SukiWindow}"
                   BasedOn="{StaticResource SukiWindowTheme}"
                   TargetType="suki:SukiWindow" />
+
 </ResourceDictionary>

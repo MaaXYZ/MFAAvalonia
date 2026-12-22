@@ -139,6 +139,27 @@ public class SukiMainHost : ContentControl
         set => SetValue(BackgroundImageOpacityProperty, value);
     }
 
+    public static readonly StyledProperty<double> RenderScaleXProperty =
+        AvaloniaProperty.Register<SukiMainHost, double>(nameof(RenderScaleX), 1.0, coerce: CoerceRenderScale);
+
+    public double RenderScaleX
+    {
+        get => GetValue(RenderScaleXProperty);
+        set => SetValue(RenderScaleXProperty, value);
+    }
+
+    public static readonly StyledProperty<double> RenderScaleYProperty =
+        AvaloniaProperty.Register<SukiMainHost, double>(nameof(RenderScaleY), 1.0, coerce: CoerceRenderScale);
+
+    public double RenderScaleY
+    {
+        get => GetValue(RenderScaleYProperty);
+        set => SetValue(RenderScaleYProperty, value);
+    }
+
+    internal static double CoerceRenderScale(AvaloniaObject owner, double scale) =>
+        double.IsNaN(scale) ? 1.0 : Math.Clamp(scale, 0.1, 5.0);
+
     public static readonly StyledProperty<Avalonia.Controls.Controls> HostsProperty =
         AvaloniaProperty.Register<SukiMainHost, Avalonia.Controls.Controls>(nameof(Hosts));
 

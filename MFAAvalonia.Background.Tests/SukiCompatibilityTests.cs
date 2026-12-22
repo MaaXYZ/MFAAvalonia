@@ -7,6 +7,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Chrome;
+using Avalonia.Input;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Styling;
@@ -33,6 +35,103 @@ public sealed class SukiCompatibilityCollection;
 [Collection(nameof(SukiCompatibilityTests))]
 public class SukiCompatibilityTests
 {
+    [AvaloniaFact]
+    public void WindowHasOneCaptionEvenWhenAvaloniaDrawsOuterDecorations() => WithSuki((_, window) =>
+    {
+        window.WindowChromeMode = SukiWindow.WindowChromeStyle.Windows;
+        window.Title = "System title";
+        window.ShowTitle = false;
+        var update = new Button { Content = "Update" };
+        var pin = new ToggleButton();
+        window.NonClientAreaContent = update;
+        window.NonClientAreaContentIsHitTestVisible = true;
+        window.RightWindowTitleBarControls.Add(pin);
+        window.Show();
+        window.UpdateLayout();
+
+        // Avalonia draws its own title and buttons alongside Window, not below it.
+        var root = window.GetVisualAncestors().LastOrDefault() ?? window;
+        var controls = root.GetVisualDescendants().OfType<Control>().ToList();
+        Assert.NotNull(window.WindowDecorationsTheme);
+        foreach (var name in new[] { "PART_CloseButton", "PART_MinimizeButton", "PART_MaximizeButton" })
+            Assert.Single(controls, c => c.Name == name && c.IsEffectivelyVisible);
+        Assert.DoesNotContain(controls.OfType<TextBlock>(), t => t.Text == window.Title && t.IsEffectivelyVisible);
+        Assert.True(update.IsEffectivelyVisible && pin.IsEffectivelyVisible);
+        Assert.Same(window, TopLevel.GetTopLevel(update));
+        Assert.Same(window, TopLevel.GetTopLevel(pin));
+        Assert.Contains(update.GetVisualAncestors(), v => WindowDecorationProperties.GetElementRole(v) == WindowDecorationsElementRole.User);
+        window.ShowTitle = true;
+        Assert.Single(controls.OfType<TextBlock>(), t => t.Text == window.Title && t.IsEffectivelyVisible);
+        window.CanMaximize = false;
+        window.CanMinimize = false;
+        Assert.DoesNotContain(controls, c => c.IsEffectivelyVisible && c.Name is "PART_MaximizeButton" or "PART_MinimizeButton");
+    });
+
+    [AvaloniaFact]
+    public void MainHostScalesBackgroundContentAndOverlayTogether() => WithSuki((_, window) =>
+    {
+        var background = new Border();
+        var content = new Border();
+        var overlay = new Border();
+        window.BackgroundContent = background;
+        window.Content = content;
+        window.Hosts.Add(overlay);
+        window.RenderScaleX = 1.25;
+        window.RenderScaleY = 1.5;
+        window.Show();
+        window.UpdateLayout();
+        foreach (var layer in new[] { background, content, overlay })
+        {
+            var transform = layer.TransformToVisual(window)!.Value;
+            Assert.Equal(1.25, transform.M11, 3);
+            Assert.Equal(1.5, transform.M22, 3);
+        }
+        var presenter = background.GetVisualParent() as Control;
+        Assert.Equal("PART_BackgroundContent", presenter?.Name);
+        Assert.False(presenter!.IsHitTestVisible);
+        window.RenderScaleX = double.NaN;
+        Assert.Equal(1, window.RenderScaleX);
+    });
+
+    [AvaloniaFact]
+    public void WindowRestoresTitleBarAfterFullScreenAndSupportsHiddenNotifications() => WithSuki((_, window) =>
+    {
+        window.TitleBarAnimationEnabled = false;
+        window.TitleBarVisibilityOnFullScreen = SukiWindow.TitleBarVisibilityMode.Hidden;
+        window.Show();
+        var title = window.GetVisualDescendants().OfType<LayoutTransformControl>().Single(c => c.Name == "PART_TitleBar");
+        window.WindowState = WindowState.FullScreen;
+        Assert.False(title.IsVisible);
+        window.WindowState = WindowState.Normal;
+        Assert.True(title.IsVisible);
+        window.IsTitleBarVisible = false;
+        window.WindowState = WindowState.FullScreen;
+        window.WindowState = WindowState.Normal;
+        Assert.False(title.IsVisible);
+    });
+
+    [AvaloniaFact]
+    public void SwitchingChromePreservesCustomActionsAndCaptionButtons() => WithSuki((_, window) =>
+    {
+        var pin = new ToggleButton();
+        window.RightWindowTitleBarControls.Add(pin);
+        window.Show();
+        Button ButtonPart(string name) => window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
+        window.WindowChromeMode = SukiWindow.WindowChromeStyle.MacOS;
+        window.UpdateLayout();
+        Assert.Same(window, TopLevel.GetTopLevel(pin));
+        Assert.False(ButtonPart("PART_MaximizeButton").IsVisible);
+        Assert.Contains("MacOSClose", ButtonPart("PART_CloseButton").Classes);
+        Assert.True(ButtonPart("PART_FullScreenButton").IsVisible);
+        Assert.Equal(0, ((PathIcon)ButtonPart("PART_CloseButton").Content!).Opacity);
+        window.WindowChromeMode = SukiWindow.WindowChromeStyle.Windows;
+        window.UpdateLayout();
+        Assert.Same(window, TopLevel.GetTopLevel(pin));
+        Assert.True(ButtonPart("PART_MaximizeButton").IsVisible);
+        Assert.Equal(1, ((PathIcon)ButtonPart("PART_CloseButton").Content!).Opacity);
+        Assert.False(ButtonPart("PART_FullScreenButton").IsVisible);
+    });
+
     [AvaloniaFact]
     public void SukiThemeKeepsCustomColorsAndMfaLocalesAcrossDensityChanges() => WithSuki((theme, window) =>
     {

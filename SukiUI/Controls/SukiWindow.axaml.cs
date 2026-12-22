@@ -1,29 +1,28 @@
-using System.ComponentModel;
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
-using Avalonia.Media;
-using Avalonia.Collections;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
-using SukiUI.Enums;
-using System.Runtime.InteropServices;
-using Avalonia.Controls.Metadata;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Avalonia.Controls.Presenters;
+using SukiUI.Enums;
 using SukiUI.Extensions;
-using Avalonia.Platform;
-using System;
-using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 
 namespace SukiUI.Controls;
 
 [TemplatePart("PART_Root", typeof(Panel))]
-[TemplatePart("PART_LayoutTransform", typeof(LayoutTransformControl))]
+[TemplatePart("PART_TitleBar", typeof(LayoutTransformControl))]
 [TemplatePart("PART_TitleBarBackground", typeof(GlassCard))]
+[TemplatePart("PART_TitleTextBlock", typeof(TextBlock))]
 [TemplatePart("PART_Logo", typeof(ContentPresenter))]
 [TemplatePart("PART_FullScreenButton", typeof(Button))]
 [TemplatePart("PART_PinButton", typeof(Button))]
@@ -36,6 +35,21 @@ namespace SukiUI.Controls;
 public class SukiWindow : Window, IDisposable
 {
     #region Enums
+
+    /// <summary>
+    /// Specifies the style of the title bar window controls.
+    /// </summary>
+    public enum WindowChromeStyle
+    {
+        [Description("Auto: The controls follow the platform the application is running on.")]
+        Auto,
+
+        [Description("Windows: The controls are placed on the right in the Windows style.")]
+        Windows,
+
+        [Description("MacOS: The controls are placed on the left as macOS traffic lights.")]
+        MacOS
+    }
 
     /// <summary>
     /// Specifies the visibility mode of the title bar.
@@ -68,20 +82,40 @@ public class SukiWindow : Window, IDisposable
 
     private const int DefaultAutoHideDelay = 1000;
     private const int DefaultAutoShowDelay = 300;
+    private static readonly TimeSpan MacTitleBarDoubleClickInterval = TimeSpan.FromMilliseconds(500);
+    private const double MacTitleBarDoubleClickMaxDistance = 4;
+    private const string CloseButtonName = "PART_CloseButton";
+    private const string MinimizeButtonName = "PART_MinimizeButton";
+    private const string FullScreenButtonName = "PART_FullScreenButton";
+    private const string PinButtonName = "PART_PinButton";
 
     private bool _isDisposed;
     private bool _wasTitleBarVisibleBeforeFullScreen = true;
+    private bool _suppressMacTitleBarDoubleTapped;
+    private DateTime _lastMacTitleBarClickTime = DateTime.MinValue;
+    private Point _lastMacTitleBarClickPosition;
 
     private readonly DispatcherTimer _hideTitleBarTimer = new DispatcherTimer()
     {
         Interval = TimeSpan.FromMilliseconds(DefaultAutoHideDelay)
     };
+
     private readonly DispatcherTimer _showTitleBarTimer = new DispatcherTimer()
     {
         Interval = TimeSpan.FromMilliseconds(DefaultAutoShowDelay)
     };
 
     private readonly List<Action> _disposeActions = new List<Action>();
+
+    private LayoutTransformControl? _titleBarControl;
+    private StackPanel? _windowControls;
+    private ItemsControl? _customWindowTitleBarControls;
+    private ContentControl? _macWindowTitleBarControlsHost;
+    private List<Control>? _originalWindowControlOrder;
+    private Size? _preFullScreenSize;
+    private PixelPoint? _preFullScreenPosition;
+    private bool _isRestoringFromFullScreen;
+    private CancellationTokenSource? _titleBarAnimationCancellation;
 
     #endregion
 
@@ -123,8 +157,21 @@ public class SukiWindow : Window, IDisposable
         set => SetValue(IsTitleBarVisibleProperty, value);
     }
 
+    public static readonly StyledProperty<WindowChromeStyle> WindowChromeModeProperty =
+        AvaloniaProperty.Register<SukiWindow, WindowChromeStyle>(nameof(WindowChromeMode), WindowChromeStyle.Auto);
+
+    /// <summary>
+    /// Gets or sets the title-bar control style. Auto selects the macOS style on macOS and the Windows style elsewhere.
+    /// </summary>
+    public WindowChromeStyle WindowChromeMode
+    {
+        get => GetValue(WindowChromeModeProperty);
+        set => SetValue(WindowChromeModeProperty, value);
+    }
+
     public static readonly StyledProperty<TitleBarVisibilityMode> TitleBarVisibilityOnFullScreenProperty =
-        AvaloniaProperty.Register<SukiWindow, TitleBarVisibilityMode>(nameof(TitleBarVisibilityOnFullScreen), TitleBarVisibilityMode.AutoHidden);
+        AvaloniaProperty.Register<SukiWindow, TitleBarVisibilityMode>(nameof(TitleBarVisibilityOnFullScreen),
+            TitleBarVisibilityMode.AutoHidden);
 
     /// <summary>
     /// Gets or sets the visibility mode of the title bar when the window is in full screen mode.
@@ -136,7 +183,8 @@ public class SukiWindow : Window, IDisposable
     }
 
     public static readonly StyledProperty<int> TitleBarAutoHideDelayProperty =
-        AvaloniaProperty.Register<SukiWindow, int>(nameof(TitleBarAutoHideDelay), DefaultAutoHideDelay);
+        AvaloniaProperty.Register<SukiWindow, int>(nameof(TitleBarAutoHideDelay), DefaultAutoHideDelay,
+            coerce: (_, value) => Math.Max(0, value));
 
     /// <summary>
     /// Gets or sets the delay in milliseconds before the title bar is automatically hidden.
@@ -148,7 +196,8 @@ public class SukiWindow : Window, IDisposable
     }
 
     public static readonly StyledProperty<int> TitleBarAutoShowDelayProperty =
-        AvaloniaProperty.Register<SukiWindow, int>(nameof(TitleBarAutoShowDelay), DefaultAutoShowDelay);
+        AvaloniaProperty.Register<SukiWindow, int>(nameof(TitleBarAutoShowDelay), DefaultAutoShowDelay,
+            coerce: (_, value) => Math.Max(0, value));
 
     /// <summary>
     /// Gets or sets the delay in milliseconds before the title bar is automatically shown.
@@ -175,6 +224,21 @@ public class SukiWindow : Window, IDisposable
     public static readonly StyledProperty<double> TitleFontSizeProperty =
         AvaloniaProperty.Register<SukiWindow, double>(nameof(TitleFontSize), defaultValue: 13);
 
+    public static readonly StyledProperty<double> TitleBarControlSizeProperty =
+        AvaloniaProperty.Register<SukiWindow, double>(nameof(TitleBarControlSize), 10);
+
+    /// <summary>
+    /// Gets or sets the size, of the title bar control buttons.
+    /// </summary>
+    /// <remarks>This property determines the width and height of the minimize, maximize, close and right buttons in
+    /// the window's title bar. Adjusting this value can help accommodate custom UI designs or accessibility
+    /// requirements.</remarks>
+    public double TitleBarControlSize
+    {
+        get => GetValue(TitleBarControlSizeProperty);
+        set => SetValue(TitleBarControlSizeProperty, value);
+    }
+
     /// <summary>
     /// Gets or sets the font size of the title bar.
     /// </summary>
@@ -196,6 +260,21 @@ public class SukiWindow : Window, IDisposable
         set => SetValue(TitleFontWeightProperty, value);
     }
 
+    public static readonly StyledProperty<TextWrapping> TitleTextWrappingProperty =
+        TextBlock.TextWrappingProperty.AddOwner<SukiWindow>();
+
+    /// <summary>
+    /// Gets or sets the text wrapping behavior for the title content.
+    /// </summary>
+    /// <remarks>Use this property to control how the title text is displayed when it exceeds the available
+    /// width. Setting the value to TextWrapping.Wrap will allow the title to span multiple lines, while
+    /// TextWrapping.NoWrap will keep the title on a single line and may truncate the text if it is too long.</remarks>
+    public TextWrapping TitleTextWrapping
+    {
+        get => GetValue(TitleTextWrappingProperty);
+        set => SetValue(TitleTextWrappingProperty, value);
+    }
+
     public static readonly StyledProperty<ContextMenu> TitleBarContextMenuProperty =
         AvaloniaProperty.Register<SukiWindow, ContextMenu>(nameof(TitleBarContextMenu));
 
@@ -208,41 +287,42 @@ public class SukiWindow : Window, IDisposable
         set => SetValue(TitleBarContextMenuProperty, value);
     }
 
-
-    public static readonly StyledProperty<bool> ShowTitleProperty = AvaloniaProperty.Register<SukiWindow, bool>(nameof(ShowTitle), defaultValue: true);
+    public static readonly StyledProperty<bool> ShowTitleProperty =
+        AvaloniaProperty.Register<SukiWindow, bool>(nameof(ShowTitle), defaultValue: true);
 
     /// <summary>
-    /// Whether to display the title bar.
+    /// Whether to display the built-in title text alongside custom title bar content.
     /// </summary>
     public bool ShowTitle
     {
-        get => (bool)GetValue(ShowTitleProperty);
+        get => GetValue(ShowTitleProperty);
         set => SetValue(ShowTitleProperty, value);
     }
 
-
-    public static readonly StyledProperty<object> NonClientAreaContentProperty = AvaloniaProperty.Register<SukiWindow, object>(nameof(NonClientAreaContent), default);
+    public static readonly StyledProperty<object> NonClientAreaContentProperty =
+        AvaloniaProperty.Register<SukiWindow, object>(nameof(NonClientAreaContent));
 
     /// <summary>
-    /// Customize the title bar.
+    /// Custom content next to the logo and title.
     /// </summary>
     public object NonClientAreaContent
     {
         get => GetValue(NonClientAreaContentProperty);
         set => SetValue(NonClientAreaContentProperty, value);
     }
-    
-    public static readonly StyledProperty<bool> NonClientAreaContentIsHitTestVisibleProperty = AvaloniaProperty.Register<SukiWindow, bool>(nameof(NonClientAreaContentIsHitTestVisible), false);
+
+    public static readonly StyledProperty<bool> NonClientAreaContentIsHitTestVisibleProperty =
+        AvaloniaProperty.Register<SukiWindow, bool>(nameof(NonClientAreaContentIsHitTestVisible));
 
     /// <summary>
-    /// Customize the title bar.
+    /// Allow the custom title bar content to receive pointer events.
     /// </summary>
     public bool NonClientAreaContentIsHitTestVisible
     {
         get => GetValue(NonClientAreaContentIsHitTestVisibleProperty);
         set => SetValue(NonClientAreaContentIsHitTestVisibleProperty, value);
     }
-    
+
     public static readonly StyledProperty<Control?> LogoContentProperty =
         AvaloniaProperty.Register<SukiWindow, Control?>(nameof(LogoContent));
 
@@ -315,17 +395,6 @@ public class SukiWindow : Window, IDisposable
         set => SetValue(RootCornerRadiusProperty, value);
     }
 
-    public static readonly StyledProperty<bool> CanMinimizeProperty =
-        AvaloniaProperty.Register<SukiWindow, bool>(nameof(CanMinimize), defaultValue: true);
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the window can be minimized.
-    /// </summary>
-    public bool CanMinimize
-    {
-        get => GetValue(CanMinimizeProperty);
-        set => SetValue(CanMinimizeProperty, value);
-    }
 
     public static readonly StyledProperty<bool> ShowTitlebarBackgroundProperty =
         AvaloniaProperty.Register<SukiWindow, bool>(nameof(ShowTitlebarBackground), defaultValue: true);
@@ -363,17 +432,6 @@ public class SukiWindow : Window, IDisposable
         set => SetValue(CanPinProperty, value);
     }
 
-    public static readonly StyledProperty<bool> CanMaximizeProperty =
-        AvaloniaProperty.Register<SukiWindow, bool>(nameof(CanMaximize), defaultValue: true);
-
-    /// <summary>
-    /// Gets or sets a value indicating whether the window can be maximized.
-    /// </summary>
-    public bool CanMaximize
-    {
-        get => GetValue(CanMaximizeProperty);
-        set => SetValue(CanMaximizeProperty, value);
-    }
 
     public static readonly StyledProperty<bool> CanMoveProperty =
         AvaloniaProperty.Register<SukiWindow, bool>(nameof(CanMove), defaultValue: true);
@@ -448,61 +506,88 @@ public class SukiWindow : Window, IDisposable
         set => SetValue(BackgroundTransitionTimeProperty, value);
     }
 
-        public static readonly StyledProperty<bool> BackgroundForceSoftwareRenderingProperty =
-            SukiMainHost.BackgroundForceSoftwareRenderingProperty.AddOwner<SukiWindow>();
-    
-        /// <summary>
-        /// Forces the background of the window to utilise software rendering.
-        /// This prevents use of any advanced effects or animations and provides only a flat background colour that changes with the theme.
-        /// </summary>
-        public bool BackgroundForceSoftwareRendering
-        {
-            get => GetValue(BackgroundForceSoftwareRenderingProperty);
-            set => SetValue(BackgroundForceSoftwareRenderingProperty, value);
-        }
-    
-        public static readonly StyledProperty<Control?> BackgroundContentProperty =
-            SukiMainHost.BackgroundContentProperty.AddOwner<SukiWindow>();
+    public static readonly StyledProperty<bool> BackgroundForceSoftwareRenderingProperty =
+        SukiMainHost.BackgroundForceSoftwareRenderingProperty.AddOwner<SukiWindow>();
 
-        /// <inheritdoc cref="SukiMainHost.BackgroundContent"/>
-        public Control? BackgroundContent
-        {
-            get => GetValue(BackgroundContentProperty);
-            set => SetValue(BackgroundContentProperty, value);
-        }
+    /// <summary>
+    /// Forces the background of the window to utilise software rendering.
+    /// This prevents use of any advanced effects or animations and provides only a flat background colour that changes with the theme.
+    /// </summary>
+    public bool BackgroundForceSoftwareRendering
+    {
+        get => GetValue(BackgroundForceSoftwareRenderingProperty);
+        set => SetValue(BackgroundForceSoftwareRenderingProperty, value);
+    }
 
-        public static readonly StyledProperty<Avalonia.Media.IImage?> BackgroundImageProperty =
-            SukiMainHost.BackgroundImageProperty.AddOwner<SukiWindow>();
-    
-        /// <inheritdoc cref="SukiMainHost.BackgroundImage"/>
-        public Avalonia.Media.IImage? BackgroundImage
-        {
-            get => GetValue(BackgroundImageProperty);
-            set => SetValue(BackgroundImageProperty, value);
-        }
-    
-        public static readonly StyledProperty<Avalonia.Media.Stretch> BackgroundImageStretchProperty =
-            SukiMainHost.BackgroundImageStretchProperty.AddOwner<SukiWindow>();
-    
-        /// <inheritdoc cref="SukiMainHost.BackgroundImageStretch"/>
-        public Avalonia.Media.Stretch BackgroundImageStretch
-        {
-            get => GetValue(BackgroundImageStretchProperty);
-            set => SetValue(BackgroundImageStretchProperty, value);
-        }
-    
-        public static readonly StyledProperty<double> BackgroundImageOpacityProperty =
-            SukiMainHost.BackgroundImageOpacityProperty.AddOwner<SukiWindow>();
-    
-        /// <inheritdoc cref="SukiMainHost.BackgroundImageOpacity"/>
-        public double BackgroundImageOpacity
-        {
-            get => GetValue(BackgroundImageOpacityProperty);
-            set => SetValue(BackgroundImageOpacityProperty, value);
-        }
-    
-        public static readonly StyledProperty<Avalonia.Controls.Controls> RightWindowTitleBarControlsProperty =
+    public static readonly StyledProperty<Control?> BackgroundContentProperty =
+        SukiMainHost.BackgroundContentProperty.AddOwner<SukiWindow>();
+
+    /// <inheritdoc cref="SukiMainHost.BackgroundContent"/>
+    public Control? BackgroundContent
+    {
+        get => GetValue(BackgroundContentProperty);
+        set => SetValue(BackgroundContentProperty, value);
+    }
+
+    public static readonly StyledProperty<IImage?> BackgroundImageProperty =
+        SukiMainHost.BackgroundImageProperty.AddOwner<SukiWindow>();
+
+    /// <inheritdoc cref="SukiMainHost.BackgroundImage"/>
+    public IImage? BackgroundImage
+    {
+        get => GetValue(BackgroundImageProperty);
+        set => SetValue(BackgroundImageProperty, value);
+    }
+
+    public static readonly StyledProperty<Stretch> BackgroundImageStretchProperty =
+        SukiMainHost.BackgroundImageStretchProperty.AddOwner<SukiWindow>();
+
+    /// <inheritdoc cref="SukiMainHost.BackgroundImageStretch"/>
+    public Stretch BackgroundImageStretch
+    {
+        get => GetValue(BackgroundImageStretchProperty);
+        set => SetValue(BackgroundImageStretchProperty, value);
+    }
+
+    public static readonly StyledProperty<double> BackgroundImageOpacityProperty =
+        SukiMainHost.BackgroundImageOpacityProperty.AddOwner<SukiWindow>();
+
+    /// <inheritdoc cref="SukiMainHost.BackgroundImageOpacity"/>
+    public double BackgroundImageOpacity
+    {
+        get => GetValue(BackgroundImageOpacityProperty);
+        set => SetValue(BackgroundImageOpacityProperty, value);
+    }
+
+    public static readonly StyledProperty<double> RenderScaleXProperty =
+        SukiMainHost.RenderScaleXProperty.AddOwner<SukiWindow>(
+            new StyledPropertyMetadata<double>(1.0, coerce: SukiMainHost.CoerceRenderScale));
+
+    /// <summary>
+    /// Gets or sets the horizontal scale factor for rendering.
+    /// </summary>
+    public double RenderScaleX
+    {
+        get => GetValue(RenderScaleXProperty);
+        set => SetValue(RenderScaleXProperty, value);
+    }
+
+    public static readonly StyledProperty<double> RenderScaleYProperty =
+        SukiMainHost.RenderScaleYProperty.AddOwner<SukiWindow>(
+            new StyledPropertyMetadata<double>(1.0, coerce: SukiMainHost.CoerceRenderScale));
+
+    /// <summary>
+    /// Gets or sets the vertical scale factor for rendering.
+    /// </summary>
+    public double RenderScaleY
+    {
+        get => GetValue(RenderScaleYProperty);
+        set => SetValue(RenderScaleYProperty, value);
+    }
+
+    public static readonly StyledProperty<Avalonia.Controls.Controls> RightWindowTitleBarControlsProperty =
         AvaloniaProperty.Register<SukiWindow, Avalonia.Controls.Controls>(nameof(RightWindowTitleBarControls));
+
 
     /// <summary>
     /// Controls that are displayed on the right side of the title bar,
@@ -513,6 +598,7 @@ public class SukiWindow : Window, IDisposable
         get => GetValue(RightWindowTitleBarControlsProperty);
         set => SetValue(RightWindowTitleBarControlsProperty, value);
     }
+
 
     public static readonly StyledProperty<Avalonia.Controls.Controls> HostsProperty =
         SukiMainHost.HostsProperty.AddOwner<SukiWindow>();
@@ -554,6 +640,7 @@ public class SukiWindow : Window, IDisposable
         RightWindowTitleBarControls = [];
         MenuItems = [];
         ScalingChanged += OnScalingChanged;
+        PositionChanged += OnWindowPositionChanged;
 
         _hideTitleBarTimer.Tick += HideTitleBarTimerOnTick;
         _showTitleBarTimer.Tick += ShowTitleBarTimerOnTick;
@@ -573,23 +660,46 @@ public class SukiWindow : Window, IDisposable
         {
             disposeAction.Invoke();
         }
+
         _disposeActions.Clear();
 
-        // save the initial values
-        _wasTitleBarVisibleBeforeFullScreen = IsTitleBarVisible;
+        if (WindowState != WindowState.FullScreen && !_isRestoringFromFullScreen)
+            _wasTitleBarVisibleBeforeFullScreen = IsTitleBarVisible;
 
         // Create handlers for buttons
-        if (e.NameScope.Find<GlassCard>("PART_TitleBarBackground") is { } titleBar)
+        _titleBarControl = e.NameScope.Find<LayoutTransformControl>("PART_TitleBar");
+        if (_titleBarControl is not null)
         {
-            titleBar.PointerPressed += OnTitleBarPointerPressed;
-            titleBar.PointerReleased += OnTitleBarPointerReleased;
-            titleBar.DoubleTapped += OnMaximizeButtonClicked;
-            _disposeActions.Add(() =>
+            var titleBarControl = _titleBarControl;
+            titleBarControl.IsVisible = IsTitleBarVisible;
+            UpdateTitleBarRole();
+
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             {
-                titleBar.PointerPressed -= OnTitleBarPointerPressed;
-                titleBar.PointerReleased -= OnTitleBarPointerReleased;
-                titleBar.DoubleTapped -= OnMaximizeButtonClicked;
-            });
+                titleBarControl.PointerPressed += OnTitleBarPointerPressed;
+                titleBarControl.PointerReleased += OnTitleBarPointerReleased;
+                titleBarControl.DoubleTapped += OnTitleBarDoubleTapped;
+                _disposeActions.Add(() =>
+                {
+                    titleBarControl.PointerPressed -= OnTitleBarPointerPressed;
+                    titleBarControl.PointerReleased -= OnTitleBarPointerReleased;
+                    titleBarControl.DoubleTapped -= OnTitleBarDoubleTapped;
+                });
+            }
+            else
+            {
+                titleBarControl.DoubleTapped += OnMacTitleBarDoubleTapped;
+                titleBarControl.AddHandler(
+                    PointerPressedEvent,
+                    OnMacTitleBarPointerPressed,
+                    RoutingStrategies.Tunnel,
+                    handledEventsToo: true);
+                _disposeActions.Add(() =>
+                {
+                    titleBarControl.DoubleTapped -= OnMacTitleBarDoubleTapped;
+                    titleBarControl.RemoveHandler(PointerPressedEvent, OnMacTitleBarPointerPressed);
+                });
+            }
         }
 
         if (e.NameScope.Find<ContentPresenter>("PART_Logo") is { } logo)
@@ -620,21 +730,19 @@ public class SukiWindow : Window, IDisposable
         {
             maximize.Click += OnMaximizeButtonClicked;
             _disposeActions.Add(() => maximize.Click -= OnMaximizeButtonClicked);
-            EnableWindowsSnapLayout(maximize);
         }
 
         if (e.NameScope.Find<Button>("PART_CloseButton") is { } close)
         {
-            if (OperatingSystem.IsMacOS() &&
-                e.NameScope.Find<StackPanel>("PART_StandardWindowControls") is { } controls &&
-                controls.Children.IndexOf(close) is > 0 and var closeIndex)
-            {
-                controls.Children.Move(closeIndex, 0);
-            }
-
             close.Click += OnCloseButtonClicked;
             _disposeActions.Add(() => close.Click -= OnCloseButtonClicked);
         }
+
+        _windowControls = e.NameScope.Find<StackPanel>("PART_WindowControls");
+        _customWindowTitleBarControls = e.NameScope.Find<ItemsControl>("PART_CustomWindowTitleBarControls");
+        _macWindowTitleBarControlsHost = e.NameScope.Find<ContentControl>("PART_MacWindowTitleBarControlsHost");
+        _originalWindowControlOrder = _windowControls?.Children.ToList();
+        ConfigureWindowChrome();
 
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
         {
@@ -642,6 +750,7 @@ public class SukiWindow : Window, IDisposable
             {
                 AddResizeGripForLinux(rootPanel);
             }
+
             if (RootCornerRadius == default)
             {
                 RootCornerRadius = new CornerRadius(10);
@@ -649,20 +758,175 @@ public class SukiWindow : Window, IDisposable
         }
     }
 
-    /// <inheritdoc />
-    protected override void OnLoaded(RoutedEventArgs e)
+    private void ConfigureWindowChrome()
     {
-        base.OnLoaded(e);
+        var controls = _windowControls;
+        if (controls is null)
+            return;
+
+        var isMacOS = WindowChromeMode == WindowChromeStyle.MacOS ||
+                      (WindowChromeMode == WindowChromeStyle.Auto && OperatingSystem.IsMacOS());
+        PseudoClasses.Set(":macos", isMacOS);
+        ConfigureWindowControlLayout(controls, isMacOS);
+        ConfigureCustomWindowControls(controls, isMacOS);
+        if (!isMacOS)
+            RestoreWindowControlOrder(controls);
+
+        var buttons = controls.Children.OfType<Button>().ToList();
+        foreach (var button in buttons)
+        {
+            button.Classes.Set("MacOSWindowControl", isMacOS);
+            button.Classes.Set("MacOSClose", isMacOS && button.Name == CloseButtonName);
+            button.Classes.Set("MacOSMinimize", isMacOS && button.Name == MinimizeButtonName);
+            button.Classes.Set("MacOSFullScreen", isMacOS && button.Name == FullScreenButtonName);
+        }
+        if (isMacOS)
+            ReorderMacOSWindowControls(controls, buttons);
+    }
+
+    private static void ConfigureWindowControlLayout(StackPanel controls, bool isMacOS)
+    {
+        DockPanel.SetDock(controls, isMacOS ? Dock.Left : Dock.Right);
+        controls.Margin = isMacOS ? new Thickness(4, 0, 0, 0) : new Thickness(0);
+        controls.Spacing = isMacOS ? 9 : 7;
+    }
+
+    private void ConfigureCustomWindowControls(StackPanel controls, bool isMacOS)
+    {
+        var customControls = _customWindowTitleBarControls;
+        var macControlsHost = _macWindowTitleBarControlsHost;
+        if (customControls is null || macControlsHost is null)
+            return;
+
+        if (isMacOS)
+        {
+            controls.Children.Remove(customControls);
+            macControlsHost.Content = customControls;
+            macControlsHost.IsVisible = true;
+        }
+        else
+        {
+            if (ReferenceEquals(macControlsHost.Content, customControls))
+            {
+                macControlsHost.Content = null;
+            }
+
+            if (!controls.Children.Contains(customControls))
+            {
+                controls.Children.Add(customControls);
+            }
+
+            macControlsHost.IsVisible = false;
+        }
+    }
+
+    private void RestoreWindowControlOrder(StackPanel controls)
+    {
+        if (_originalWindowControlOrder is null)
+            return;
+
+        for (var index = 0; index < _originalWindowControlOrder.Count; index++)
+        {
+            var control = _originalWindowControlOrder[index];
+            var currentIndex = controls.Children.IndexOf(control);
+            if (currentIndex == index)
+                continue;
+
+            if (currentIndex >= 0)
+            {
+                controls.Children.RemoveAt(currentIndex);
+            }
+
+            controls.Children.Insert(index, control);
+        }
+    }
+
+    private static void ReorderMacOSWindowControls(StackPanel controls, IReadOnlyList<Button> buttons)
+    {
+        foreach (var buttonName in new[] { CloseButtonName, MinimizeButtonName, FullScreenButtonName, PinButtonName })
+        {
+            var button = buttons.FirstOrDefault(candidate => candidate.Name == buttonName);
+            if (button is not null)
+            {
+                controls.Children.Remove(button);
+                controls.Children.Add(button);
+            }
+        }
+    }
+
+    private void RestorePreFullScreenBounds()
+    {
+        var size = _preFullScreenSize;
+        var position = _preFullScreenPosition;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isDisposed && WindowState == WindowState.Normal && size is { } restoredSize)
+            {
+                SetCurrentValue(WidthProperty, restoredSize.Width);
+                SetCurrentValue(HeightProperty, restoredSize.Height);
+                if (position is { } restoredPosition)
+                {
+                    Position = restoredPosition;
+                }
+            }
+
+            _preFullScreenSize = null;
+            _preFullScreenPosition = null;
+        }, DispatcherPriority.Background);
+    }
+
+    /// <inheritdoc />
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
 
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop)
             return;
+
         if (desktop.MainWindow is SukiWindow window && window != this)
         {
             Icon ??= window.Icon;
+
             // This would be nice to do, but obviously LogoContent is a control and you can't attach it twice.
-            // if (LogoContent is null) LogoContent = s.LogoContent;
+            LogoContent ??= window.LogoContent switch
+            {
+                // Instead lets replicate the LogoContent control
+                Image image => new Image()
+                {
+                    MinWidth = image.MinWidth,
+                    MinHeight = image.MinHeight,
+                    MaxWidth = image.MaxWidth,
+                    MaxHeight = image.MaxHeight,
+                    Width = image.Width,
+                    Height = image.Height,
+                    Margin = image.Margin,
+                    Opacity = image.Opacity,
+                    Source = image.Source,
+                    Stretch = image.Stretch,
+                    StretchDirection = image.StretchDirection,
+                    BlendMode = image.BlendMode,
+                },
+                PathIcon pathIcon => new PathIcon()
+                {
+                    MinWidth = pathIcon.MinWidth,
+                    MinHeight = pathIcon.MinHeight,
+                    MaxWidth = pathIcon.MaxWidth,
+                    MaxHeight = pathIcon.MaxHeight,
+                    Width = pathIcon.Width,
+                    Height = pathIcon.Height,
+                    Opacity = pathIcon.Opacity,
+                    Padding = pathIcon.Padding,
+                    Background = pathIcon.Background,
+                    Foreground = pathIcon.Foreground,
+                    BorderBrush = pathIcon.BorderBrush,
+                    BorderThickness = pathIcon.BorderThickness,
+                    Data = pathIcon.Data,
+                },
+                _ => LogoContent
+            };
         }
     }
+
 
     /// <inheritdoc />
     protected override void OnClosed(EventArgs e)
@@ -674,8 +938,6 @@ public class SukiWindow : Window, IDisposable
     /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
-        base.OnPropertyChanged(change);
-
         if (change.Property == MaxWidthScreenRatioProperty)
         {
             this.ConstrainMaxSizeToScreenRatio(MaxWidthScreenRatio, double.NaN);
@@ -686,29 +948,85 @@ public class SukiWindow : Window, IDisposable
         }
         else if (change.Property == WindowStateProperty)
         {
-            if (change.OldValue is not WindowState oldWindowState
-                || change.NewValue is not WindowState newWindowState) return;
+            if (change.OldValue is WindowState oldWindowState
+                && change.NewValue is WindowState newWindowState)
+            {
+                OnWindowStateChanged(oldWindowState, newWindowState);
+            }
+        }
+        else if (change.Property == CanMoveProperty)
+        {
+            UpdateTitleBarRole();
+        }
+        else if (change.Property == WindowChromeModeProperty)
+        {
+            ConfigureWindowChrome();
+        }
+        else if (change.Property == IsTitleBarVisibleProperty)
+        {
+            if (_titleBarControl is not null && !_isDisposed)
+            {
+                var isTitleBarVisible = change.GetNewValue<bool>();
 
-            OnWindowStateChanged(oldWindowState, newWindowState);
+                if (TitleBarAnimationEnabled)
+                {
+                    // Animations use FillMode.Forward, so an in-flight one must be cancelled or it pins the final value when it lands.
+                    _titleBarAnimationCancellation?.Cancel();
+                    _titleBarAnimationCancellation?.Dispose();
+                    _titleBarAnimationCancellation = new CancellationTokenSource();
+                    var cancellationToken = _titleBarAnimationCancellation.Token;
+
+                    TryGetResource("MediumAnimationDuration", ActualThemeVariant, out var result);
+
+                    var duration = result is TimeSpan ts ? ts : TimeSpan.FromMilliseconds(350);
+
+                    if (isTitleBarVisible)
+                    {
+                        _titleBarControl.IsVisible = true;
+                        _ = ObserveAnimationCancellationAsync(
+                            _titleBarControl.AnimateAsync(ScaleTransform.ScaleYProperty, 0d, 1d, duration,
+                                cancellationToken));
+                    }
+                    else
+                    {
+                        _titleBarControl.AnimateAsync(ScaleTransform.ScaleYProperty, 1d, 0d, duration,
+                                cancellationToken)
+                            .ContinueWith(task =>
+                            {
+                                Dispatcher.UIThread.Post(() =>
+                                {
+                                    if (!cancellationToken.IsCancellationRequested && !IsTitleBarVisible &&
+                                        _titleBarControl is not null)
+                                        _titleBarControl.IsVisible = false;
+                                });
+                            });
+                    }
+                }
+                else
+                {
+                    _titleBarControl.IsVisible = isTitleBarVisible;
+                }
+            }
         }
         else if (change.Property == TitleBarVisibilityOnFullScreenProperty)
         {
             if (WindowState == WindowState.FullScreen)
             {
-                if (change.NewValue is not TitleBarVisibilityMode mode) return;
-
-                IsTitleBarVisible = mode switch
+                if (change.NewValue is TitleBarVisibilityMode mode)
                 {
-                    TitleBarVisibilityMode.Unchanged => _wasTitleBarVisibleBeforeFullScreen,
-                    TitleBarVisibilityMode.Visible => true,
-                    TitleBarVisibilityMode.Hidden or TitleBarVisibilityMode.AutoHidden => false,
-                    _ => IsTitleBarVisible
-                };
+                    SetCurrentValue(IsTitleBarVisibleProperty, mode switch
+                    {
+                        TitleBarVisibilityMode.Unchanged => _wasTitleBarVisibleBeforeFullScreen,
+                        TitleBarVisibilityMode.Visible => true,
+                        TitleBarVisibilityMode.Hidden or TitleBarVisibilityMode.AutoHidden => false,
+                        _ => IsTitleBarVisible
+                    });
 
-                PointerMoved -= AutoHideTitleBarOnPointerMoved;
-                if (mode == TitleBarVisibilityMode.AutoHidden)
-                {
-                    PointerMoved += AutoHideTitleBarOnPointerMoved;
+                    PointerMoved -= AutoHideTitleBarOnPointerMoved;
+                    if (mode == TitleBarVisibilityMode.AutoHidden)
+                    {
+                        PointerMoved += AutoHideTitleBarOnPointerMoved;
+                    }
                 }
             }
         }
@@ -719,6 +1037,19 @@ public class SukiWindow : Window, IDisposable
         else if (change.Property == TitleBarAutoShowDelayProperty)
         {
             _showTitleBarTimer.Interval = TimeSpan.FromMilliseconds(TitleBarAutoShowDelay);
+        }
+
+        base.OnPropertyChanged(change);
+    }
+
+    private static async Task ObserveAnimationCancellationAsync(Task animationTask)
+    {
+        try
+        {
+            await animationTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 
@@ -736,6 +1067,11 @@ public class SukiWindow : Window, IDisposable
         this.ConstrainMaxSizeToScreenRatio(MaxWidthScreenRatio, MaxHeightScreenRatio);
     }
 
+    private void OnWindowPositionChanged(object? sender, PixelPointEventArgs e)
+    {
+        this.ConstrainMaxSizeToScreenRatio(MaxWidthScreenRatio, MaxHeightScreenRatio);
+    }
+
     /// <summary>
     /// Occurs when the window newState changes.
     /// </summary>
@@ -743,6 +1079,7 @@ public class SukiWindow : Window, IDisposable
     /// <param name="newState"></param>
     private void OnWindowStateChanged(WindowState oldState, WindowState newState)
     {
+        UpdateTitleBarRole();
         PointerMoved -= AutoHideTitleBarOnPointerMoved;
         _showTitleBarTimer.Stop();
         _hideTitleBarTimer.Stop();
@@ -752,38 +1089,53 @@ public class SukiWindow : Window, IDisposable
             PreviousVisibleWindowState = oldState;
         }
 
+        if (newState == WindowState.FullScreen && !_isRestoringFromFullScreen && OperatingSystem.IsMacOS())
+        {
+            _preFullScreenSize = null;
+            _preFullScreenPosition = null;
+            var previousState = oldState == WindowState.Minimized ? PreviousVisibleWindowState : oldState;
+            if (previousState == WindowState.Normal)
+            {
+                _preFullScreenSize = new Size(Bounds.Width, Bounds.Height);
+                _preFullScreenPosition = Position;
+            }
+        }
+
+        // macOS reports leaving full screen as FullScreen -> Minimized -> Normal, and the window comes back sized to the full screen.
+        if (oldState == WindowState.FullScreen)
+        {
+            _isRestoringFromFullScreen = true;
+        }
+
+        if (_isRestoringFromFullScreen && newState is WindowState.Normal or WindowState.Maximized)
+        {
+            _isRestoringFromFullScreen = false;
+            if (OperatingSystem.IsMacOS())
+                RestorePreFullScreenBounds();
+            if (TitleBarVisibilityOnFullScreen != TitleBarVisibilityMode.Unchanged)
+            {
+                SetCurrentValue(IsTitleBarVisibleProperty, _wasTitleBarVisibleBeforeFullScreen);
+            }
+        }
+
         if (newState == WindowState.Minimized) return;
         if (newState == WindowState.FullScreen)
         {
-            _wasTitleBarVisibleBeforeFullScreen = IsTitleBarVisible;
+            if (!_isRestoringFromFullScreen)
+                _wasTitleBarVisibleBeforeFullScreen = IsTitleBarVisible;
             switch (TitleBarVisibilityOnFullScreen)
             {
                 case TitleBarVisibilityMode.Visible:
-                    IsTitleBarVisible = true;
+                    SetCurrentValue(IsTitleBarVisibleProperty, true);
                     break;
                 case TitleBarVisibilityMode.Hidden:
-                    IsTitleBarVisible = false;
+                    SetCurrentValue(IsTitleBarVisibleProperty, false);
                     break;
                 case TitleBarVisibilityMode.AutoHidden:
                     if (IsTitleBarVisible) _hideTitleBarTimer.Start();
                     PointerMoved += AutoHideTitleBarOnPointerMoved;
                     break;
             }
-        }
-        else if (oldState == WindowState.FullScreen)
-        {
-            // Restore window control capabilities from a state before the fullscreen
-            if (TitleBarVisibilityOnFullScreen != TitleBarVisibilityMode.Unchanged)
-            {
-                IsTitleBarVisible = _wasTitleBarVisibleBeforeFullScreen;
-            }
-        }
-
-        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) // only for windows platform
-        {
-            Margin = new Thickness(newState == WindowState.Maximized
-                ? 7
-                : 0);
         }
 
         this.ConstrainMaxSizeToScreenRatio(MaxWidthScreenRatio, MaxHeightScreenRatio);
@@ -839,11 +1191,96 @@ public class SukiWindow : Window, IDisposable
     /// <param name="args"></param>
     private void OnMaximizeButtonClicked(object? sender, RoutedEventArgs args)
     {
+        ToggleMaximizeOrZoom();
+    }
+
+    private void OnMacTitleBarDoubleTapped(object? sender, RoutedEventArgs args)
+    {
+        if (IsFromTitleBarUserElement(args.Source))
+        {
+            return;
+        }
+
+        if (_suppressMacTitleBarDoubleTapped)
+        {
+            _suppressMacTitleBarDoubleTapped = false;
+            return;
+        }
+
+        ToggleMaximizeOrZoom();
+    }
+
+    private void ToggleMaximizeOrZoom()
+    {
         var windowState = WindowState;
         if (!CanMaximize || windowState == WindowState.FullScreen) return;
+
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) &&
+            MacWindowNativeActions.TryToggleZoom(this, windowState == WindowState.Maximized))
+        {
+            return;
+        }
+
         WindowState = windowState == WindowState.Maximized
             ? WindowState.Normal
             : WindowState.Maximized;
+    }
+
+    private void OnMacTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ||
+            !e.Properties.IsLeftButtonPressed ||
+            IsFromTitleBarUserElement(e.Source))
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var position = e.GetPosition(this);
+        var deltaX = position.X - _lastMacTitleBarClickPosition.X;
+        var deltaY = position.Y - _lastMacTitleBarClickPosition.Y;
+        var clickDistanceSquared = deltaX * deltaX + deltaY * deltaY;
+        if (now - _lastMacTitleBarClickTime <= MacTitleBarDoubleClickInterval &&
+            clickDistanceSquared <= MacTitleBarDoubleClickMaxDistance * MacTitleBarDoubleClickMaxDistance)
+        {
+            _lastMacTitleBarClickTime = DateTime.MinValue;
+            _suppressMacTitleBarDoubleTapped = true;
+            e.Handled = true;
+            e.PreventGestureRecognition();
+            ToggleMaximizeOrZoom();
+            return;
+        }
+
+        _lastMacTitleBarClickTime = now;
+        _lastMacTitleBarClickPosition = position;
+        OnTitleBarPointerPressed(sender, e);
+    }
+
+    private bool IsFromTitleBarUserElement(object? source)
+    {
+        for (var visual = source as Visual;
+             visual is not null && visual != _titleBarControl;
+             visual = visual.GetVisualParent())
+        {
+            if (WindowDecorationProperties.GetElementRole(visual) is WindowDecorationsElementRole.User
+                or WindowDecorationsElementRole.MaximizeButton)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void UpdateTitleBarRole()
+    {
+        if (_titleBarControl is null) return;
+        // macOS handles dragging and double clicks in the pointer handlers. Elsewhere,
+        // a single inherited hit-test region leaves the user controls interactive.
+        var nativeDrag = CanMove && WindowState != WindowState.FullScreen && !OperatingSystem.IsMacOS();
+        WindowDecorationProperties.SetElementRole(_titleBarControl, nativeDrag
+            ? WindowDecorationsElementRole.TitleBar
+            : WindowDecorationsElementRole.User);
     }
 
     /// <summary>
@@ -865,7 +1302,7 @@ public class SukiWindow : Window, IDisposable
     {
         var position = e.GetPosition(this);
 
-        if (position.Y <= 3)
+        if (position.Y <= 10)
         {
             _hideTitleBarTimer.Stop();
             if (!IsTitleBarVisible)
@@ -886,24 +1323,36 @@ public class SukiWindow : Window, IDisposable
     /// <summary>
     /// Occurs when the title bar is clicked.
     /// </summary>
-    /// <param name="sender"></param>
-    /// <param name="e"></param>
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!CanMove || WindowState == WindowState.FullScreen)
+        if (!CanMove ||
+            WindowState == WindowState.FullScreen ||
+            !e.Properties.IsLeftButtonPressed ||
+            IsFromTitleBarUserElement(e.Source))
+        {
             return;
+        }
+
         BeginMoveDrag(e);
     }
 
+    private void OnTitleBarDoubleTapped(object? sender, RoutedEventArgs args)
+    {
+        if (IsFromTitleBarUserElement(args.Source))
+        {
+            return;
+        }
+
+        ToggleMaximizeOrZoom();
+    }
+
     /// <summary>
-    /// Occurs when the title bar is released
+    /// Occurs when the title bar is released.
     /// </summary>
-    /// <param name="sender"></param>
-    /// <param name="e"></param>
     private void OnTitleBarPointerReleased(object sender, PointerReleasedEventArgs e)
     {
-        // Ensure correct window max size if dropped on other screen/resolution while using max size ratio
-        if (!CanMove || e.InitialPressMouseButton != MouseButton.Left) return;
+        // Ensure correct window max size if dropped on other screen/resolution while using max size ratio.
+        if (!CanMove || e.InitialPressMouseButton != MouseButton.Left || IsFromTitleBarUserElement(e.Source)) return;
         this.ConstrainMaxSizeToScreenRatio(MaxWidthScreenRatio, MaxHeightScreenRatio);
     }
 
@@ -917,8 +1366,6 @@ public class SukiWindow : Window, IDisposable
     {
         if (!CanResize || WindowState != WindowState.Normal) return;
         if (sender is not Border border || border.Tag is not string edge) return;
-        if (VisualRoot is not Window window)
-            return;
 
         var windowEdge = edge switch
         {
@@ -933,102 +1380,32 @@ public class SukiWindow : Window, IDisposable
             _ => throw new ArgumentOutOfRangeException()
         };
 
-        window.BeginResizeDrag(windowEdge, e);
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+        {
+            var isWayland = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+            if (isWayland && WindowDecorations == WindowDecorations.None)
+                WindowDecorations = WindowDecorations.BorderOnly;
+        }
+
+        BeginResizeDrag(windowEdge, e);
         e.Handled = true;
     }
 
     private void HideTitleBarTimerOnTick(object sender, EventArgs e)
     {
         _hideTitleBarTimer.Stop();
-        IsTitleBarVisible = false;
+        SetCurrentValue(IsTitleBarVisibleProperty, false);
     }
 
     private void ShowTitleBarTimerOnTick(object sender, EventArgs e)
     {
         _showTitleBarTimer.Stop();
-        IsTitleBarVisible = true;
+        SetCurrentValue(IsTitleBarVisibleProperty, true);
     }
 
     #endregion
 
     #region Methods
-
-    private void EnableWindowsSnapLayout(Button maximize)
-    {
-        const int HTMAXBUTTON = 9;
-        const uint WM_NCHITTEST = 0x0084;
-        const uint WM_CAPTURECHANGED = 0x0215;
-
-        var pointerOnButton = false;
-        var pointerOverSetter = typeof(Button).GetProperty(nameof(IsPointerOver));
-        if (pointerOverSetter is null) throw new NullReferenceException($"Unable to find Button.{nameof(IsPointerOver)} property.");
-
-        nint ProcHookCallback(nint hWnd, uint msg, nint wParam, nint lParam, ref bool handled)
-        {
-            // The native hook can still receive messages while a template is being
-            // replaced or the window is closing. IsVisible remains true briefly after
-            // the button has left the visual tree, where PointToScreen would throw.
-            if (!maximize.IsVisible || TopLevel.GetTopLevel(maximize) is not { } buttonRoot ||
-                !ReferenceEquals(buttonRoot, this))
-                return 0;
-
-            if (msg == WM_NCHITTEST)
-            {
-                var point = new PixelPoint((short)(ToInt32(lParam) & 0xffff), (short)(ToInt32(lParam) >> 16));
-
-                var buttonSize = maximize.DesiredSize;
-
-                var buttonLeftTop = maximize.PointToScreen(FlowDirection == FlowDirection.LeftToRight
-                    ? new Point(buttonSize.Width, 0)
-                    : new Point(0, 0));
-
-                var x = (buttonLeftTop.X - point.X) / RenderScaling;
-                var y = (point.Y - buttonLeftTop.Y) / RenderScaling;
-
-                if (new Rect(default, buttonSize).Contains(new Point(x, y)))
-                {
-                    handled = true;
-
-                    if (pointerOnButton == false)
-                    {
-                        pointerOnButton = true;
-                        pointerOverSetter.SetValue(maximize, true);
-                    }
-
-                    return HTMAXBUTTON;
-                }
-                else
-                {
-                    if (pointerOnButton)
-                    {
-                        pointerOnButton = false;
-                        pointerOverSetter.SetValue(maximize, false);
-                    }
-                }
-            }
-            else if (msg == WM_CAPTURECHANGED)
-            {
-                if (pointerOnButton && CanMaximize)
-                {
-                    WindowState = WindowState == WindowState.Maximized
-                        ? WindowState.Normal
-                        : WindowState.Maximized;
-
-                    pointerOverSetter.SetValue(maximize, false);
-                }
-            }
-
-            return 0;
-        }
-
-        static int ToInt32(IntPtr ptr) => IntPtr.Size == 4 ? ptr.ToInt32() : (int)(ptr.ToInt64() & 0xffffffff);
-
-
-        var wndProcHookCallback = new Win32Properties.CustomWndProcHookCallback(ProcHookCallback);
-        Win32Properties.AddWndProcHookCallback(this, wndProcHookCallback);
-
-        _disposeActions.Add(() => Win32Properties.RemoveWndProcHookCallback(this, wndProcHookCallback));
-    }
 
     /// <summary>
     /// Adds resize grips to the window for Linux system.
@@ -1038,32 +1415,28 @@ public class SukiWindow : Window, IDisposable
     {
         var resizeBorders = new[]
         {
-            new
-            {
+            new {
                 Tag = "North",
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Cursor = StandardCursorType.SizeNorthSouth,
                 IsCorner = false
             },
-            new
-            {
+            new {
                 Tag = "South",
                 VerticalAlignment = VerticalAlignment.Bottom,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Cursor = StandardCursorType.SizeNorthSouth,
                 IsCorner = false
             },
-            new
-            {
+            new {
                 Tag = "West",
                 VerticalAlignment = VerticalAlignment.Stretch,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Cursor = StandardCursorType.SizeWestEast,
                 IsCorner = false
             },
-            new
-            {
+            new {
                 Tag = "East",
                 VerticalAlignment = VerticalAlignment.Stretch,
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -1071,32 +1444,28 @@ public class SukiWindow : Window, IDisposable
                 IsCorner = false
             },
 
-            new
-            {
+            new {
                 Tag = "NW",
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Cursor = StandardCursorType.TopLeftCorner,
                 IsCorner = true
             },
-            new
-            {
+            new {
                 Tag = "NE",
                 VerticalAlignment = VerticalAlignment.Top,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Cursor = StandardCursorType.TopRightCorner,
                 IsCorner = true
             },
-            new
-            {
+            new {
                 Tag = "SW",
                 VerticalAlignment = VerticalAlignment.Bottom,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 Cursor = StandardCursorType.BottomLeftCorner,
                 IsCorner = true
             },
-            new
-            {
+            new {
                 Tag = "SE",
                 VerticalAlignment = VerticalAlignment.Bottom,
                 HorizontalAlignment = HorizontalAlignment.Right,
@@ -1127,6 +1496,7 @@ public class SukiWindow : Window, IDisposable
                 {
                     border.Width = 6;
                 }
+
                 if (config.HorizontalAlignment == HorizontalAlignment.Stretch)
                 {
                     border.Height = 6;
@@ -1144,6 +1514,12 @@ public class SukiWindow : Window, IDisposable
     /// </summary>
     public void ToggleFullScreen()
     {
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) &&
+            MacWindowNativeActions.TryToggleFullScreen(this))
+        {
+            return;
+        }
+
         WindowState = WindowState == WindowState.FullScreen
             ? PreviousVisibleWindowState
             : WindowState.FullScreen;
@@ -1165,13 +1541,19 @@ public class SukiWindow : Window, IDisposable
 
         // Release all events
         ScalingChanged -= OnScalingChanged;
+        PositionChanged -= OnWindowPositionChanged;
         PointerMoved -= AutoHideTitleBarOnPointerMoved;
+        _titleBarAnimationCancellation?.Cancel();
+        _titleBarAnimationCancellation?.Dispose();
+        _titleBarAnimationCancellation = null;
         _hideTitleBarTimer.Tick -= HideTitleBarTimerOnTick;
         _showTitleBarTimer.Tick -= ShowTitleBarTimerOnTick;
         foreach (var disposeAction in _disposeActions)
         {
             disposeAction.Invoke();
         }
+
+        _disposeActions.Clear();
     }
 
     #endregion

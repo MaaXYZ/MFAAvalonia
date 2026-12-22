@@ -22,12 +22,13 @@ MFA 使用源码分支，不是官方 NuGet 包。2026-12-22 对照 `kikipoulet/
 - 动效：`SukiUI.ControlsAnimation.SukiAnimationTheme.Use(SukiAnimationProfile.Lite)`，可选 `Normal`、`Lite`、`Minimal`。只影响后续使用 Motion 的动画，不会接管 MFA 原有的过渡。
 - `VerticalStepper.Steps` 可绑定 `VerticalStepItem` 列表。`PropertyGrid` 只显示带 `[Category]` 的属性，支持 `[PropertyGridIgnore]` 和 `[PropertyGridOptions(nameof(选项源))]`。
 - `SukiSideMenu.UseCustomContent` 默认为 `false`，选择项提供 `PageContent`；设为 `true` 后，侧栏选中项与 `Content` 独立。`SukiDialog.BackgroundStyle` 默认 `Flat`，可选 `Blur`。
+- 窗口 `WindowChromeMode` 默认 `Auto`，可选 `Windows`、`MacOS`。`ShowTitle` 只控制内置标题文本，`IsTitleBarVisible` 控制整条标题栏。保留 `NonClientAreaContent`、`NonClientAreaContentIsHitTestVisible` 和 `RightWindowTitleBarControls`。`RenderScaleX` / `RenderScaleY` 默认为 1，背景、内容和窗口内的 Hosts 共用一次缩放，不额外套用 MFA 自身的 DPI 缩放。
 
 ## 同步边界
 
 | 上游改动 | MFA 兼容策略 |
 | --- | --- |
-| `SukiWindow` / `SukiMainHost`，原生 macOS 窗口操作、新窗框及缩放 | 保留 MFA 标题栏、窗口按钮、背景图、内容层和 Linux 拖拽区域。补窗口级 `PART_VisualLayerManager`，用于 Avalonia 12 的弹层回退。未迁移新窗框和整窗缩放。 |
+| `SukiWindow` / `SukiMainHost`，原生 macOS 窗口操作、新窗框及缩放 | 以同一上游提交的 `Controls/Suki/Windowing` 为基础重构。`WindowDecorationsTheme` 仅应用于 `SukiWindow`，避免 Avalonia 12 重复画标题和按钮，不覆盖普通窗口装饰。保留 MFA 自定义标题、置顶等交互、背景图层、全屏还原与 Linux 缩放边缘；Windows 最大化按钮使用 Avalonia 的 `MaximizeButton` 角色替代手写命中测试。 |
 | `SukiSideMenu` / `SettingsLayout` | 保留 `FooterMenuItems`、`FooterActionsContent`、`ClosePaneLength`、移动端选择逻辑和设置页窄屏顶部导航。合入自定义内容、筛选及模板重挂修正；不使用上游侧栏整套 Motion 模板。 |
 | `ComboBox` / `AutoCompleteBox` / `ListBox` | 使用本地模板，保留 `PART_SearchBox`、输入与滚轮控制、宽度限制及无缩放下拉；不强行套上游弹出动画。 |
 | `CheckBox` / `TabControl` / `GlassCard` | 默认保留 MFA 的勾选/三态部件、标签页布局和单边框；上游绘制勾选、滑动指示器及深色渐变边框按上述类名启用。 |
@@ -45,4 +46,4 @@ dotnet test MFAAvalonia.Background.Tests
 dotnet test MFAAvalonia.OptionDefaults.Tests
 ```
 
-`MFAAvalonia.Background.Tests/SukiCompatibilityTests.cs` 覆盖新旧模板共存、主题、导航、输入、弹窗及通知。设置 `MFAA_STYLE_EVIDENCE` 为输出目录可导出明暗主题、普通和自定义背景下的控件截图。原生窗框、GPU 模糊及 Android 触控仍需在目标系统实测。
+`MFAAvalonia.Background.Tests/SukiCompatibilityTests.cs` 覆盖新旧模板共存、主题、导航、输入、弹窗及通知。设置 `MFAA_STYLE_EVIDENCE` 为输出目录可导出明暗主题、普通和自定义背景下的控件截图。检查重复标题栏时应从 `SukiWindow` 的最外层视觉祖先检查，Avalonia 的装饰层与窗口是兄弟节点。原生窗框、GPU 模糊及 Android 触控仍需在目标系统实测。
