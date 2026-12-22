@@ -72,8 +72,21 @@ internal static class AndroidCurrentScreenOverlay
         lock (Sync)
         {
             LogEntries.Add(entry);
-            if (LogEntries.Count > MaxLogEntries)
-                LogEntries.RemoveRange(0, LogEntries.Count - MaxLogEntries);
+            // 上限按实例分别计算：逐实例重放日志时，后重放的实例不会挤掉其他实例的记录
+            var instanceCount = LogEntries.Count(existing => string.Equals(existing.InstanceId, entry.InstanceId,
+                StringComparison.Ordinal));
+            for (var i = 0; instanceCount > MaxLogEntries && i < LogEntries.Count;)
+            {
+                if (string.Equals(LogEntries[i].InstanceId, entry.InstanceId, StringComparison.Ordinal))
+                {
+                    LogEntries.RemoveAt(i);
+                    instanceCount--;
+                    continue;
+                }
+
+                i++;
+            }
+
             _logRevision++;
         }
     }
@@ -590,10 +603,14 @@ internal static class AndroidCurrentScreenOverlay
             && string.Equals(_renderedLogInstanceId, instanceId, StringComparison.Ordinal))
             return;
 
-        var entries = LogEntries
-            .Where(entry => string.Equals(instanceId, "multiple", StringComparison.Ordinal)
-                            || string.Equals(entry.InstanceId, instanceId, StringComparison.Ordinal))
-            .ToArray();
+        var multiple = string.Equals(instanceId, "multiple", StringComparison.Ordinal);
+        // 逐实例重放后各实例的记录不再按时间交错排列，multiple 模式下按日志产生时刻合并显示
+        //（稳定排序，同一时刻的记录保持事件顺序；Timestamp 是完整日期时间，跨零点也不会乱序）
+        var matching = LogEntries.Where(entry => multiple
+            || string.Equals(entry.InstanceId, instanceId, StringComparison.Ordinal));
+        if (multiple)
+            matching = matching.OrderBy(entry => entry.Timestamp);
+        var entries = matching.ToArray();
         _logList.RemoveAllViews();
         if (entries.Length == 0)
         {

@@ -63,6 +63,7 @@ public partial class MFATask : ObservableObject
             var taskName = LanguageHelper.GetLocalizedString(Name);
             OwnerViewModel?.AddLogByKey(
                 LangKeys.TaskFailedWithName,
+                UiLogLevel.Error,
                 Brushes.OrangeRed,
                 changeColor: false,
                 transformKey: true,

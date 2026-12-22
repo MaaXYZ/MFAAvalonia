@@ -124,6 +124,7 @@ public static class ConfigurationKeys
     public const string ShouldMinimizeToTray = "ShouldMinimizeToTray";
     public const string EnableShowIcon = "EnableShowIcon";
     public const string EnableToastNotification = "EnableToastNotification";
+    public const string MinLogLevel = "MinLogLevel";
 
     public const string OtherColorTheme = "OtherColorTheme";
     public const string BackgroundStyle = "BackgroundStyle";

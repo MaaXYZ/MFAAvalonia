@@ -161,9 +161,11 @@ public class HotkeyIpcServer : IDisposable
 
                 if (string.IsNullOrEmpty(line)) break;
 
-                LoggerHelper.Debug($"热键 IPC 服务端收到消息：{line}");
                 var msg = HotkeyMessage.Deserialize(line);
                 if (msg == null) continue;
+
+                // 只记录消息类型：调试模式下 Debug 日志会写入文件，不落盘原始协议内容
+                LoggerHelper.Debug($"热键 IPC 服务端收到消息：{msg.Type}");
 
                 switch (msg.Type)
                 {

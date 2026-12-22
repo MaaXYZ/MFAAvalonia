@@ -2364,6 +2364,9 @@
       <value>日誌導出分卷</value>
   </data>
  
+  <data name="MinLogLevelTitle" xml:space="preserve"><value>最低顯示日誌等級</value></data>
+  <data name="MinLogLevelDescription" xml:space="preserve"><value>過濾介面日誌面板顯示的最低等級（除錯模式開啟時自動包含 Debug）。該過濾只影響面板顯示，不會額外刪除檔案中的記錄；Debug 與 Trace 記錄仍只在除錯模式下寫入日誌檔案</value></data>
+  <data name="LogLevelFollowDefault" xml:space="preserve"><value>跟隨預設</value></data>
 </root>
 
 

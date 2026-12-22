@@ -75,6 +75,38 @@ public class MaaProcessor
     private const int MaxLogCount = 150;
     private const int LogCleanupBatchSize = 30;
     public DisposableObservableCollection<LogItemViewModel> LogItemViewModels { get; } = new();
+    private readonly List<LogEntryRecord> _logHistory = [];
+    // LogItemViewModels 中的日志项与 _logHistory 中 ViewModel 不为空的记录一一对应且顺序一致
+
+    public readonly record struct ParsedLogEntry(
+        bool MatchedPrefix,
+        UiLogLevel Level,
+        string CleanContent,
+        IBrush Brush,
+        IBrush BackgroundBrush,
+        bool LockColor);
+
+    private sealed record LogEntryRecord(
+        UiLogLevel Level,
+        string Content,
+        string Time,
+        IBrush Brush,
+        IBrush BackgroundBrush,
+        string Weight,
+        bool ChangeColor,
+        bool ShowTime,
+        bool UseMarkdown,
+        bool UseKey,
+        bool TransformKey,
+        string[]? FormatArgsKeys,
+        long Timestamp)
+    {
+        /// <summary>
+        /// 该记录当前在面板中显示的日志项；为 null 表示未显示。
+        /// 仍在显示的记录不会被历史淘汰，这样同一阈值下按历史重建可见列表前后的内容一致。
+        /// </summary>
+        public LogItemViewModel? ViewModel { get; set; }
+    }
 
     public const string INFO = "info:";
     public static readonly string[] ERROR = ["err:", "error:"];
@@ -86,11 +118,12 @@ public class MaaProcessor
 
     public void ClearLogs()
     {
+        _logHistory.Clear();
         LogItemViewModels.Clear();
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
     }
 
-    private void PublishPlatformLog(LogItemViewModel log)
+    private void PublishPlatformLog(LogEntryRecord record, LogItemViewModel log)
     {
         static uint ToArgb(IBrush? brush, uint fallback)
         {
@@ -107,7 +140,8 @@ public class MaaProcessor
             log.UseMarkdown,
             log.ShowTime,
             ToArgb(log.Color, 0xffffffff),
-            ToArgb(log.BackgroundColor, 0x00000000)));
+            ToArgb(log.BackgroundColor, 0x00000000),
+            record.Timestamp));
     }
 
     private IDisposable BeginInstanceLogScope(string operation, string source = "Runtime")
@@ -121,19 +155,183 @@ public class MaaProcessor
 
     private void TrimExcessLogs()
     {
-        if (LogItemViewModels.Count <= MaxLogCount) return;
-
-        var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
-        LogItemViewModels.RemoveRange(0, removeCount);
-
-        try
+        if (LogItemViewModels.Count > MaxLogCount)
         {
-            FontService.Instance.ClearFontCache();
-            LoggerHelper.Info("[内存优化] 已清理字体缓存");
+            var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
+            RemoveOldestDisplayedLogs(removeCount);
+
+            try
+            {
+                FontService.Instance.ClearFontCache();
+                LoggerHelper.Info("[内存优化] 已清理字体缓存");
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Warning($"清理字体缓存失败: {ex.Message}");
+            }
         }
-        catch (Exception ex)
+
+        // 低于显示等级的隐藏记录单独占用一份配额：面板占满时它们仍有保留空间，降低显示等级后可以找回
+        var hiddenCount = _logHistory.Count - LogItemViewModels.Count;
+        if (hiddenCount <= MaxLogCount) return;
+
+        // 超出的部分连同一批最旧的隐藏记录一起淘汰，避免每来一条就淘汰一次
+        var historyRemoveCount = hiddenCount - MaxLogCount + LogCleanupBatchSize;
+        for (var i = 0; i < _logHistory.Count && historyRemoveCount > 0;)
         {
-            LoggerHelper.Warning($"清理字体缓存失败: {ex.Message}");
+            if (_logHistory[i].ViewModel != null)
+            {
+                i++;
+                continue;
+            }
+
+            _logHistory.RemoveAt(i);
+            historyRemoveCount--;
+        }
+    }
+
+    /// <summary>
+    /// 从面板和历史中移除最旧的 <paramref name="count"/> 条已显示记录。
+    /// 移出面板的记录不再保留在历史里，否则降低显示等级后它们会重新出现。
+    /// </summary>
+    private void RemoveOldestDisplayedLogs(int count)
+    {
+        // 面板中的日志项与历史中的已显示记录顺序一致，最旧的 count 条即历史中靠前的 count 条已显示记录
+        for (int i = 0, removed = 0; i < _logHistory.Count && removed < count;)
+        {
+            if (_logHistory[i].ViewModel == null)
+            {
+                i++;
+                continue;
+            }
+
+            _logHistory.RemoveAt(i);
+            removed++;
+        }
+
+        LogItemViewModels.RemoveRange(0, count);
+    }
+
+    public static UiLogLevel GetEffectiveMinLogLevel()
+    {
+        var userSetting = ConfigurationManager.Current.GetValue(
+            ConfigurationKeys.MinLogLevel,
+            UiLogLevelFilterSetting.FollowDefault,
+            UiLogLevelFilterSetting.FollowDefault,
+            new UniversalEnumConverter<UiLogLevelFilterSetting>());
+        var isDebugMode = Instances.IsResolved<ViewModels.Windows.RootViewModel>() && Instances.RootViewModel.IsDebugMode;
+        return UiLogLevelHelper.ResolveEffectiveMinLevel(userSetting, Interface?.DefaultLogLevel, isDebugMode);
+    }
+
+    public static void RefreshAllVisibleLogs()
+    {
+        DispatcherHelper.PostOnMainThread(() =>
+        {
+            foreach (var processor in Processors)
+            {
+                processor.RefreshVisibleLogs();
+            }
+        });
+    }
+
+    public void RefreshVisibleLogs()
+    {
+        var minLevel = GetEffectiveMinLogLevel();
+        // DisposableObservableCollection 在 Clear 时会释放其中的日志项，取消它们的事件订阅
+        LogItemViewModels.Clear();
+        foreach (var record in _logHistory)
+        {
+            record.ViewModel = null;
+        }
+
+        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
+
+        // 降低显示等级后符合条件的记录可能超过面板上限，此时只保留最新的 MaxLogCount 条
+        var shown = 0;
+        for (var i = _logHistory.Count - 1; i >= 0; i--)
+        {
+            if (!UiLogLevelHelper.ShouldDisplay(_logHistory[i].Level, minLevel))
+                continue;
+
+            if (++shown > MaxLogCount)
+                _logHistory.RemoveAt(i);
+        }
+
+        foreach (var record in _logHistory)
+        {
+            if (UiLogLevelHelper.ShouldDisplay(record.Level, minLevel))
+                ShowLogRecord(record);
+        }
+
+        // 提高显示等级后，原先显示的记录会转为隐藏记录，可能超出隐藏记录的配额
+        TrimExcessLogs();
+    }
+
+    private void ShowLogRecord(LogEntryRecord record)
+    {
+        var log = CreateLogItemViewModel(record);
+        record.ViewModel = log;
+        LogItemViewModels.Add(log);
+        PublishPlatformLog(record, log);
+    }
+
+    private static LogItemViewModel CreateLogItemViewModel(LogEntryRecord record)
+    {
+        var log = record.UseKey
+            ? new LogItemViewModel(
+                record.Content,
+                record.Brush,
+                record.Weight,
+                useKey: true,
+                dateFormat: "HH':'mm':'ss",
+                changeColor: record.ChangeColor,
+                showTime: record.ShowTime,
+                transformKey: record.TransformKey,
+                record.FormatArgsKeys ?? [])
+            : new LogItemViewModel(
+                record.Content,
+                record.Brush,
+                record.Weight,
+                "HH':'mm':'ss",
+                showTime: record.ShowTime,
+                changeColor: record.ChangeColor);
+
+        log.Time = record.Time;
+        log.BackgroundColor = record.BackgroundBrush;
+        log.UseMarkdown = record.UseMarkdown;
+        return log;
+    }
+
+    private void AppendLogRecord(LogEntryRecord record)
+    {
+        _logHistory.Add(record);
+        if (UiLogLevelHelper.ShouldDisplay(record.Level, GetEffectiveMinLogLevel()))
+            ShowLogRecord(record);
+
+        TrimExcessLogs();
+    }
+
+    private static void WriteRecordToFile(UiLogLevel level, string content, string operation = "MonitorLog")
+    {
+        var message = operation == "MonitorLog" ? $"[Record] {content}" : content;
+        switch (level)
+        {
+            case UiLogLevel.Trace:
+                LoggerHelper.Trace(message);
+                break;
+            case UiLogLevel.Debug:
+                LoggerHelper.Debug(message);
+                break;
+            case UiLogLevel.Warning:
+                LoggerHelper.Warning(message);
+                break;
+            case UiLogLevel.Error:
+            case UiLogLevel.Critical:
+                LoggerHelper.Error(message);
+                break;
+            default:
+                LoggerHelper.Info(message);
+                break;
         }
     }
 
@@ -250,28 +448,52 @@ public class MaaProcessor
         // });
     }
 
-    public static bool CheckShouldLog(string content)
+    /// <summary>
+    /// 按固定顺序逐层剥离日志前缀，后匹配到的前缀决定等级和颜色，例如 info:error:x 按 Error 处理。
+    /// trace/debug/success/warning/error 前缀使用固定颜色，此时 <see cref="ParsedLogEntry.LockColor"/> 为 true。
+    /// </summary>
+    public static ParsedLogEntry ParseLogEntry(string content, IBrush? defaultBrush = null)
     {
+        var brush = defaultBrush ?? Brushes.Black;
+        var backGroundBrush = Brushes.Transparent;
+        var level = UiLogLevel.Info;
+        var matchedPrefix = false;
+        var lockColor = false;
         const StringComparison comparison = StringComparison.Ordinal;
 
         if (content.StartsWith(TRACE, comparison))
         {
-            return true;
+            level = UiLogLevel.Trace;
+            brush = Brushes.MediumAquamarine;
+            content = content.Substring(TRACE.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(DEBUG, comparison))
         {
-            return true;
+            level = UiLogLevel.Debug;
+            brush = Brushes.DeepSkyBlue;
+            content = content.Substring(DEBUG.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(SUCCESS, comparison))
         {
-            return true;
+            level = UiLogLevel.Success;
+            brush = Brushes.LimeGreen;
+            content = content.Substring(SUCCESS.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(INFO, comparison))
         {
-            return true;
+            // info: 本身不指定颜色，剥离后继续匹配 warning:/error: 等前缀
+            level = UiLogLevel.Info;
+            content = content.Substring(INFO.Length).TrimStart();
+            matchedPrefix = true;
         }
 
         var warnPrefix = WARNING.FirstOrDefault(prefix =>
@@ -279,23 +501,56 @@ public class MaaProcessor
         );
         if (warnPrefix != null)
         {
-            return true;
+            level = UiLogLevel.Warning;
+            brush = Brushes.Orange;
+            content = content.Substring(warnPrefix.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         var errorPrefix = ERROR.FirstOrDefault(prefix =>
             !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison)
         );
-
         if (errorPrefix != null)
         {
-            return true;
+            level = UiLogLevel.Error;
+            brush = Brushes.OrangeRed;
+            content = content.Substring(errorPrefix.Length).TrimStart();
+            matchedPrefix = true;
+            lockColor = true;
         }
 
         if (content.StartsWith(CRITICAL, comparison))
         {
-            return true;
+            var color = DispatcherHelper.RunOnMainThread(() => MFAExtensions.FindSukiUiResource<Color>(
+                "SukiLightBorderBrush"
+            ));
+            brush = color != null
+                ? DispatcherHelper.RunOnMainThread(() => new SolidColorBrush(color.Value))
+                : Brushes.White;
+            backGroundBrush = Brushes.OrangeRed;
+            level = UiLogLevel.Critical;
+            content = content.Substring(CRITICAL.Length).TrimStart();
+            matchedPrefix = true;
         }
-        return false;
+
+        return new ParsedLogEntry(matchedPrefix, level, content, brush, backGroundBrush, lockColor);
+    }
+
+    /// <summary>
+    /// 判断文本是否带有受支持的日志前缀。只做字符串判断，不解析颜色：
+    /// 该方法会在 Agent 输出读取等后台线程上调用，不能同步等待 UI 线程。
+    /// </summary>
+    public static bool CheckShouldLog(string content)
+    {
+        const StringComparison comparison = StringComparison.Ordinal;
+        return content.StartsWith(TRACE, comparison)
+               || content.StartsWith(DEBUG, comparison)
+               || content.StartsWith(SUCCESS, comparison)
+               || content.StartsWith(INFO, comparison)
+               || WARNING.Any(prefix => !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison))
+               || ERROR.Any(prefix => !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison))
+               || content.StartsWith(CRITICAL, comparison);
     }
 
     public void AddLog(string content,
@@ -305,85 +560,45 @@ public class MaaProcessor
         bool showTime = true,
         bool useMarkdown = false)
     {
-        brush ??= Brushes.Black;
+        AddLog(content, UiLogLevel.Info, brush, weight, changeColor, showTime, useMarkdown);
+    }
 
-        var backGroundBrush = Brushes.Transparent;
-        const StringComparison comparison = StringComparison.Ordinal;
-
-        if (content.StartsWith(TRACE, comparison))
-        {
-            brush = Brushes.MediumAquamarine;
-            content = content.Substring(TRACE.Length).TrimStart();
+    /// <summary>
+    /// 按指定等级添加日志。文本自带 info: / error: 等前缀时以前缀的等级为准，否则使用 <paramref name="level"/>。
+    /// </summary>
+    public void AddLog(string content,
+        UiLogLevel level,
+        IBrush? brush,
+        string weight = "Regular",
+        bool changeColor = true,
+        bool showTime = true,
+        bool useMarkdown = false)
+    {
+        var parsed = ParseLogEntry(content, brush);
+        if (parsed.LockColor)
             changeColor = false;
-        }
 
-        if (content.StartsWith(DEBUG, comparison))
-        {
-            brush = Brushes.DeepSkyBlue;
-            content = content.Substring(DEBUG.Length).TrimStart();
-            changeColor = false;
-        }
-
-        if (content.StartsWith(SUCCESS, comparison))
-        {
-            brush = Brushes.LimeGreen;
-            content = content.Substring(SUCCESS.Length).TrimStart();
-            changeColor = false;
-        }
-
-        if (content.StartsWith(INFO, comparison))
-        {
-            content = content.Substring(INFO.Length).TrimStart();
-        }
-
-        var warnPrefix = WARNING.FirstOrDefault(prefix =>
-            !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison)
-        );
-        if (warnPrefix != null)
-        {
-            brush = Brushes.Orange;
-            content = content.Substring(warnPrefix.Length).TrimStart();
-            changeColor = false;
-        }
-
-        var errorPrefix = ERROR.FirstOrDefault(prefix =>
-            !string.IsNullOrEmpty(prefix) && content.StartsWith(prefix, comparison)
-        );
-
-        if (errorPrefix != null)
-        {
-            brush = Brushes.OrangeRed;
-            content = content.Substring(errorPrefix.Length).TrimStart();
-            changeColor = false;
-        }
-
-        if (content.StartsWith(CRITICAL, comparison))
-        {
-            var color = DispatcherHelper.RunOnMainThread(() => MFAExtensions.FindSukiUiResource<Color>(
-                "SukiLightBorderBrush"
-            ));
-            if (color != null)
-                brush = DispatcherHelper.RunOnMainThread(() => new SolidColorBrush(color.Value));
-            else
-                brush = Brushes.White;
-            backGroundBrush = Brushes.OrangeRed;
-            content = content.Substring(CRITICAL.Length).TrimStart();
-        }
+        var recordTime = DateTime.Now;
+        var record = new LogEntryRecord(
+            parsed.MatchedPrefix ? parsed.Level : level,
+            parsed.CleanContent,
+            recordTime.ToString("HH':'mm':'ss"),
+            parsed.Brush,
+            parsed.BackgroundBrush,
+            weight,
+            changeColor,
+            showTime,
+            useMarkdown,
+            UseKey: false,
+            TransformKey: true,
+            FormatArgsKeys: null,
+            Timestamp: recordTime.Ticks);
 
         DispatcherHelper.PostOnMainThread(() =>
         {
-            var log = new LogItemViewModel(content, brush, weight, "HH':'mm':'ss",
-                showTime: showTime, changeColor: changeColor)
-            {
-                BackgroundColor = backGroundBrush,
-                UseMarkdown = useMarkdown
-            };
-            LogItemViewModels.Add(log);
-            PublishPlatformLog(log);
+            AppendLogRecord(record);
             using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-            LoggerHelper.Info($"[Record] {content}");
-
-            TrimExcessLogs();
+            WriteRecordToFile(record.Level, parsed.CleanContent);
         });
     }
 
@@ -400,17 +615,40 @@ public class MaaProcessor
 
     public void AddLogByKey(string key, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
+        AddLogByKey(key, UiLogLevel.Info, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
+    /// <summary>
+    /// 按指定等级添加键值日志。失败类提示应传入 <see cref="UiLogLevel.Error"/>，避免最低显示等级较高时被过滤掉。
+    /// </summary>
+    public void AddLogByKey(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
         brush ??= Brushes.Black;
         Task.Run(() =>
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
-                var log = new LogItemViewModel(key, brush, "Regular", true, "HH':'mm':'ss", changeColor: changeColor, showTime: true, transformKey: transformKey, formatArgsKeys);
-                LogItemViewModels.Add(log);
-                PublishPlatformLog(log);
+                var recordTime = DateTime.Now;
+                var record = new LogEntryRecord(
+                    level,
+                    key,
+                    recordTime.ToString("HH':'mm':'ss"),
+                    brush,
+                    Brushes.Transparent,
+                    "Regular",
+                    changeColor,
+                    ShowTime: true,
+                    UseMarkdown: false,
+                    UseKey: true,
+                    TransformKey: transformKey,
+                    FormatArgsKeys: formatArgsKeys,
+                    Timestamp: recordTime.Ticks);
+
+                AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-                LoggerHelper.Info(log.Content);
-                TrimExcessLogs();
+                // 只为渲染写入文件的文本而创建，用完即释放，避免遗留事件订阅
+                using var fileLog = CreateLogItemViewModel(record);
+                WriteRecordToFile(level, fileLog.Content, "MonitorKeyLog");
             });
         });
     }
@@ -423,20 +661,40 @@ public class MaaProcessor
 
     public void AddMarkdown(string key, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
+        AddMarkdown(key, UiLogLevel.Info, brush, changeColor, transformKey, formatArgsKeys);
+    }
+
+    /// <summary>
+    /// 按指定等级添加 Markdown 日志，等级含义与 <see cref="AddLogByKey(string, UiLogLevel, IBrush?, bool, bool, string[])"/> 相同。
+    /// </summary>
+    public void AddMarkdown(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
+    {
         brush ??= Brushes.Black;
         Task.Run(() =>
         {
             DispatcherHelper.PostOnMainThread(() =>
             {
-                var log = new LogItemViewModel(key, brush, "Regular", true, "HH':'mm':'ss", changeColor: changeColor, showTime: true, transformKey: transformKey, formatArgsKeys)
-                {
-                    UseMarkdown = true
-                };
-                LogItemViewModels.Add(log);
-                PublishPlatformLog(log);
+                var recordTime = DateTime.Now;
+                var record = new LogEntryRecord(
+                    level,
+                    key,
+                    recordTime.ToString("HH':'mm':'ss"),
+                    brush,
+                    Brushes.Transparent,
+                    "Regular",
+                    changeColor,
+                    ShowTime: true,
+                    UseMarkdown: true,
+                    UseKey: true,
+                    TransformKey: transformKey,
+                    FormatArgsKeys: formatArgsKeys,
+                    Timestamp: recordTime.Ticks);
+
+                AppendLogRecord(record);
                 using var logScope = BeginInstanceLogScope("MonitorMarkdown", "Monitor");
-                LoggerHelper.Info(log.Content);
-                TrimExcessLogs();
+                // 只为渲染写入文件的文本而创建，用完即释放，避免遗留事件订阅
+                using var fileLog = CreateLogItemViewModel(record);
+                WriteRecordToFile(level, fileLog.Content, "MonitorMarkdown");
             });
         });
     }
@@ -551,6 +809,8 @@ public class MaaProcessor
             });
         }
 
+        // 实例不再使用，同时清除它在平台端（Android 悬浮面板）的日志，避免已删除实例的日志一直留着
+        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
         DispatcherHelper.RunOnMainThread(() => Processors.Remove(this));
         StopCommandThread();
     }
@@ -1459,7 +1719,7 @@ public class MaaProcessor
             _agentStarted = false;
         }
         LoggerHelper.Error("Agent 通道已断开，已取消当前任务队列。");
-        AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+        AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
         CancellationTokenSource?.SafeCancel();
         _emulatorCancellationTokenSource?.SafeCancel();
     }
@@ -2025,7 +2285,7 @@ public class MaaProcessor
         if (!AgentHelper.KillAllAgents(_agentContexts))
         {
             LoggerHelper.Warning("仍有 Agent 未退出，已中止主任务执行器初始化。");
-            AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+            AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
             return (null, false, false);
         }
 
@@ -2044,7 +2304,7 @@ public class MaaProcessor
         catch (Exception ex)
         {
             LoggerHelper.Error("执行 PI pretask 失败", ex);
-            AddLog($"pretask failed: {ex.Message}", Brushes.OrangeRed, changeColor: false);
+            AddLog($"pretask failed: {ex.Message}", UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
             return (null, true, false);
         }
         MaaResource? maaResource = null;
@@ -2066,7 +2326,7 @@ public class MaaProcessor
                 {
                     var message = $"资源完整性校验不匹配：expected={currentResource.Hash}, actual={actualHash}";
                     LoggerHelper.Warning(message);
-                    AddLog(message, Brushes.OrangeRed, changeColor: false);
+                    AddLog(message, UiLogLevel.Warning, Brushes.OrangeRed, changeColor: false);
                     ToastHelper.Warn(message);
                 }
             }
@@ -2093,7 +2353,7 @@ public class MaaProcessor
             }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
             {
                 HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
-                AddLog(LangKeys.LoadResourcesFailed.ToLocalization(), Brushes.OrangeRed, changeColor: false);
+                AddLog(LangKeys.LoadResourcesFailed.ToLocalization(), UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                 InvalidResource = true;
                 throw exception;
             });
@@ -2282,7 +2542,7 @@ public class MaaProcessor
                 }
                 catch (Exception ex)
                 {
-                    AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+                    AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                     LoggerHelper.Error($"启动 Agent 失败：reason={ex.Message}", ex);
                     var isNullReference = ex is NullReferenceException
                         || ex.Message.Contains("Object reference not set to an instance of an object.", StringComparison.OrdinalIgnoreCase);
@@ -3751,12 +4011,12 @@ public class MaaProcessor
         switch (elapsedMilliseconds)
         {
             case >= 800:
-                AddLogByKey(LangKeys.ScreencapErrorTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
+                AddLogByKey(LangKeys.ScreencapErrorTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
                     ScreenshotType());
                 break;
 
             case >= 400:
-                AddLogByKey(LangKeys.ScreencapWarningTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
+                AddLogByKey(LangKeys.ScreencapWarningTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, true, elapsedMilliseconds.ToString(),
                     ScreenshotType());
                 break;
 
@@ -3789,12 +4049,12 @@ public class MaaProcessor
         switch (avgElapsed)
         {
             case >= 800:
-                AddLogByKey(LangKeys.ScreencapErrorTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
+                AddLogByKey(LangKeys.ScreencapErrorTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
                     ScreenshotType());
                 break;
 
             case >= 400:
-                AddLogByKey(LangKeys.ScreencapWarningTip, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
+                AddLogByKey(LangKeys.ScreencapWarningTip, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"), false, false, avgElapsed.ToString(),
                     ScreenshotType());
                 break;
 
@@ -4092,7 +4352,7 @@ public class MaaProcessor
                 task.HasValidationError = true;
                 LoggerHelper.Warning($"任务选项无效，已跳过：{model?.Name}");
                 if (isSupported && (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null))
-                    AddLogByKey(LangKeys.TaskSkippedInvalidOptions, BrushHelper.ConvertToBrush("DarkGoldenrod"),
+                    AddLogByKey(LangKeys.TaskSkippedInvalidOptions, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"),
                         false, false, task.Name);
                 return false;
             }
@@ -4702,7 +4962,7 @@ public class MaaProcessor
         if (!enable) return false;
         token.ThrowIfCancellationRequested();
         if (showMessage)
-            AddLog(LangKeys.ConnectFailed.ToLocalization() + "\n" + logKey.ToLocalization(), (IBrush?)null);
+            AddLog(LangKeys.ConnectFailed.ToLocalization() + "\n" + logKey.ToLocalization(), UiLogLevel.Warning, (IBrush?)null);
         else
             ToastHelper.Info(LangKeys.ConnectFailed.ToLocalization(), logKey.ToLocalization());
         await action();
@@ -4732,7 +4992,7 @@ public class MaaProcessor
             LoggerHelper.Info("处理连接失败时发现令牌已取消，跳过 Stop 调用。");
             return;
         }
-        AddLogByKey(LangKeys.ConnectFailed, (IBrush?)null);
+        AddLogByKey(LangKeys.ConnectFailed, UiLogLevel.Error, (IBrush?)null);
         ViewModel?.SetConnected(false);
         var targetKey = controllerType switch
         {
@@ -5098,7 +5358,7 @@ public class MaaProcessor
         if (status == MFATask.MFATaskStatus.FAILED)
         {
             ToastHelper.Info(LangKeys.TaskFailed.ToLocalization());
-            AddLogByKey(LangKeys.TaskFailed, (IBrush?)null);
+            AddLogByKey(LangKeys.TaskFailed, UiLogLevel.Error, (IBrush?)null);
             ExternalNotificationHelper.ExternalNotificationAsync(BuildExternalNotificationMessage(false, runSummary));
 
             if (!onlyStart)
