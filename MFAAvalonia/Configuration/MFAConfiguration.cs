@@ -66,14 +66,25 @@ public partial class MFAConfiguration(string name, string fileName, Dictionary<s
             AppPaths.ConfigDirectory,
             $"{FileName}.json");
 
-        public void SetValue(string key, object? value)
-        {
-            if (Config == null || value == null) return;
-            // 移除配置切换时阻止 TaskItems 保存的逻辑
-            // 这会导致任务配置无法正确更新到新配置中
+    public void SetValue(string key, object? value)
+    {
+        if (Config == null || value == null) return;
+        // 移除配置切换时阻止 TaskItems 保存的逻辑
+        // 这会导致任务配置无法正确更新到新配置中
+        Config[key] = value;
+        SaveValues();
+    }
+
+    public void SetValues(IReadOnlyDictionary<string, object> values)
+    {
+        foreach (var (key, value) in values)
             Config[key] = value;
-            JsonHelper.SaveConfig(FileName, Config, new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false));
-        }
+
+        SaveValues();
+    }
+
+    private void SaveValues() =>
+        JsonHelper.SaveConfig(FileName, Config, new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false));
 
     public bool ContainsKey(string key) => Config.ContainsKey(key);
     public T GetValue<T>(string key, T defaultValue, List<T> whitelist)

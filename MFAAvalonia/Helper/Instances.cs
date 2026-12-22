@@ -224,7 +224,7 @@ public static partial class Instances
         {
             AppRuntime.ReleaseMutex();
             // 强制退出时，只做最基本的清理，避免卡住
-            TryBeforeClosed(true, false);
+            TryBeforeClosed(true, false, forceStop: true);
             Environment.Exit(0);
             return;
         }
@@ -400,14 +400,14 @@ public static partial class Instances
 
     public static void TryBeforeClosed() => TryBeforeClosed(false, true);
 
-    public static void TryBeforeClosed(bool noLog, bool stopTask)
+    public static void TryBeforeClosed(bool noLog, bool stopTask, bool forceStop = false)
     {
         if (OperatingSystem.IsAndroid())
             return;
 
         if (IsResolved<RootView>())
         {
-            RootView.BeforeClosed(noLog, stopTask);
+            RootView.BeforeClosed(noLog, stopTask, forceStop);
         }
     }
 

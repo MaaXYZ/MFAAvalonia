@@ -176,6 +176,7 @@
 
         <Style Selector="^:macos /template/ StackPanel#PART_StandardWindowControls">
             <Setter Property="DockPanel.Dock" Value="Left" />
+            <Setter Property="FlowDirection" Value="LeftToRight" />
             <Setter Property="Margin" Value="0,0,12,0" />
             <Setter Property="Spacing" Value="8" />
         </Style>
