@@ -147,6 +147,45 @@
             <Setter Property="Width" Value="9" />
             <Setter Property="Height" Value="9" />
         </Style>
+        <!-- 分组条上的分组按钮（标签栏上方那一行） -->
+        <Style Selector="Button.GroupChip">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="9,2" />
+            <Setter Property="MinHeight" Value="24" />
+            <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalContentAlignment="Center"
+                                          VerticalContentAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="Button.GroupChip:pointerover">
+            <Setter Property="Background" Value="{DynamicResource TabBarHoverBackground}" />
+        </Style>
+        <Style Selector="Button.GroupChip:pressed">
+            <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor50}" />
+        </Style>
+        <Style Selector="Button.GroupChip.active">
+            <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor}" />
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Button.GroupChip.active:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor}" />
+        </Style>
+        <Style Selector="Button.GroupChip.active TextBlock#GroupChipCount">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
         <!-- + 按钮 tooltip -->
         <Style Selector="controls|InstanceTabsControl /template/ Button#PART_AddItemButton">
             <Setter Property="ToolTip.Tip" Value="{markup:I18n {x:Static helper:LangKeys.InstanceAddTooltip}}" />
@@ -253,9 +292,57 @@
 
     </UserControl.Styles>
 
-    <Grid RowDefinitions="Auto,*">
-        <!-- Row 0: 标签栏 = [展开按钮(固定左)] [标签页+添加按钮] -->
-        <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
+    <Grid RowDefinitions="Auto,Auto,*">
+        <!-- Row 0: 分组条 = [全部] [各分组…] [未分组] [＋新建分组]；选哪个组，下面那排标签就只显示哪个组 -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource TabBarBackground}"
+                Padding="30,6,8,4">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <ItemsControl x:Name="GroupItems" ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="6" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="other:InstanceGroupViewModel">
+                            <Button Classes="GroupChip"
+                                    Classes.active="{Binding IsActive}"
+                                    AutomationProperties.Name="{Binding DisplayName}"
+                                    Command="{Binding $parent[UserControl].((other:InstanceTabBarViewModel)DataContext).SelectGroupCommand}"
+                                    CommandParameter="{Binding}"
+                                    ToolTip.Tip="{Binding DisplayName}">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" />
+                                    <TextBlock Name="GroupChipCount"
+                                               Text="{Binding Count}"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource SukiLowText}" />
+                                    <Ellipse Width="7" Height="7"
+                                             Fill="LimeGreen"
+                                             IsVisible="{Binding IsRunning}"
+                                             VerticalAlignment="Center"
+                                             Classes="PulseAnimation" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- 新建分组 -->
+                <Button Classes="GroupChip"
+                        MinWidth="26"
+                        Padding="7,2"
+                        AutomationProperties.Name="{Binding AddGroupToolTip}"
+                        Command="{Binding AddGroupCommand}"
+                        ToolTip.Tip="{Binding AddGroupToolTip}">
+                    <fluent:FluentIcon Icon="Add" IconSize="Size16" />
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <!-- Row 1: 标签栏 = [展开按钮(固定左)] [标签页+添加按钮] -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*">
             <Border Grid.ColumnSpan="2"
                     IsVisible="{Binding HasBackgroundImage, Source={x:Static helper:Instances.GuiSettingsUserControlModel}}"
                     Background="{DynamicResource ScenicChromeBackground}" />
@@ -281,7 +368,7 @@
             <controls:InstanceTabsControl Grid.Column="1"
                                           x:Name="TabsControl"
                                           Margin="0,4,0,0"
-                                          ItemsSource="{Binding Tabs}"
+                                          ItemsSource="{Binding VisibleTabs}"
                                           SelectedItem="{Binding ActiveTab, Mode=TwoWay}"
                                           AddItemCommand="{Binding AddInstanceCommand}"
                                           CloseItemCommand="{Binding CloseInstanceCommand}"
@@ -308,8 +395,8 @@
             </controls:InstanceTabsControl>
         </Grid>
 
-        <!-- Row 1: 内容区域 -->
-        <ContentControl Grid.Row="1"
+        <!-- Row 2: 内容区域 -->
+        <ContentControl Grid.Row="2"
                         Content="{Binding ActiveTab.View}"
                         Margin="0" />
         <!-- 新建实例菜单 Popup，PlacementTarget 由 code-behind 动态设为 PART_AddItemButton -->
