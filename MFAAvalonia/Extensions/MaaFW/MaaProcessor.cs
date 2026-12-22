@@ -2285,7 +2285,7 @@ public class MaaProcessor
         if (!AgentHelper.KillAllAgents(_agentContexts))
         {
             LoggerHelper.Warning("仍有 Agent 未退出，已中止主任务执行器初始化。");
-            AddLogByKey(LangKeys.AgentStartFailed, Brushes.OrangeRed, changeColor: false);
+            AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
             return (null, false, false);
         }
 
@@ -2304,7 +2304,7 @@ public class MaaProcessor
         catch (Exception ex)
         {
             LoggerHelper.Error("执行 PI pretask 失败", ex);
-            AddLog($"pretask failed: {ex.Message}", Brushes.OrangeRed, changeColor: false);
+            AddLog($"pretask failed: {ex.Message}", UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
             return (null, true, false);
         }
         MaaResource? maaResource = null;
@@ -2326,7 +2326,7 @@ public class MaaProcessor
                 {
                     var message = $"资源完整性校验不匹配：expected={currentResource.Hash}, actual={actualHash}";
                     LoggerHelper.Warning(message);
-                    AddLog(message, Brushes.OrangeRed, changeColor: false);
+                    AddLog(message, UiLogLevel.Warning, Brushes.OrangeRed, changeColor: false);
                     ToastHelper.Warn(message);
                 }
             }
@@ -2353,7 +2353,7 @@ public class MaaProcessor
             }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
             {
                 HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
-                AddLog(LangKeys.LoadResourcesFailed.ToLocalization(), Brushes.OrangeRed, changeColor: false);
+                AddLog(LangKeys.LoadResourcesFailed.ToLocalization(), UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                 InvalidResource = true;
                 throw exception;
             });
@@ -4309,7 +4309,7 @@ public class MaaProcessor
                 task.HasValidationError = true;
                 LoggerHelper.Warning($"任务选项无效，已跳过：{model?.Name}");
                 if (isSupported && (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null))
-                    AddLogByKey(LangKeys.TaskSkippedInvalidOptions, BrushHelper.ConvertToBrush("DarkGoldenrod"),
+                    AddLogByKey(LangKeys.TaskSkippedInvalidOptions, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"),
                         false, false, task.Name);
                 return false;
             }
@@ -4888,7 +4888,7 @@ public class MaaProcessor
         if (!enable) return false;
         token.ThrowIfCancellationRequested();
         if (showMessage)
-            AddLog(LangKeys.ConnectFailed.ToLocalization() + "\n" + logKey.ToLocalization(), (IBrush?)null);
+            AddLog(LangKeys.ConnectFailed.ToLocalization() + "\n" + logKey.ToLocalization(), UiLogLevel.Warning, (IBrush?)null);
         else
             ToastHelper.Info(LangKeys.ConnectFailed.ToLocalization(), logKey.ToLocalization());
         await action();
