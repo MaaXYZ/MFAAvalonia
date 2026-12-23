@@ -1884,13 +1884,13 @@
         <value>모두 선택 / 모두 선택 해제</value>
     </data>
     <data name="TutorialStepSelectAllDesc" xml:space="preserve">
-        <value>이 두 버튼으로 모든 작업을 한 번에 체크하거나 해제할 수 있습니다. 왼쪽이 '모두 선택', 오른쪽이 '모두 선택 해제'입니다.</value>
+        <value>작업 더보기에서 모든 작업을 선택하거나 선택 해제할 수 있습니다.</value>
     </data>
     <data name="TutorialStepAddTaskBtnTitle" xml:space="preserve">
         <value>작업 추가 및 초기화</value>
     </data>
     <data name="TutorialStepAddTaskBtnDesc" xml:space="preserve">
-        <value>'작업 추가' 버튼으로 목록에 새 작업을 추가하고, '작업 초기화' 버튼으로 작업 목록을 기본 상태로 되돌릴 수 있습니다.</value>
+        <value>더하기 버튼으로 작업을 추가합니다. 기본값이나 현재 프리셋으로 복원하려면 옆 메뉴에서 초기화를 선택하세요.</value>
     </data>
     <data name="TutorialStepResetTaskTitle" xml:space="preserve">
         <value>작업 시작</value>
@@ -2303,6 +2303,39 @@
   <data name="MinLogLevelTitle" xml:space="preserve"><value>최소 표시 로그 수준</value></data>
   <data name="MinLogLevelDescription" xml:space="preserve"><value>UI 로그 패널에 표시할 최소 로그 수준을 필터링합니다(디버그 모드에서는 자동으로 Debug를 포함합니다). 이 필터는 패널 표시에만 적용되며 이미 파일에 기록된 내용을 삭제하지 않습니다. Debug 및 Trace 기록은 여전히 디버그 모드에서만 로그 파일에 저장됩니다</value></data>
   <data name="LogLevelFollowDefault" xml:space="preserve"><value>기본값 따르기</value></data>
+    <data name="QueueChooseTask" xml:space="preserve">
+        <value>작업을 선택하여 설정 보기</value>
+    </data>
+    <data name="QueueNoOptions" xml:space="preserve">
+        <value>설정할 옵션이 없습니다</value>
+    </data>
+    <data name="QueueNoDescription" xml:space="preserve">
+        <value>작업 설명이 없습니다</value>
+    </data>
+    <data name="QueueNoLogs" xml:space="preserve">
+        <value>실행 로그가 여기에 표시됩니다</value>
+    </data>
+    <data name="QueueWaiting" xml:space="preserve">
+        <value>실행 대기 중</value>
+    </data>
+    <data name="QueueSkipped" xml:space="preserve">
+        <value>건너뜀</value>
+    </data>
+    <data name="QueueMoreActions" xml:space="preserve">
+        <value>작업 더보기</value>
+    </data>
+    <data name="DashboardCollapse" xml:space="preserve">
+        <value>카드 접기</value>
+    </data>
+    <data name="DashboardExpand" xml:space="preserve">
+        <value>카드 펼치기</value>
+    </data>
+    <data name="QueueEmptyTitle" xml:space="preserve">
+        <value>아직 작업이 없습니다</value>
+    </data>
+    <data name="QueueEmptyHint" xml:space="preserve">
+        <value>작업을 추가하고 실행할 항목을 선택하세요. 드래그하여 순서를 변경할 수 있습니다.</value>
+    </data>
 </root>
 
 

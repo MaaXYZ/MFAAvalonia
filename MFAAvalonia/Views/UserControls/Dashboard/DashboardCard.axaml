@@ -18,6 +18,28 @@
                 x:DataType="dashboard:DashboardCard">
 
     <ContentControl.Styles>
+        <Style Selector="dashboard|DashboardCard /template/ Button.DashboardAction">
+            <Setter Property="Opacity" Value="0.60" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+            <Setter Property="Width" Value="{DynamicResource DashboardActionSize}" />
+            <Setter Property="Height" Value="{DynamicResource DashboardActionSize}" />
+            <Setter Property="CornerRadius" Value="{DynamicResource DashboardControlRadius}" />
+            <Setter Property="Foreground" Value="{DynamicResource SukiLowText}" />
+        </Style>
+        <Style Selector="dashboard|DashboardCard:pointerover /template/ Button.DashboardAction,
+                         dashboard|DashboardCard:focus-within /template/ Button.DashboardAction,
+                         dashboard|DashboardCard[IsCollapsed=true] /template/ Button.DashboardAction,
+                         dashboard|DashboardCard[IsMaximized=true] /template/ Button.DashboardAction">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+        <Style Selector="dashboard|DashboardCard /template/ Button.DashboardAction:pointerover, dashboard|DashboardCard /template/ Button.DashboardAction:focus-visible">
+            <Setter Property="Foreground" Value="{DynamicResource SukiPrimaryColor}" />
+            <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor15}" />
+        </Style>
         <Style Selector="dashboard|DashboardCard /template/ Border#DragHandle:pointerover">
             <Setter Property="Cursor" Value="SizeAll" />
         </Style>
@@ -170,6 +192,7 @@
             <Setter Property="Template">
                 <ControlTemplate>
                     <suki:GlassCard x:Name="RootCard" Classes="ScenicPanel"
+                                    CornerRadius="{DynamicResource DashboardPanelRadius}"
                                     IsAnimated="False"
                                     Padding="0"
                                     Margin="5"
@@ -180,9 +203,9 @@
                             <Border x:Name="HeaderArea"
                                     Grid.Row="0"
                                     Background="Transparent"
-                                    MinHeight="36" MaxHeight="36"
-                                    Padding="12,6">
-                                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ClipToBounds="True">
+                                    Height="{DynamicResource DashboardHeaderHeight}"
+                                    Padding="{DynamicResource DashboardHeaderPadding}">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ClipToBounds="True">
                                     <Border x:Name="DragHandle"
                                             Grid.Column="0"
                                             Grid.ColumnSpan="2"
@@ -195,15 +218,15 @@
                                                       VerticalAlignment="Center"
                                                       IsVisible="{Binding TitleContent, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static converters:ObjectConverters.IsNotNull}}" />
 
-                                    <TextBlock Grid.Column="0"
-                                               x:Name="TitleText"
-                                               FontSize="11" IsHitTestVisible="False"
-                                               FontWeight="Bold"
-                                               Foreground="{DynamicResource SukiLowText}"
-                                               Margin="2,0,0,0"
-                                               VerticalAlignment="Center"
-                                               Text="{TemplateBinding Title}"
-                                               IsVisible="{Binding TitleContent, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static converters:ObjectConverters.IsNull}}" />
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6"
+                                                VerticalAlignment="Center" IsHitTestVisible="False"
+                                                IsVisible="{Binding TitleContent, RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static converters:ObjectConverters.IsNull}}">
+                                        <fluent:FluentIcon Icon="{TemplateBinding TitleIcon}" IconSize="Size16"
+                                                           Foreground="{DynamicResource SukiLowText}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="TitleText" Text="{TemplateBinding Title}"
+                                                   FontSize="{DynamicResource DashboardTitleSize}" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource SukiText}" VerticalAlignment="Center" />
+                                    </StackPanel>
 
                                     <!-- Actions (hidden when collapsed) -->
                                     <ScrollViewer Grid.Column="1"
@@ -218,11 +241,12 @@
                                                           VerticalAlignment="Center" />
                                     </ScrollViewer>
 
-                                    <Button Grid.Column="2"
+                                    <Border Grid.Column="2" Width="1" Height="14" Margin="6,0" Opacity="0.6"
+                                            Background="{DynamicResource SukiControlBorderBrush}"
+                                            IsVisible="{Binding !!DesiredSize.Width, ElementName=HeaderActionsPresenter}" />
+                                    <Button Grid.Column="3"
                                             x:Name="MaximizeButton"
-                                            Classes="BasicTight" Margin="4 4"
-                                            Foreground="{DynamicResource SukiPrimaryColor}"
-                                            CornerRadius="4" ClipToBounds="False"
+                                            Classes="BasicTight DashboardAction" Margin="1,0" Padding="0" ClipToBounds="False"
                                             HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Click="OnMaximizeButtonClick">
                                         <ToolTip.Tip>
@@ -255,13 +279,19 @@
 
                                     <!-- Collapse button (always visible, fixed to the right) -->
 
-                                    <Button Grid.Column="3"
+                                    <Button Grid.Column="4"
                                             x:Name="CollapseButton"
-                                            Classes="BasicTight" Margin="4 4"
-                                            Foreground="{DynamicResource SukiPrimaryColor}"
-                                            CornerRadius="4" ClipToBounds="False"
+                                            Classes="BasicTight DashboardAction" Margin="1,0" Padding="0" ClipToBounds="False"
                                             HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Click="OnCollapseButtonClick">
+                                        <ToolTip.Tip>
+                                            <Grid>
+                                                <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.DashboardCollapse}}"
+                                                           IsVisible="{Binding !IsCollapsed, RelativeSource={RelativeSource TemplatedParent}}" />
+                                                <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.DashboardExpand}}"
+                                                           IsVisible="{Binding IsCollapsed, RelativeSource={RelativeSource TemplatedParent}}" />
+                                            </Grid>
+                                        </ToolTip.Tip>
                                         <fluent:FluentIcon x:Name="CollapseIcon"
                                                               Icon="ChevronUp"
                                                               IconSize="Size16" />
@@ -273,14 +303,14 @@
                             <Border x:Name="HeaderSeparator"
                                     Grid.Row="1"
                                     Height="1"
-                                    Margin="12,0,12,0"
+                                    Margin="12,0,12,0" Opacity="0.55"
                                     Background="{DynamicResource SukiControlBorderBrush}"
                                     IsVisible="{Binding !IsCollapsed, RelativeSource={RelativeSource TemplatedParent}}" />
 
                             <!-- Content (hidden when collapsed) -->
                             <ContentPresenter Grid.Row="2"
                                               x:Name="ContentArea"
-                                              Margin="12,0,12,12"
+                                              Margin="{DynamicResource DashboardContentPadding}"
                                               Content="{TemplateBinding Content}"
                                               IsVisible="{Binding !IsCollapsed, RelativeSource={RelativeSource TemplatedParent}}"
                                               IsHitTestVisible="True"

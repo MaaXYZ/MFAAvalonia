@@ -1573,6 +1573,24 @@ namespace MFAAvalonia.Assets.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to 收起卡片.
+        /// </summary>
+        public static string DashboardCollapse {
+            get {
+                return ResourceManager.GetString("DashboardCollapse", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 展开卡片.
+        /// </summary>
+        public static string DashboardExpand {
+            get {
+                return ResourceManager.GetString("DashboardExpand", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to [调试模式].
         /// </summary>
         public static string DebugMode {
@@ -4525,6 +4543,87 @@ namespace MFAAvalonia.Assets.Localization {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to 选择任务以查看设置.
+        /// </summary>
+        public static string QueueChooseTask {
+            get {
+                return ResourceManager.GetString("QueueChooseTask", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 添加任务后，勾选要执行的项目，拖动即可调整顺序。.
+        /// </summary>
+        public static string QueueEmptyHint {
+            get {
+                return ResourceManager.GetString("QueueEmptyHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 还没有任务.
+        /// </summary>
+        public static string QueueEmptyTitle {
+            get {
+                return ResourceManager.GetString("QueueEmptyTitle", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 更多任务操作.
+        /// </summary>
+        public static string QueueMoreActions {
+            get {
+                return ResourceManager.GetString("QueueMoreActions", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 此任务暂无说明.
+        /// </summary>
+        public static string QueueNoDescription {
+            get {
+                return ResourceManager.GetString("QueueNoDescription", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 运行日志将在这里显示.
+        /// </summary>
+        public static string QueueNoLogs {
+            get {
+                return ResourceManager.GetString("QueueNoLogs", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 当前没有可调整的选项.
+        /// </summary>
+        public static string QueueNoOptions {
+            get {
+                return ResourceManager.GetString("QueueNoOptions", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 已跳过.
+        /// </summary>
+        public static string QueueSkipped {
+            get {
+                return ResourceManager.GetString("QueueSkipped", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 等待执行.
+        /// </summary>
+        public static string QueueWaiting {
+            get {
+                return ResourceManager.GetString("QueueWaiting", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to 退出.
         /// </summary>
         public static string Quit {
@@ -6757,7 +6856,7 @@ namespace MFAAvalonia.Assets.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 「添加任务」按钮可以将新任务加入列表；「重置任务」按钮可以将任务列表恢复为默认状态。.
+        ///   Looks up a localized string similar to 点击加号添加任务。要恢复默认任务或当前预设，请在旁边的更多菜单中选择重置。.
         /// </summary>
         public static string TutorialStepAddTaskBtnDesc {
             get {
@@ -6991,7 +7090,7 @@ namespace MFAAvalonia.Assets.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 这两个按钮可以快速勾选或取消勾选所有任务。左侧为「全选」，右侧为「全不选」。.
+        ///   Looks up a localized string similar to 打开「更多任务操作」，可以全选或取消勾选所有任务。.
         /// </summary>
         public static string TutorialStepSelectAllDesc {
             get {

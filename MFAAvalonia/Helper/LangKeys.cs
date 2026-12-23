@@ -775,6 +775,17 @@ public static class LangKeys
 	public static readonly string MinLogLevelTitle = "MinLogLevelTitle";
 	public static readonly string MinLogLevelDescription = "MinLogLevelDescription";
 	public static readonly string LogLevelFollowDefault = "LogLevelFollowDefault";
+	public static readonly string QueueChooseTask = "QueueChooseTask";
+	public static readonly string QueueNoOptions = "QueueNoOptions";
+	public static readonly string QueueNoDescription = "QueueNoDescription";
+	public static readonly string QueueNoLogs = "QueueNoLogs";
+	public static readonly string QueueWaiting = "QueueWaiting";
+	public static readonly string QueueSkipped = "QueueSkipped";
+	public static readonly string QueueMoreActions = "QueueMoreActions";
+	public static readonly string DashboardCollapse = "DashboardCollapse";
+	public static readonly string DashboardExpand = "DashboardExpand";
+	public static readonly string QueueEmptyTitle = "QueueEmptyTitle";
+	public static readonly string QueueEmptyHint = "QueueEmptyHint";
 }
 
 

@@ -1928,13 +1928,13 @@
         <value>全選與全不選</value>
     </data>
     <data name="TutorialStepSelectAllDesc" xml:space="preserve">
-        <value>這兩個按鈕可以快速勾選或取消勾選所有任務。左側為「全選」，右側為「全不選」。</value>
+        <value>開啟「更多任務操作」，可以全選或取消勾選所有任務。</value>
     </data>
     <data name="TutorialStepAddTaskBtnTitle" xml:space="preserve">
         <value>新增與重置任務</value>
     </data>
     <data name="TutorialStepAddTaskBtnDesc" xml:space="preserve">
-        <value>「新增任務」按鈕可以將新任務加入列表；「重置任務」按鈕可以將任務列表恢復為預設狀態。</value>
+        <value>點擊加號新增任務。如需還原預設任務或目前的預設組合，請在旁邊的更多選單中選擇重設。</value>
     </data>
     <data name="TutorialStepResetTaskTitle" xml:space="preserve">
         <value>開始任務</value>
@@ -2367,6 +2367,39 @@
   <data name="MinLogLevelTitle" xml:space="preserve"><value>最低顯示日誌等級</value></data>
   <data name="MinLogLevelDescription" xml:space="preserve"><value>過濾介面日誌面板顯示的最低等級（除錯模式開啟時自動包含 Debug）。該過濾只影響面板顯示，不會額外刪除檔案中的記錄；Debug 與 Trace 記錄仍只在除錯模式下寫入日誌檔案</value></data>
   <data name="LogLevelFollowDefault" xml:space="preserve"><value>跟隨預設</value></data>
+    <data name="QueueChooseTask" xml:space="preserve">
+        <value>選擇任務以檢視設定</value>
+    </data>
+    <data name="QueueNoOptions" xml:space="preserve">
+        <value>目前沒有可調整的選項</value>
+    </data>
+    <data name="QueueNoDescription" xml:space="preserve">
+        <value>此任務暫無說明</value>
+    </data>
+    <data name="QueueNoLogs" xml:space="preserve">
+        <value>執行記錄將顯示於此</value>
+    </data>
+    <data name="QueueWaiting" xml:space="preserve">
+        <value>等待執行</value>
+    </data>
+    <data name="QueueSkipped" xml:space="preserve">
+        <value>已略過</value>
+    </data>
+    <data name="QueueMoreActions" xml:space="preserve">
+        <value>更多任務操作</value>
+    </data>
+    <data name="DashboardCollapse" xml:space="preserve">
+        <value>收合卡片</value>
+    </data>
+    <data name="DashboardExpand" xml:space="preserve">
+        <value>展開卡片</value>
+    </data>
+    <data name="QueueEmptyTitle" xml:space="preserve">
+        <value>還沒有任務</value>
+    </data>
+    <data name="QueueEmptyHint" xml:space="preserve">
+        <value>新增任務後，勾選要執行的項目，拖曳即可調整順序。</value>
+    </data>
 </root>
 
 

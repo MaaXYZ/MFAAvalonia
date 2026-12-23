@@ -2112,13 +2112,13 @@
         <value>すべて選択/すべて選択解除</value>
     </data>
   <data name="TutorialStepSelectAllDesc" xml:space="preserve">
-        <value>これら 2 つのボタンは、すべてのタスクをすばやくオンまたはオフにします。左が「すべて選択」、右が「すべて選択解除」です。</value>
+        <value>「その他のタスク操作」から、すべてのタスクを選択または選択解除できます。</value>
     </data>
   <data name="TutorialStepAddTaskBtnTitle" xml:space="preserve">
         <value>タスクの追加とリセット</value>
     </data>
   <data name="TutorialStepAddTaskBtnDesc" xml:space="preserve">
-        <value>[タスクの追加] ボタンをクリックすると、新しいタスクがリストに追加されます。 [タスクをリセット] ボタンをクリックすると、タスク リストがデフォルトの状態に戻ります。</value>
+        <value>＋でタスクを追加します。初期設定または現在のプリセットに戻すには、隣のメニューからリセットを選びます。</value>
     </data>
   <data name="TutorialStepResetTaskTitle" xml:space="preserve">
         <value>Start Tasks</value>
@@ -2342,4 +2342,37 @@
   <data name="MinLogLevelTitle" xml:space="preserve"><value>最小表示ログレベル</value></data>
   <data name="MinLogLevelDescription" xml:space="preserve"><value>UIログパネルに表示する最小ログレベルをフィルタリングします（デバッグモード時は自動的にDebugを含みます）。このフィルタはパネルの表示にのみ影響し、ファイルに書き込まれた記録を削除しません。DebugおよびTraceの記録は引き続きデバッグモード時のみログファイルに保存されます</value></data>
   <data name="LogLevelFollowDefault" xml:space="preserve"><value>デフォルトに従う</value></data>
+    <data name="QueueChooseTask" xml:space="preserve">
+        <value>タスクを選択して設定を表示</value>
+    </data>
+    <data name="QueueNoOptions" xml:space="preserve">
+        <value>設定できる項目はありません</value>
+    </data>
+    <data name="QueueNoDescription" xml:space="preserve">
+        <value>このタスクに説明はありません</value>
+    </data>
+    <data name="QueueNoLogs" xml:space="preserve">
+        <value>実行ログがここに表示されます</value>
+    </data>
+    <data name="QueueWaiting" xml:space="preserve">
+        <value>実行待ち</value>
+    </data>
+    <data name="QueueSkipped" xml:space="preserve">
+        <value>スキップ済み</value>
+    </data>
+    <data name="QueueMoreActions" xml:space="preserve">
+        <value>その他のタスク操作</value>
+    </data>
+    <data name="DashboardCollapse" xml:space="preserve">
+        <value>カードを折りたたむ</value>
+    </data>
+    <data name="DashboardExpand" xml:space="preserve">
+        <value>カードを展開</value>
+    </data>
+    <data name="QueueEmptyTitle" xml:space="preserve">
+        <value>タスクはまだありません</value>
+    </data>
+    <data name="QueueEmptyHint" xml:space="preserve">
+        <value>タスクを追加し、実行する項目を選択します。ドラッグで順序を変更できます。</value>
+    </data>
 </root>

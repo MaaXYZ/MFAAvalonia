@@ -4,6 +4,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using FluentIcons.Common;
 using System;
 
 namespace MFAAvalonia.Views.UserControls.Dashboard;
@@ -17,6 +18,15 @@ public partial class DashboardCard : ContentControl
     {
         get => GetValue(CardIdProperty);
         set => SetValue(CardIdProperty, value);
+    }
+
+    public static readonly StyledProperty<Icon> TitleIconProperty =
+        AvaloniaProperty.Register<DashboardCard, Icon>(nameof(TitleIcon), Icon.Document);
+
+    public Icon TitleIcon
+    {
+        get => GetValue(TitleIconProperty);
+        set => SetValue(TitleIconProperty, value);
     }
 
     public static readonly StyledProperty<string> TitleProperty =
@@ -239,7 +249,9 @@ public partial class DashboardCard : ContentControl
         CollapseStateChanged?.Invoke(this, IsCollapsed);
     }
 
-    private void OnMaximizeButtonClick(object? sender, RoutedEventArgs e)
+    private void OnMaximizeButtonClick(object? sender, RoutedEventArgs e) => ToggleMaximized();
+
+    internal void ToggleMaximized()
     {
         IsMaximized = !IsMaximized;
         MaximizeStateChanged?.Invoke(this, IsMaximized);

@@ -1928,13 +1928,13 @@ Please do not copy only the main executable by itself.</value>
         <value>Select All / Deselect All</value>
     </data>
     <data name="TutorialStepSelectAllDesc" xml:space="preserve">
-        <value>These two buttons quickly check or uncheck all tasks. The left one is "Select All" and the right one is "Deselect All".</value>
+        <value>Open More task actions to select or deselect all tasks.</value>
     </data>
     <data name="TutorialStepAddTaskBtnTitle" xml:space="preserve">
         <value>Add &amp; Reset Tasks</value>
     </data>
     <data name="TutorialStepAddTaskBtnDesc" xml:space="preserve">
-        <value>The "Add Task" button adds new tasks to the list; the "Reset Tasks" button restores the task list to its default state.</value>
+        <value>Use the plus button to add a task. To restore the defaults or the current preset, choose Reset from the adjacent menu.</value>
     </data>
     <data name="TutorialStepResetTaskTitle" xml:space="preserve">
         <value>Start Tasks</value>
@@ -2377,6 +2377,39 @@ Update using this archive?</value>
   <data name="MinLogLevelTitle" xml:space="preserve"><value>Minimum Display Log Level</value></data>
   <data name="MinLogLevelDescription" xml:space="preserve"><value>Filter the minimum log level shown in the UI log panel (automatically includes Debug in debug mode). This filter only affects the panel and does not remove records already written to file; Debug and Trace records are still only saved to the log file in debug mode</value></data>
   <data name="LogLevelFollowDefault" xml:space="preserve"><value>Follow Default</value></data>
+    <data name="QueueChooseTask" xml:space="preserve">
+        <value>Select a task to view its settings</value>
+    </data>
+    <data name="QueueNoOptions" xml:space="preserve">
+        <value>No options to configure</value>
+    </data>
+    <data name="QueueNoDescription" xml:space="preserve">
+        <value>No description for this task</value>
+    </data>
+    <data name="QueueNoLogs" xml:space="preserve">
+        <value>Run logs will appear here</value>
+    </data>
+    <data name="QueueWaiting" xml:space="preserve">
+        <value>Queued</value>
+    </data>
+    <data name="QueueSkipped" xml:space="preserve">
+        <value>Skipped</value>
+    </data>
+    <data name="QueueMoreActions" xml:space="preserve">
+        <value>More task actions</value>
+    </data>
+    <data name="DashboardCollapse" xml:space="preserve">
+        <value>Collapse card</value>
+    </data>
+    <data name="DashboardExpand" xml:space="preserve">
+        <value>Expand card</value>
+    </data>
+    <data name="QueueEmptyTitle" xml:space="preserve">
+        <value>No tasks yet</value>
+    </data>
+    <data name="QueueEmptyHint" xml:space="preserve">
+        <value>Add tasks, select the ones to run, and drag to reorder them.</value>
+    </data>
 </root>
 
 
