@@ -559,7 +559,6 @@ public partial class TaskQueueView : UserControl
     private static void ApplyTaskMenuEnabledStates(ContextMenu menu, DragItemViewModel? currentItem)
     {
         var isResourceOptionItem = currentItem?.IsResourceOptionItem == true;
-        var canRunNow = !isResourceOptionItem && Instances.RootViewModel.Idle;
         var canEdit = !isResourceOptionItem;
 
         // 仅统计 MenuItem（不包含 Separator），顺序固定：
@@ -568,8 +567,6 @@ public partial class TaskQueueView : UserControl
         if (items is not { Count: >= 6 })
             return;
 
-        items[0].IsEnabled = canRunNow;
-        items[1].IsEnabled = canRunNow;
         items[2].IsEnabled = canEdit;
         items[3].IsEnabled = canEdit;
         items[4].IsEnabled = canEdit;

@@ -325,6 +325,32 @@ public partial class OptionControlsTests(OptionControlsTestSession fixture) : IC
     });
 
     [Fact]
+    public Task OpenTaskMenuTracksIdleWithoutReopening() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        Application.Current!.Resources["MdXamlPlugin"] = new Markdown.Avalonia.MdAvPlugins();
+        var view = new MFAAvalonia.Views.Pages.TaskQueueView();
+        var menu = Assert.IsType<ContextMenu>(view.Resources["TaskMenu"]);
+        var item = (MFAAvalonia.Helper.ValueType.DragItemViewModel)System.Runtime.CompilerServices.RuntimeHelpers
+            .GetUninitializedObject(typeof(MFAAvalonia.Helper.ValueType.DragItemViewModel));
+        var target = new Button { ContextMenu = menu, DataContext = item };
+        context.Show(target);
+        context.Root.Idle = false;
+        menu.Open(target);
+        var actions = menu.Items.OfType<MenuItem>().Take(2).ToList();
+        Assert.Equal(2, actions.Count);
+        Assert.All(actions, action => Assert.False(action.IsEnabled));
+        context.Root.Idle = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(menu.IsOpen);
+        Assert.All(actions, action => Assert.True(action.IsEnabled));
+        item.IsResourceOptionItem = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.All(actions, action => Assert.False(action.IsEnabled));
+        menu.Close();
+    });
+
+    [Fact]
     public Task HotkeyInputPathDoesNotExposeRestoreButtons() => Run(() =>
     {
         using var context = new OptionControlsTestContext();

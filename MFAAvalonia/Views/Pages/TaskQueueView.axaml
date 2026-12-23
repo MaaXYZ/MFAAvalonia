@@ -36,6 +36,12 @@
             <MenuItem x:Name="TaskMenuRunSingle"
                       Click="RunSingleTask"
                       Header="{markup:I18n {x:Static helper:LangKeys.RunSingle}}">
+                <MenuItem.IsEnabled>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="Idle" Source="{x:Static helper:Instances.RootViewModel}" />
+                        <Binding Path="!IsResourceOptionItem" x:DataType="valueType:DragItemViewModel" />
+                    </MultiBinding>
+                </MenuItem.IsEnabled>
                 <MenuItem.Icon>
                     <avalonia1:FluentIcon Icon="Play" IconSize="Size16" IconVariant="Regular" />
                 </MenuItem.Icon>
@@ -43,6 +49,12 @@
             <MenuItem x:Name="TaskMenuRunCheckedFromCurrent"
                       Click="RunCheckedFromCurrent"
                       Header="{markup:I18n {x:Static helper:LangKeys.RunCheckedFromCurrent}}">
+                <MenuItem.IsEnabled>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                        <Binding Path="Idle" Source="{x:Static helper:Instances.RootViewModel}" />
+                        <Binding Path="!IsResourceOptionItem" x:DataType="valueType:DragItemViewModel" />
+                    </MultiBinding>
+                </MenuItem.IsEnabled>
                 <MenuItem.Icon>
                     <avalonia1:FluentIcon Icon="ArrowRight" IconSize="Size16" IconVariant="Regular" />
                 </MenuItem.Icon>
