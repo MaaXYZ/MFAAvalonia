@@ -15,6 +15,9 @@ namespace MFAAvalonia.Helper.ValueType;
 
 public partial class MFATask : ObservableObject
 {
+    // TODO(binding): use MaaJobStatus.Cancelled once available (MaaDef.h, 6.x).
+    internal const MaaJobStatus CancelledStatus = (MaaJobStatus)6000;
+
     public enum MFATaskType
     {
         MFA,
@@ -90,6 +93,11 @@ public partial class MFATask : ObservableObject
                 {
                     var jobStatus = await MaaAction();
                     token.ThrowIfCancellationRequested();
+                    if (jobStatus == CancelledStatus)
+                    {
+                        OwnerViewModel?.MarkTaskStopped(SourceItem, RunId);
+                        return Complete(MFATaskStatus.STOPPED);
+                    }
                     if (jobStatus != MaaJobStatus.Succeeded)
                     {
                         hasFailed = true;

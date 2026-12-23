@@ -1267,8 +1267,8 @@ public class MaaProcessor
     {
         var controllerType = ViewModel?.CurrentController
             ?? InstanceConfiguration.GetValue(ConfigurationKeys.CurrentController, MaaControllerTypes.Adb);
-        return ViewModel?.GetSelectedControllerDefinition(controllerType)
-            ?? MaaInterfaceActivationHelper.ResolveControllerDefinition(Interface?.Controller, controllerType,
+        if (ViewModel != null) return ViewModel.GetSelectedControllerDefinition(controllerType);
+        return MaaInterfaceActivationHelper.ResolveControllerDefinition(Interface?.Controller?.Where(c => c.SupportsCurrentHost()), controllerType,
                 InstanceConfiguration.GetValue(ConfigurationKeys.CurrentControllerName, string.Empty));
     }
 
@@ -1276,7 +1276,7 @@ public class MaaProcessor
         !PlatformControllerFactory.CanInitializeWithoutDevice
         // Win32 controllers must share the owner of pseudo-minimized window state.
         // A second controller can snapshot alpha=0 as the original state.
-        && ViewModel?.CurrentController != MaaControllerTypes.Win32
+        && ViewModel?.CurrentController is not (MaaControllerTypes.Win32 or MaaControllerTypes.Custom or MaaControllerTypes.IOS or MaaControllerTypes.Linux)
         && InstanceConfiguration.GetValue(ConfigurationKeys.UseSeparateScreenshotTasker, true);
 
     private bool ShouldRecreateScreenshotTasker(MaaTasker screenshotTasker)
@@ -1375,7 +1375,7 @@ public class MaaProcessor
     private async Task TryConnectForLiveViewAsync()
     {
         // 实时视图探测只在连接锁空闲时运行，避免逐帧探测排队或跨越目标保存。
-        if (IsTaskRunActive || !await _connectionGate.WaitAsync(0))
+        if (ViewModel?.CurrentController == MaaControllerTypes.Custom || IsTaskRunActive || !await _connectionGate.WaitAsync(0))
             return;
         Interlocked.Exchange(ref _isConnecting, 1);
         try
@@ -1884,7 +1884,7 @@ public class MaaProcessor
             var preTaskExecuted = await RunPreTasksAsync(token);
             var shouldRefreshWin32Window = ViewModel is { CurrentController: MaaControllerTypes.Win32, CurrentDevice: not null }
                 && !ViewModel.IsCurrentWin32WindowValid();
-            if (ViewModel?.CurrentController != MaaControllerTypes.PlayCover
+            if (ViewModel?.RequiresDeviceSelection == true
                 && ((preTaskExecuted && ViewModel?.CurrentDevice == null) || shouldRefreshWin32Window))
             {
                 await Task.Run(() => ViewModel.AutoDetectDevice(token, showToast: false), token);
@@ -2252,8 +2252,27 @@ public class MaaProcessor
 //     }
 // }
 
+    internal static long CancelledTaskId(string message, string json)
+    {
+        // Compatibility runtimes may send the old message name with status=Cancelled.
+        if (message is not ("Tasker.Task.Cancelled" or "Tasker.Task.Failed" or "Tasker.Task.Succeeded")) return 0;
+        if (string.IsNullOrWhiteSpace(json)) return 0;
+        try
+        {
+            var details = JObject.Parse(json);
+            var status = details["status"]?.ToString();
+            if (message != "Tasker.Task.Cancelled" && status != "MaaStatus_Cancelled"
+                && (!int.TryParse(status, out var code) || code != (int)MFATask.CancelledStatus)) return 0;
+            return long.TryParse(details["task_id"]?.ToString(), out var id) && id > 0 && !IsQueueHoldCallback(details) ? id : 0;
+        }
+        catch (JsonException) { return 0; }
+    }
+
     public void HandleCallBack(object? sender, MaaCallbackEventArgs args)
     {
+        // Record this before dispatching the callback: job.Wait can return immediately afterwards.
+        var cancelled = CancelledTaskId(args.Message, args.Details);
+        if (cancelled > 0) Interlocked.Exchange(ref _lastCancelledTaskId, cancelled);
         if (OperatingSystem.IsAndroid())
         {
             // MaaFramework invokes callbacks synchronously while some native action
@@ -2305,8 +2324,9 @@ public class MaaProcessor
         }
 
         var showHitDraw = Instances.GameSettingsUserControlModel.ShowHitDraw;
-        var hasFocus = jObject["focus"] is
-            { Type: not JTokenType.Null and not JTokenType.Undefined };
+        var hasFocus = jObject["focus"] is { Type: not JTokenType.Null and not JTokenType.Undefined }
+            && (!args.Message.EndsWith(".Cancelled", StringComparison.Ordinal)
+                || jObject["focus"] is JObject templates && templates.ContainsKey(args.Message));
         MaaTasker? tasker = sender as MaaTasker;
         if ((showHitDraw || hasFocus) && tasker == null)
         {
@@ -2575,13 +2595,20 @@ public class MaaProcessor
     {
         ConnectToMAA(logConfig);
 
-        var platformController = PlatformControllerFactory.TryCreate(controllerType);
+        var definition = GetCurrentInterfaceController();
+        if (controllerType == MaaControllerTypes.None || (definition != null && definition.ControllerType != controllerType)
+            || (Interface?.Controller is { Count: > 0 } && definition == null))
+            throw new NotSupportedException($"当前平台或框架版本不支持控制器：{controllerType}");
+        var platformController = controllerType == MaaControllerTypes.Adb ? PlatformControllerFactory.TryCreate(controllerType) : null;
         if (platformController != null)
         {
             if (logConfig)
                 LoggerHelper.Info($"当前平台已接管控制器：{platformController.GetType().Name}");
             return platformController;
         }
+
+        if (definition?.DeferredBinding == true)
+            return PiNativeController.DeferredWindow(definition.Win32!, Config.DesktopWindow);
 
         // 对于 Win32 和 Gamepad 控制器，检查管理员权限
         if (OperatingSystem.IsWindows() && (controllerType == MaaControllerTypes.Win32 || controllerType == MaaControllerTypes.Gamepad))
@@ -2670,8 +2697,16 @@ public class MaaProcessor
                 return new MaaGamepadController(Config.DesktopWindow.HWnd, Config.Gamepad.Type,
                     Config.Gamepad.ScreenCap, link ?? Config.DesktopWindow.Link, Config.DesktopWindow.Check);
 
-            case MaaControllerTypes.Win32:
+            case MaaControllerTypes.Custom:
+                return PiNativeController.Custom(definition?.Custom, AppPaths.DataRoot);
+            case MaaControllerTypes.Linux:
+                return PiNativeController.Linux(definition?.Linux ?? new(), (ViewModel?.CurrentDevice as WlRootsSocketInfo)?.SocketPath);
+            case MaaControllerTypes.IOS:
+                return PiNativeController.IOS(definition?.IOS ?? new(), ViewModel?.CurrentDevice as IOSDeviceInfo);
             default:
+                throw new NotSupportedException($"不支持的控制器：{controllerType}");
+            case MaaControllerTypes.Win32:
+                if (Config.DesktopWindow.HWnd == 0) throw new InvalidOperationException("Win32 控制器未选择窗口。");
                 if (logConfig)
                 {
                     LoggerHelper.Info($"窗口名称：{Config.DesktopWindow.Name}");
@@ -3005,6 +3040,7 @@ public class MaaProcessor
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
+            AgentHelper.ApplyPiEnvironmentVariables(info, this);
             foreach (var arg in preTask.Args ?? []) info.ArgumentList.Add(arg);
             if (preTask.Option is { Count: > 0 })
                 info.ArgumentList.Add(BuildPreTaskOptionJson(preTask.Option, controllerName, resourceName));
@@ -3881,6 +3917,8 @@ public class MaaProcessor
         catch (Exception ex)
         {
             LoggerHelper.Error($"任务链执行异常：reason={ex.Message}", ex);
+            if (ex is InvalidDataException)
+                AddLog(ex.Message, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
             if (CancellationTokenSource?.IsCancellationRequested != true)
             {
                 Status = MFATask.MFATaskStatus.FAILED;
@@ -4337,6 +4375,8 @@ public class MaaProcessor
             LoggerHelper.Info($"[TaskTargetReady] {DescribeAdbConnectionTarget()}");
         }));
 
+        if (GetCurrentInterfaceController()?.DeferredBinding == true) return;
+
         TaskQueue.Enqueue(CreateMFATask(LangKeys.PerformanceBenchmark.ToLocalization(), async () =>
         {
             await MeasureScreencapPerformanceAsync(token);
@@ -4425,8 +4465,13 @@ public class MaaProcessor
                 await Task.Run(() => ViewModel.AutoDetectDevice(token, showToast: false), token);
             }
 
-            if (!isPlatformController && !isPlayCover && ViewModel?.CurrentDevice == null && InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true) && !delayFingerprintMatching)
-                ViewModel?.TryReadAdbDeviceFromConfig(false, true, true, false, strictRecoveryTarget, token);
+            if (!isPlatformController && !isPlayCover && ViewModel is { RequiresDeviceSelection: true, CurrentDevice: null } && InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true) && !delayFingerprintMatching)
+            {
+                if (controllerType is MaaControllerTypes.IOS or MaaControllerTypes.Linux)
+                    await Task.Run(() => ViewModel.AutoDetectDevice(token, showToast: false), token);
+                else
+                    ViewModel.TryReadAdbDeviceFromConfig(false, true, true, false, strictRecoveryTarget, token);
+            }
 
             var tuple = await TryConnectAsync(token);
             var connected = tuple.Item1;
@@ -4635,6 +4680,8 @@ public class MaaProcessor
         }
     }
 
+    private long _lastCancelledTaskId;
+
     async private Task<MaaJobStatus> TryRunTasksAsync(MaaTasker? maa, string? task, string? param, CancellationToken token)
     {
         if (maa == null || task == null) return MaaJobStatus.Invalid;
@@ -4643,14 +4690,16 @@ public class MaaProcessor
         // real task. Later boundaries are already protected by the previous hold.
         if (ShouldUseQueueHold(maa) && _queueHold.Outstanding == null)
             _queueHold.Replace(PostQueueHold(maa, param));
+        Interlocked.Exchange(ref _lastCancelledTaskId, 0);
         var job = maa.AppendTask(task, param ?? "{}");
         // 先投真任务、再投它的占位、最后放行上一个占位：内核在任务之间看到的队列始终不空。
         // 真任务没投进去时保留上一个占位，由下一个真任务或队列收尾放行。
         if (job.Id != 0)
             _queueHold.Replace(ShouldUseQueueHold(maa) ? PostQueueHold(maa, param) : null);
         TelemetryService.SetActiveTaskId(InstanceId, job.Id);
-        return await TaskManager.RunTaskAsync(() => job.Wait(), token, (ex) => throw ex,
+        var status = await TaskManager.RunTaskAsync(() => job.Wait(), token, (ex) => throw ex,
             name: "队列任务", catchException: true, shouldLog: false);
+        return job.Id > 0 && Interlocked.Read(ref _lastCancelledTaskId) == job.Id ? MFATask.CancelledStatus : status;
     }
 
     #region 队列占位任务

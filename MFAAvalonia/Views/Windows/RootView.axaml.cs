@@ -443,7 +443,7 @@ public partial class RootView : SukiWindow
                     {
                         await Task.Delay(300);
                         if ((MaaProcessor.Interface?.Controller?.Count ?? 0) == 1 || !ConfigurationManager.CurrentInstance.ContainsKey(ConfigurationKeys.CurrentController))
-                            vm.CurrentController = (MaaProcessor.Interface?.Controller?.FirstOrDefault()?.Type).ToMaaControllerTypes(vm.CurrentController);
+                            vm.CurrentController = vm.SelectedController?.ControllerType ?? vm.CurrentController;
                         var beforeTask = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None");
                         var startupScriptOnly = beforeTask.Equals("StartupScriptOnly", StringComparison.OrdinalIgnoreCase);
                         var delayFingerprintMatching = beforeTask.Contains("StartupSoftware", StringComparison.OrdinalIgnoreCase);
@@ -475,7 +475,8 @@ public partial class RootView : SukiWindow
                             var onlyStart = beforeTask.Equals("StartupSoftware", StringComparison.OrdinalIgnoreCase);
                             vm.Processor.Start(onlyStart, checkUpdate: false);
                         }
-                        else
+                        else if (vm.CurrentController is not (MaaControllerTypes.Custom or MaaControllerTypes.None)
+                                 && vm.SelectedController?.DeferredBinding != true)
                         {
                             var controllerType = vm.CurrentController;
                             var controllerKey = controllerType switch

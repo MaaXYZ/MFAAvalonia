@@ -121,16 +121,20 @@ public static class OptionParameterMerger
                     }
                 }
             }
-            // 处理 input 类型
-            else if (interfaceOption.IsInput)
+            // 处理 input 和 hotkey 类型
+            else if (interfaceOption.IsInput || interfaceOption.IsHotkey)
             {
                 // 运行前始终按当前取值重建，避免 UI 某些路径未刷新缓存时继续使用旧值。
                 // 只更新运行时缓存 PipelineOverride，不改用户保存的 Data。
                 string? pipelineOverride = selectOption.PipelineOverride;
                 if (interfaceOption.PipelineOverride != null)
                 {
+                    var controller = !interfaceOption.IsHotkey ? null : maaInterface.Controller?.FirstOrDefault(c =>
+                        string.Equals(c.Name?.Trim(), controllerName?.Trim(), StringComparison.OrdinalIgnoreCase));
                     pipelineOverride = interfaceOption.GenerateProcessedPipeline(
-                        OptionValues.GetFieldValues(interfaceOption, selectOption));
+                        OptionValues.GetFieldValues(interfaceOption, selectOption),
+                        controller?.ControllerType ?? controllerName.ToMaaControllerTypes(),
+                        (controller?.Linux?.UseWin32VkCode ?? controller?.WlRoots?.UseWin32VkCode) == true);
                     selectOption.PipelineOverride = pipelineOverride;
                 }
 

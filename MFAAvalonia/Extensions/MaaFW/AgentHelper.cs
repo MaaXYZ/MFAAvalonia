@@ -54,7 +54,7 @@ public class AgentContext
 public static class AgentHelper
 {
     private static readonly Random Random = new();
-    private const string PiInterfaceVersion = "v2.5.0";
+    private const string PiInterfaceVersion = "v2.13.0";
     /// <summary>
     /// 静态锁，防止多实例同时调用 MaaAgentClient.Create 导致内部字典键冲突
     /// </summary>
@@ -462,9 +462,10 @@ public static class AgentHelper
             throw new InvalidOperationException($"Android Python Agent startup failed: {failure}");
     }
 
-    private static void ApplyPiEnvironmentVariables(ProcessStartInfo startInfo, MaaProcessor processor)
+    internal static void ApplyPiEnvironmentVariables(ProcessStartInfo startInfo, MaaProcessor processor)
     {
         SetEnvironmentVariable(startInfo, "PI_INTERFACE_VERSION", PiInterfaceVersion);
+        SetEnvironmentVariable(startInfo, "PI_USER_DATA_DIR", Path.GetFullPath(AppPaths.DataRoot));
         SetEnvironmentVariable(startInfo, "PI_CLIENT_NAME", PiClientName);
         SetEnvironmentVariable(startInfo, "PI_CLIENT_VERSION", RootViewModel.Version);
         SetEnvironmentVariable(startInfo, "PI_CLIENT_LANGUAGE", NormalizePiLanguageCode(LanguageHelper.CurrentLanguage));

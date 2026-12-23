@@ -581,7 +581,21 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 PipelineType = "string"
             }).ToList()
         };
-        return CreateInputControl(option, inputDefinition, allowReset: false);
+        var control = CreateInputControl(option, inputDefinition, allowReset: false);
+        control.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Source is not TextBox box || e.Key == Key.Tab || !CanEditOptions) return;
+            e.Handled = true;
+            if (e.Key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt
+                or Key.LeftShift or Key.RightShift or Key.LWin or Key.RWin) return;
+            var key = e.Key is >= Key.D0 and <= Key.D9 ? (e.Key - Key.D0).ToString() : e.Key.ToString();
+            var modifiers = e.KeyModifiers;
+            box.Text = (modifiers.HasFlag(KeyModifiers.Control) ? "Ctrl+" : "")
+                + (modifiers.HasFlag(KeyModifiers.Alt) ? "Alt+" : "")
+                + (modifiers.HasFlag(KeyModifiers.Shift) ? "Shift+" : "")
+                + (modifiers.HasFlag(KeyModifiers.Meta) ? "Meta+" : "") + key;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        return control;
     }
 
     private Control CreateStringInputControl(

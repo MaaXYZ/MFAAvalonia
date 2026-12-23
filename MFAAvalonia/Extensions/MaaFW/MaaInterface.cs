@@ -328,22 +328,16 @@ public partial class MaaInterface
         /// 根据用户输入生成处理后的 pipeline override（用于 input 类型）
         /// </summary>
         /// <param name="inputValues">用户输入的值字典（key: 输入字段名，value: 用户输入值）</param>
+        /// <param name="controller">快捷键的目标控制器类型</param>
+        /// <param name="useWin32VkCode">Linux 控制器是否启用 Win32 VK 转换</param>
         /// <returns>处理后的 JSON 字符串</returns>
-        public string GenerateProcessedPipeline(Dictionary<string, string> inputValues)
+        public string GenerateProcessedPipeline(Dictionary<string, string> inputValues,
+            MaaControllerTypes controller = MaaControllerTypes.Win32, bool useWin32VkCode = false)
         {
             if (PipelineOverride == null || (!IsInput && !IsHotkey)) return "{}";
 
             if (IsHotkey)
-            {
-                var converted = new Dictionary<string, string>();
-                foreach (var hotkey in Hotkeys ?? [])
-                {
-                    if (string.IsNullOrEmpty(hotkey.Name)) continue;
-                    var gesture = inputValues.GetValueOrDefault(hotkey.Name) ?? hotkey.Default ?? string.Empty;
-                    AddHotkeyValues(converted, hotkey.Name, gesture);
-                }
-                inputValues = converted;
-            }
+                return ProcessHotkeys(inputValues, controller, useWin32VkCode);
 
             // 深拷贝原始数据
             var cloned = JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, JToken>>>(
@@ -377,18 +371,6 @@ public partial class MaaInterface
         private Dictionary<string, Type> GetTypeMap()
         {
             var typeMap = new Dictionary<string, Type>();
-            if (IsHotkey)
-            {
-                foreach (var hotkey in Hotkeys ?? [])
-                {
-                    if (string.IsNullOrEmpty(hotkey.Name)) continue;
-                    typeMap[hotkey.Name] = typeof(long);
-                    typeMap[$"{hotkey.Name}.primary"] = typeof(long);
-                    typeMap[$"{hotkey.Name}.modifier1"] = typeof(long);
-                    typeMap[$"{hotkey.Name}.modifier2"] = typeof(long);
-                }
-                return typeMap;
-            }
             if (Inputs == null) return typeMap;
 
             foreach (var input in Inputs)
@@ -411,13 +393,6 @@ public partial class MaaInterface
         private Dictionary<string, string> GetDefaultValues()
         {
             var defaults = new Dictionary<string, string>();
-            if (IsHotkey)
-            {
-                foreach (var hotkey in Hotkeys ?? [])
-                    if (!string.IsNullOrEmpty(hotkey.Name) && !string.IsNullOrEmpty(hotkey.Default))
-                        AddHotkeyValues(defaults, hotkey.Name, hotkey.Default);
-                return defaults;
-            }
             if (Inputs == null) return defaults;
 
             foreach (var input in Inputs)
@@ -430,33 +405,35 @@ public partial class MaaInterface
             return defaults;
         }
 
-        public static void AddHotkeyValues(Dictionary<string, string> values, string name, string gesture)
+        private string ProcessHotkeys(Dictionary<string, string> values, MaaControllerTypes controller, bool useWin32VkCode)
         {
-            var keys = gesture.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            var primary = keys.LastOrDefault() ?? string.Empty;
-            var modifiers = keys.Take(Math.Max(0, keys.Length - 1)).ToList();
-            values[name] = HotkeyToVirtualKey(primary).ToString();
-            values[$"{name}.primary"] = values[name];
-            values[$"{name}.modifier1"] = modifiers.Count > 0 ? HotkeyToVirtualKey(modifiers[0]).ToString() : "0";
-            values[$"{name}.modifier2"] = modifiers.Count > 1 ? HotkeyToVirtualKey(modifiers[1]).ToString() : "0";
-        }
-
-        private static int HotkeyToVirtualKey(string key)
-        {
-            if (key.Length == 1)
+            var pipeline = JObject.FromObject(PipelineOverride!);
+            foreach (var token in pipeline.Descendants().OfType<JValue>().Where(t => t.Type == JTokenType.String))
             {
-                var ch = char.ToUpperInvariant(key[0]);
-                if (char.IsLetterOrDigit(ch)) return ch;
+                // PI 2.12.1: {name}.primary is canonical; keep accepting {name.primary}.
+                var match = Regex.Match(token.ToString(), @"^\{([^{}]+?)\}(?:\.(primary|modifier[12]))?$");
+                if (!match.Success) continue;
+                var name = match.Groups[1].Value;
+                var part = match.Groups[2].Value;
+                var field = Hotkeys?.FirstOrDefault(h => h.Name == name);
+                if (field == null && part == "" && name.LastIndexOf('.') is > 0 and var dot)
+                {
+                    part = name[(dot + 1)..];
+                    name = name[..dot];
+                    field = Hotkeys?.FirstOrDefault(h => h.Name == name);
+                }
+                if (field == null) continue;
+                var keys = (values.GetValueOrDefault(name) ?? field.Default ?? "").Split('+', StringSplitOptions.TrimEntries);
+                var key = part switch
+                {
+                    "" or "primary" => keys[^1],
+                    "modifier1" when keys.Length >= 2 => keys[0],
+                    "modifier2" when keys.Length >= 3 => keys[1],
+                    _ => throw new InvalidDataException($"快捷键 {name} 缺少 {part}。")
+                };
+                token.Value = PiHotkey.KeyCode(key, controller, useWin32VkCode);
             }
-            if (key.StartsWith('F') && int.TryParse(key[1..], out var f) && f is >= 1 and <= 24) return 0x6F + f;
-            return key.ToUpperInvariant() switch
-            {
-                "CTRL" or "CONTROL" => 0x11, "SHIFT" => 0x10, "ALT" => 0x12,
-                "ENTER" => 0x0D, "ESC" or "ESCAPE" => 0x1B, "SPACE" => 0x20,
-                "TAB" => 0x09, "BACKSPACE" => 0x08, "DELETE" => 0x2E,
-                "UP" => 0x26, "DOWN" => 0x28, "LEFT" => 0x25, "RIGHT" => 0x27,
-                _ => 0
-            };
+            return pipeline.ToString(Formatting.None);
         }
 
         /// <summary>
@@ -1109,6 +1086,8 @@ public partial class MaaInterface
 
     public class MaaResourceControllerWin32
     {
+        [JsonProperty("deferred_binding")]
+        public bool DeferredBinding { get; set; }
         [JsonProperty("class_regex")]
         public string? ClassRegex { get; set; }
         [JsonProperty("window_regex")]
@@ -1282,6 +1261,16 @@ public partial class MaaInterface
         public MaaResourceControllerGamepad? Gamepad { get; set; }
         [JsonProperty("macos")]
         public MaaResourceControllerMacOS? MacOS { get; set; }
+        [JsonProperty("platforms")]
+        public List<string>? Platforms { get; set; }
+        [JsonProperty("custom")]
+        public MaaResourceControllerCustom? Custom { get; set; }
+        [JsonProperty("linux")]
+        public MaaResourceControllerLinux? Linux { get; set; }
+        [JsonProperty("ios")]
+        public MaaResourceControllerIOS? IOS { get; set; }
+        [JsonProperty("browser")]
+        public MaaResourceControllerBrowser? Browser { get; set; }
         [JsonProperty("wlroots")]
         public MaaResourceControllerWlRoots? WlRoots { get; set; }
 
@@ -1300,7 +1289,7 @@ public partial class MaaInterface
 
         /// <summary>控制器类型枚举值</summary>
         [JsonIgnore]
-        public MaaControllerTypes ControllerType => Type.ToMaaControllerTypes();
+        public MaaControllerTypes ControllerType => Type.ToMaaControllerTypes(MaaControllerTypes.None);
 
         /// <summary>
         /// 初始化显示名称并注册语言变化监听

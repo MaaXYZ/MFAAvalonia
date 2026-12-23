@@ -439,8 +439,12 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty] private MaaInterface.MaaResourceController? _selectedController;
 
+    public bool RequiresDeviceSelection => SelectedController?.RequiresTarget
+        ?? CurrentController is not (MaaControllerTypes.None or MaaControllerTypes.PlayCover);
+
     partial void OnSelectedControllerChanged(MaaInterface.MaaResourceController? value)
     {
+        OnPropertyChanged(nameof(RequiresDeviceSelection));
         if (value == null) return;
 
         var nameChanged = !string.Equals(NormalizeControllerName(_savedControllerName),
@@ -566,21 +570,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                     .Where(IsControllerSupportedOnCurrentSystem)
                     .ToList();
 
-                if (filteredControllers.Count > 0)
-                {
-                    // 从interface配置中加载控制器列表
-                    foreach (var controller in filteredControllers)
-                    {
-                        controller.InitializeDisplayName();
-                    }
-                    nextControllerOptions = new ObservableCollection<MaaInterface.MaaResourceController>(filteredControllers);
-                }
-                else
-                {
-                    // 过滤后为空则使用默认控制器
-                    var defaultControllers = CreateDefaultControllers();
-                    nextControllerOptions = new ObservableCollection<MaaInterface.MaaResourceController>(defaultControllers);
-                }
+                foreach (var controller in filteredControllers)
+                    controller.InitializeDisplayName();
+                nextControllerOptions = new(filteredControllers);
+                if (filteredControllers.Count == 0)
+                    LoggerHelper.Warning("该项目没有可用于当前平台和 MaaFramework 版本的控制器。");
             }
             else
             {
@@ -595,18 +589,19 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
                 var targetController = ResolveTargetController(CurrentController);
                 SelectedController = targetController;
+                if (targetController == null) CurrentController = MaaControllerTypes.None;
                 _isSyncing = false;
             });
         }
         catch (Exception e)
         {
             LoggerHelper.Error($"初始化控制器选项失败：控制器={CurrentController}，原因={e.Message}", e);
-            // 出错时使用默认控制器
-            var defaultControllers = CreateDefaultControllers();
+            // 解析失败不能把项目声明的控制器替换成无关的默认设备。
             DispatcherHelper.RunOnMainThread(() =>
             {
-                ControllerOptions = new ObservableCollection<MaaInterface.MaaResourceController>(defaultControllers);
-                SelectedController = ControllerOptions.FirstOrDefault();
+                ControllerOptions = [];
+                SelectedController = null;
+                CurrentController = MaaControllerTypes.None;
                 _isSyncing = false;
             });
         }
@@ -616,26 +611,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     /// 判断控制器是否支持当前系统
     /// </summary>
     private static bool IsControllerSupportedOnCurrentSystem(MaaInterface.MaaResourceController controller)
-    {
-        var type = controller.Type ?? string.Empty;
-
-        if (type.Contains("win32", StringComparison.OrdinalIgnoreCase))
-            return OperatingSystem.IsWindows();
-
-        if (type.Contains("gamepad", StringComparison.OrdinalIgnoreCase))
-            return OperatingSystem.IsWindows();
-
-        if (type.Contains("playcover", StringComparison.OrdinalIgnoreCase))
-            return OperatingSystem.IsMacOS();
-
-        if (type.Contains("macos", StringComparison.OrdinalIgnoreCase))
-            return OperatingSystem.IsMacOS();
-
-        if (type.Contains("wlroots", StringComparison.OrdinalIgnoreCase))
-            return OperatingSystem.IsLinux();
-
-        return true;
-    }
+        => controller.SupportsCurrentHost() && (!OperatingSystem.IsAndroid() || controller.ControllerType == MaaControllerTypes.Adb);
 
     /// <summary>
     /// 创建默认的Adb和Win32控制器
@@ -751,6 +727,14 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             return;
         }
 
+        if (CurrentController == MaaControllerTypes.None)
+        {
+            const string reason = "该项目没有可用于当前平台和 MaaFramework 版本的控制器。";
+            ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), reason);
+            LogStartBlocked(reason);
+            return;
+        }
+
         if (CurrentResources.Count == 0 || string.IsNullOrWhiteSpace(CurrentResource)
             || CurrentResources.All(r => !string.Equals(r.Name?.Trim(), CurrentResource.Trim(), StringComparison.OrdinalIgnoreCase)))
         {
@@ -767,7 +751,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
         if (!skipDeviceCheck)
         {
-            if (CurrentController != MaaControllerTypes.PlayCover && CurrentDevice == null)
+            if (RequiresDeviceSelection && CurrentDevice == null)
             {
                 ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), LangKeys.DeviceNotSelected.ToLocalization());
                 LogStartBlocked("启动任务被拒绝：未选择连接目标");
@@ -1550,7 +1534,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     }
 
     private static bool IsSelectableDevice(object? value) =>
-        value is AdbDeviceInfo or DesktopWindowInfo or MacOSWindowInfo or WlRootsSocketInfo;
+        value is AdbDeviceInfo or DesktopWindowInfo or MacOSWindowInfo or WlRootsSocketInfo or IOSDeviceInfo;
 
     private static EmptyDevicePlaceholder CreateEmptyDevicePlaceholder(MaaControllerTypes controllerType) =>
         controllerType == MaaControllerTypes.Adb
@@ -1821,14 +1805,19 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 ResetTaskerInBackground();
             Processor.InstanceConfiguration.SetValue(ConfigurationKeys.AdbDevice, device);
         }
-        else if (value is WlRootsSocketInfo socket && CurrentController == MaaControllerTypes.WlRoots)
+        else if (value is IOSDeviceInfo ios && CurrentController == MaaControllerTypes.IOS)
+        {
+            Processor.InstanceConfiguration.SetValue("ios.udid", ios.Udid);
+            if (!Processor.IsConnecting) ResetTaskerInBackground();
+        }
+        else if (value is WlRootsSocketInfo socket && CurrentController is MaaControllerTypes.WlRoots or MaaControllerTypes.Linux)
         {
             var isSameSocket = string.Equals(
                 Processor.Config.WlRoots.SocketPath,
                 socket.SocketPath,
                 StringComparison.Ordinal);
             Processor.Config.WlRoots.SocketPath = socket.SocketPath;
-            Processor.InstanceConfiguration.SetValue(ConfigurationKeys.WlRootsSocketPath, socket.SocketPath);
+            Processor.InstanceConfiguration.SetValue(SocketConfigKey, socket.SocketPath);
             if (!Processor.IsConnecting && !isSameSocket)
                 ResetTaskerInBackground();
         }
@@ -1889,6 +1878,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     partial void OnCurrentControllerChanged(MaaControllerTypes value)
     {
+        OnPropertyChanged(nameof(RequiresDeviceSelection));
         if (_isSyncing || MaaProcessor.Interface == null) return;
         if (value != MaaControllerTypes.Adb && _customAdbTarget != null)
         {
@@ -2018,7 +2008,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             LoggerHelper.Info("重新连接前发现连接目标无效，已先刷新设备列表。");
         }
 
-        if (CurrentController != MaaControllerTypes.PlayCover && CurrentDevice == null)
+        if (RequiresDeviceSelection && CurrentDevice == null)
         {
             ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), LangKeys.DeviceNotSelected.ToLocalization());
             LogStartBlocked("重新连接被拒绝：未选择连接目标");
@@ -2056,8 +2046,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     private bool NeedsRefreshBeforeReconnect()
     {
-        if (CurrentController == MaaControllerTypes.None)
-            return true;
+        if (!RequiresDeviceSelection) return false;
 
         return CurrentController switch
         {
@@ -2069,7 +2058,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 || window.Handle == IntPtr.Zero,
             MaaControllerTypes.MacOS => CurrentDevice is not MacOSWindowInfo macOSWindow
                 || macOSWindow.WindowId == 0,
-            MaaControllerTypes.WlRoots => CurrentDevice is not WlRootsSocketInfo socket
+            MaaControllerTypes.WlRoots or MaaControllerTypes.Linux => CurrentDevice is not WlRootsSocketInfo socket
                 || string.IsNullOrWhiteSpace(socket.SocketPath),
             _ => CurrentDevice == null,
         };
@@ -2082,6 +2071,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     /// </summary>
     public bool IsCurrentWin32WindowValid()
     {
+        if (SelectedController?.DeferredBinding == true) return true;
         if (CurrentController != MaaControllerTypes.Win32
             || CurrentDevice is not DesktopWindowInfo selectedWindow
             || selectedWindow.Handle == IntPtr.Zero)
@@ -2183,7 +2173,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        if (CurrentController == MaaControllerTypes.PlayCover)
+        if (!RequiresDeviceSelection)
         {
             SetConnected(false);
             return;
@@ -2257,7 +2247,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         var selectionVersion = expectedAdbSelectionVersion ?? GetAdbSelectionSnapshot().Version;
         if (!IsCurrentAdbSelectionVersion(selectionVersion))
             return;
-        if (CurrentController == MaaControllerTypes.PlayCover)
+        if (!RequiresDeviceSelection)
         {
             DispatcherHelper.RunOnMainThread(() =>
             {
@@ -2291,13 +2281,15 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (showToast)
             ToastHelper.Info(GetDetectionMessage(controllerType));
         token.ThrowIfCancellationRequested();
-        var (devices, index) = isAdb
-            ? DetectAdbDevices(strictLaunchTarget, token)
-            : controllerType == MaaControllerTypes.MacOS
-                ? DetectMacOsWindows(controllerType)
-                : controllerType == MaaControllerTypes.WlRoots
-                    ? DetectWlRootsSockets()
-                : DetectDesktopWindows(controllerType);
+        var (devices, index) = controllerType switch
+        {
+            MaaControllerTypes.Adb => DetectAdbDevices(strictLaunchTarget, token),
+            MaaControllerTypes.MacOS => DetectMacOsWindows(controllerType),
+            MaaControllerTypes.WlRoots or MaaControllerTypes.Linux => DetectWlRootsSockets(),
+            MaaControllerTypes.IOS => DetectIOSDevices(),
+            _ => DetectDesktopWindows(controllerType)
+        };
+        if (controllerType != CurrentController) return;
         token.ThrowIfCancellationRequested();
         if (!UpdateDeviceList(devices, index, selectionVersion, strictLaunchTarget, token))
             return;
@@ -2487,19 +2479,30 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         return (new ObservableCollection<object>(macOSWindows), index);
     }
 
+    private (ObservableCollection<object> devices, int index) DetectIOSDevices()
+    {
+        var devices = PiNativeController.FindIOS(SelectedController?.IOS ?? new());
+        var saved = Processor.InstanceConfiguration.GetValue("ios.udid", string.Empty);
+        var index = devices.FindIndex(device => device.Udid == saved);
+        return (new(devices), index < 0 && devices.Count == 1 ? 0 : index);
+    }
+
+    private string SocketConfigKey => SelectedController?.Linux?.ScreenCap == "Weston"
+        ? "linux.weston_socket_path" : ConfigurationKeys.WlRootsSocketPath;
+
     private (ObservableCollection<object> devices, int index) DetectWlRootsSockets()
     {
         Thread.Sleep(500);
         var sockets = MaaProcessor.Toolkit.Desktop.Window.Find()
-            .Select(window => window.Name?.Trim())
+            .Select(window => (SelectedController?.Linux?.ScreenCap == "Weston" ? window.ClassName : window.Name)?.Trim())
             .Where(socket => !string.IsNullOrWhiteSpace(socket))
             .Distinct(StringComparer.Ordinal)
             .Select(socket => new WlRootsSocketInfo(socket!))
             .Cast<object>()
             .ToList();
         var savedSocket = Processor.InstanceConfiguration.GetValue(
-            ConfigurationKeys.WlRootsSocketPath,
-            Processor.Config.WlRoots.SocketPath);
+            SocketConfigKey,
+            SelectedController?.Linux?.ScreenCap == "Weston" ? string.Empty : Processor.Config.WlRoots.SocketPath);
         var index = sockets.FindIndex(socket => socket is WlRootsSocketInfo info
             && string.Equals(info.SocketPath, savedSocket, StringComparison.Ordinal));
         return (new ObservableCollection<object>(sockets), index >= 0 ? index : 0);
@@ -2731,12 +2734,12 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     public MaaInterface.MaaResourceController? GetSelectedControllerDefinition(MaaControllerTypes controllerType)
     {
         return MaaInterfaceActivationHelper.ResolveControllerDefinition(
-            MaaProcessor.Interface?.Controller, controllerType, _savedControllerName);
+            MaaProcessor.Interface?.Controller?.Where(IsControllerSupportedOnCurrentSystem), controllerType, _savedControllerName);
     }
 
     private void HandleControllerSettings(MaaControllerTypes controllerType)
     {
-        if (controllerType == MaaControllerTypes.PlayCover)
+        if (controllerType is MaaControllerTypes.PlayCover or MaaControllerTypes.IOS or MaaControllerTypes.Linux or MaaControllerTypes.Custom)
             return;
 
         // 同一控制器只应用一次 interface.json 的设置，避免每次刷新都覆盖用户配置
@@ -3019,7 +3022,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     {
         token.ThrowIfCancellationRequested();
         var selectionVersion = GetAdbSelectionSnapshot().Version;
-        if (CurrentController == MaaControllerTypes.PlayCover)
+        if (!RequiresDeviceSelection)
         {
             SetConnected(false);
             return;

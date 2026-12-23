@@ -70,6 +70,17 @@ public sealed class ControllerSelectionTests(ControllerTestSession fixture) : IC
     }
 
     [Fact]
+    public Task UnsupportedCatalogueDoesNotOfferDefaultControllers() => Run(() =>
+    {
+        using var fixture = new NamedControllerFixture();
+        fixture.Catalogue.Controller = [new() { Name = "Session", Type = "Win32ChildSession" }];
+        fixture.SynchronizeOptions();
+        Assert.Empty(fixture.ViewModel.ControllerOptions);
+        Assert.Null(fixture.ViewModel.SelectedController);
+        Assert.Equal(MaaControllerTypes.None, fixture.ViewModel.CurrentController);
+    });
+
+    [Fact]
     public Task PlaceholderSelectionPreservesSavedNameInMemoryAndOnDisk() => Run(() =>
     {
         using var fixture = new NamedControllerFixture();

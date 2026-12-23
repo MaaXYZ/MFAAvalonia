@@ -346,6 +346,11 @@ public partial class OptionControlsTests(OptionControlsTestSession fixture) : IC
             AutomationProperties.GetAutomationId(button)?.StartsWith("RestoreResourceDefault", StringComparison.Ordinal) == true);
         Assert.Equal("F7", option.Data["activate"]);
         Assert.Equal(0, context.Saves);
+        var box = panel.GetVisualDescendants().OfType<TextBox>().Single();
+        box.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.D1,
+            KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift });
+        Assert.Equal("Ctrl+Shift+1", option.Data["activate"]);
+        Assert.Equal(1, context.Saves);
     });
 
     [Theory]

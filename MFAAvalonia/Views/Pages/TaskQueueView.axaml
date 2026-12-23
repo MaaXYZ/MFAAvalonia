@@ -490,7 +490,7 @@
                     <!-- 右侧：连接设置 -->
                     <Grid x:Name="DeviceSelectorPanel" Grid.Column="3" HorizontalAlignment="Stretch"
                           MinWidth="200"
-                          IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}">
+                          IsVisible="{Binding RequiresDeviceSelection}">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
@@ -592,7 +592,7 @@
                                 IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                                 Padding="0"
                                 Width="24"
-                                IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
+                                IsVisible="{Binding RequiresDeviceSelection}"
                                 Height="24"
                                 HorizontalContentAlignment="Center"
                                 VerticalContentAlignment="Center"
@@ -879,7 +879,7 @@
 
                         <Grid x:Name="DeviceSelectorPanelCompact" Grid.Column="2" HorizontalAlignment="Stretch"
                               MinWidth="200"
-                              IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
+                              IsVisible="{Binding RequiresDeviceSelection}"
                               ColumnDefinitions="Auto,*">
                             <TextBlock Grid.Column="0"
                                        FontSize="12" Margin="8 0"
@@ -978,7 +978,7 @@
                                     IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                                     Padding="0"
                                     Width="24"
-                                    IsVisible="{Binding CurrentController, Converter={x:Static ObjectConverters.NotEqual}, ConverterParameter={x:Static maa:MaaControllerTypes.PlayCover}}"
+                                    IsVisible="{Binding RequiresDeviceSelection}"
                                     Height="24"
                                     HorizontalContentAlignment="Center"
                                     VerticalContentAlignment="Center"

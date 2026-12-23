@@ -115,8 +115,28 @@ public class OptionParameterMergerTests
     }
 
     [Fact]
-    public void HotkeyOptionsProduceNoTaskOverride()
-        => Assert.Empty(Merge(Fields("Keys", ("start", "Ctrl+F7"))));
+    public void HotkeyOptionsUseAndroidKeyCodes()
+        => Assert.Equal(137, Assert.Single(Merge(Fields("Keys", ("start", "Ctrl+F7"))))["N"]!["key"]!.Value<int>());
+
+    [Theory]
+    [InlineData("Win32", false, 65, 17, 16)]
+    [InlineData("Adb", false, 29, 113, 59)]
+    [InlineData("Linux", false, 30, 29, 42)]
+    [InlineData("Linux", true, 65, 17, 16)]
+    public void NamedControllerResolvesBothPlaceholderForms(string type, bool vk, int key, int ctrl, int shift)
+    {
+        var pi = new MaaInterface
+        {
+            Controller = [new() { Name = "target", Type = type, Linux = new() { UseWin32VkCode = vk } }],
+            Option = JsonConvert.DeserializeObject<Dictionary<string, MaaInterface.MaaInterfaceOption>>(
+                OptionsJson.Replace("\"{start}\"", "[\"{start}.primary\",\"{start.modifier1}\",\"{start}.modifier2\"]"))
+        };
+        var token = new MaaToken();
+        OptionParameterMerger.Apply(token, pi, "target", null, [Fields("Keys", ("start", "Ctrl+Shift+A"))]);
+        Assert.Equal([key, ctrl, shift], JArray.Parse(token.ToString())[0]["N"]!["key"]!.Values<int>());
+        Assert.Throws<System.IO.InvalidDataException>(() => OptionParameterMerger.Apply(new MaaToken(), pi,
+            "target", null, [Fields("Keys", ("start", "A"))]));
+    }
 
     [Fact]
     public void PreTaskJsonCombinesSavedValuesWithDefaults()

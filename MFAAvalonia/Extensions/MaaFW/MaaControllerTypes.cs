@@ -10,6 +10,12 @@ public enum MaaControllerTypes
     Gamepad = 8,
     MacOS = 16,
     WlRoots = 32,
+    Linux = 64,
+    IOS = 128,
+    HarmonyOS = 256,
+    Browser = 512,
+    Custom = 1024,
+    Win32ChildSession = 2048,
 }
 
 public static class MaaControllerHelper
@@ -26,7 +32,7 @@ public static class MaaControllerHelper
                 MaaControllerTypes.Gamepad => "TabGamepad",
                 MaaControllerTypes.MacOS => "TabMacOS",
                 MaaControllerTypes.WlRoots => "WlRoots",
-                _ => "TabADB"
+                _ => controllerType.ToString()
             };
         }
         public string ToJsonKey()
@@ -39,7 +45,7 @@ public static class MaaControllerHelper
                 MaaControllerTypes.Gamepad => "gamepad",
                 MaaControllerTypes.MacOS => "macos",
                 MaaControllerTypes.WlRoots => "wlroots",
-                _ => "adb"
+                _ => controllerType.ToString().ToLowerInvariant()
             };
         }
     }
@@ -48,6 +54,8 @@ public static class MaaControllerHelper
     {
         if (string.IsNullOrWhiteSpace(type))
             return defaultValue;
+        if (Enum.TryParse<MaaControllerTypes>(type, true, out var known) && Enum.IsDefined(known))
+            return known;
         if (type.Contains("playcover", StringComparison.OrdinalIgnoreCase))
             return MaaControllerTypes.PlayCover;
         if (type.Contains("gamepad", StringComparison.OrdinalIgnoreCase))
