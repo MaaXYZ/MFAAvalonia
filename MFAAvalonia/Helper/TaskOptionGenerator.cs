@@ -32,9 +32,12 @@ namespace MFAAvalonia.Helper;
 
 public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfigurationAction)
 {
-    private static readonly Thickness OptionRowMargin = new(10, 3, 10, 3);
-    private static readonly Thickness NestedOptionMargin = new(14, 2, 4, 4);
-    private static readonly Thickness NestedOptionPadding = new(8, 4, 6, 4);
+    private const double RowInset = 12;
+    private const double RowGap = 6;
+    private const double RowHeight = 36;
+    private static readonly Thickness OptionRowMargin = new(RowInset, RowGap);
+    private static readonly Thickness NestedOptionMargin = new(12, 2, 0, 6);
+    private static readonly Thickness NestedOptionPadding = new(2, 4, 0, 4);
     private readonly Func<bool> _isTaskRunActive = () => viewModel.Processor?.IsTaskRunActive == true;
 
     internal TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfigurationAction,
@@ -193,7 +196,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Value = source.InterfaceItem.RepeatCount ?? 1,
             VerticalAlignment = VerticalAlignment.Center,
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             Increment = 1,
             Minimum = -1,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -217,6 +219,19 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
     private void AddOption(Panel panel, MaaInterface.MaaInterfaceSelectOption option)
     {
+        void AddSurface(Control content)
+        {
+            var surface = new Border
+            {
+                Child = content,
+                CornerRadius = new CornerRadius(10),
+                Margin = new Thickness(0, 3),
+                Padding = new Thickness(0, 4),
+                Classes = { "OptionSurface" }
+            };
+            panel.Children.Add(surface);
+        }
+
         if (MaaProcessor.Interface?.Option?.TryGetValue(option.Name ?? string.Empty, out var interfaceOption) != true) return;
 
         // 过滤：根据 option.controller / option.resource 隐藏不适用项（任务 11）
@@ -247,7 +262,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             control = CreateComboBoxControl(option, interfaceOption);
         }
 
-        panel.Children.Add(control);
+        AddSurface(control);
     }
 
     /// <summary>
@@ -269,7 +284,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     /// </summary>
     private Control CreateCheckboxControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, DragItemViewModel? source = null)
     {
-        var container = new StackPanel { Margin = new Thickness(10, 10, 10, 6), Spacing = 4 };
+        var container = new StackPanel();
         var resetContext = new DefaultResetContext();
         var caseButtons = new List<(string Name, ToggleButton Button)>();
 
@@ -277,14 +292,13 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
         // Header（显示 option 名称和图标）
         var header = CreateOptionHeader(interfaceOption);
-        header.Margin = new Thickness(0); // 外层 container 已提供垂直间距，去掉 header 内部多余的上下 margin
         container.Children.Add(header);
 
         // 没有用户值时按当前默认显示，不写回；用户点选时才保存选择（任务 9）
         // WrapPanel of ToggleButtons（等宽按钮，自然换行）
         var wrapPanel = new WrapPanel
         {
-            Margin = new Thickness(0, 2, 0, 2),
+            Margin = new Thickness(RowInset, 0, RowInset - RowGap, 0),
             HorizontalAlignment = HorizontalAlignment.Left
         };
 
@@ -329,7 +343,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 var toggleBtn = new ToggleButton
                 {
                     IsChecked = isChecked,
-                    Margin = new Thickness(2,2,6,6),
+                    Margin = new Thickness(0, 0, RowGap, RowGap),
                     Padding = new Thickness(6, 4, 6, 4),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -508,11 +522,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         // 单输入且有 option description 时，需要显示 header，所以使用与多输入相同的 margin
         var needsHeader = !isSingleInput || hasOptionDescription;
         
-        var container = new StackPanel
-        {
-            Margin = needsHeader ? new Thickness(10, 3, 10, 3) : new Thickness(0),
-            Spacing = 4
-        };
+        var container = new StackPanel();
 
         if (interfaceOption.Inputs == null || interfaceOption.Inputs.Count == 0) return container;
 
@@ -546,14 +556,11 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
             var currentValue = currentValues[input.Name];
 
-            if (input.UseBooleanSwitch)
-            {
-                container.Children.Add(CreateBoolInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset));
-            }
-            else
-            {
-                container.Children.Add(CreateStringInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset));
-            }
+            var label = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
+            if (!needsHeader) label.Children.Insert(0, CreateIcon(interfaceOption));
+            container.Children.Add(input.UseBooleanSwitch
+                ? CreateBoolInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset, label)
+                : CreateStringInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset, label));
         }
 
         // Rebuild the cached pipeline from loaded values before any caller can run the task.
@@ -604,32 +611,18 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         MaaInterface.MaaInterfaceSelectOption option, 
         MaaInterface.MaaInterfaceOption interfaceOption,
         DefaultResetContext resetContext,
-        bool allowReset)
+        bool allowReset,
+        Grid labelPanel)
     {
         var grid = CreateBaseGrid();
-        
-        // Adjust margin based on whether header is shown
-        var hasOptionDescription = !string.IsNullOrWhiteSpace(GetTooltipText(interfaceOption.Description, interfaceOption.Document));
-        var needsHeader = interfaceOption.Inputs.Count > 1 || hasOptionDescription;
-        
-        if (needsHeader)
-        {
-            // When header is shown, container already has margin, so grid needs no extra left/right margin
-            grid.Margin = new Thickness(0, 3, 0, 3);
-        }
-        else
-        {
-            // Single input without header needs its own margin
-            grid.Margin = OptionRowMargin;
-        }
-
         // TextBox
         var displayValue = currentValue == MaaInterface.MaaInterfaceOption.ExplicitNullMarker ? "null" : currentValue;
         var textBox = new TextBox
         {
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 6),
+            VerticalContentAlignment = VerticalAlignment.Center,
             PasswordChar = input.IsPassword ? '\u25cf' : '\0',
             RevealPassword = false,
             Text = displayValue,
@@ -671,17 +664,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             UpdateInputValidation(textBox, input, interfaceOption);
         });
 
-        // Label Panel
-        var labelPanel = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
-
-        // Icon (Show only if single input WITHOUT header, because header already has icon)
-        if (!needsHeader)
-        {
-            var icon = CreateIcon(interfaceOption);
-            icon.Margin = new Thickness(0, 0, 6, 0);
-            labelPanel.Children.Insert(0, icon);
-        }
-
         Grid.SetColumn(labelPanel, 0);
         var inputControl = AddInputDefaultReset(textBox, input, option, interfaceOption, resetContext, allowReset);
         Grid.SetColumn(inputControl, 1);
@@ -700,15 +682,10 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         MaaInterface.MaaInterfaceSelectOption option,
         MaaInterface.MaaInterfaceOption interfaceOption,
         DefaultResetContext resetContext,
-        bool allowReset)
+        bool allowReset,
+        Grid labelPanel)
     {
-        // Adjust margin based on whether header is shown
-        var hasOptionDescription = !string.IsNullOrWhiteSpace(GetTooltipText(interfaceOption.Description, interfaceOption.Document));
-        var needsHeader = interfaceOption.Inputs.Count > 1 || hasOptionDescription;
-        
         var grid = CreateBaseGrid();
-        grid.Margin = needsHeader ? new Thickness(0, 3, 0, 3) : new Thickness(10, 6, 10, 6);
-
         bool isChecked = currentValue.Equals("true", StringComparison.OrdinalIgnoreCase) || currentValue == "1";
 
         var toggleSwitch = new ToggleSwitch
@@ -717,7 +694,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Classes = { "Switch" },
             MaxHeight = 60,
             MaxWidth = 100,
-            Margin = new Thickness(0, 2, 0, 2),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -740,9 +716,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             var value = OptionValues.GetFieldValues(interfaceOption, option)[fieldName!];
             toggleSwitch.IsChecked = value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "1";
         });
-
-        var labelPanel = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
-        labelPanel.Margin = new Thickness(0, 0, 5, 0);
 
         Grid.SetColumn(labelPanel, 0);
         var inputControl = AddInputDefaultReset(toggleSwitch, input, option, interfaceOption, resetContext, allowReset);
@@ -770,12 +743,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
         var grid = new Grid
         {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto }
-            },
+            ColumnDefinitions = new ColumnDefinitions("*,0,Auto"),
             Margin = OptionRowMargin
         };
         
@@ -787,7 +755,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Classes = { "Switch" },
             MaxHeight = 60,
             MaxWidth = 100,
-            Margin = new Thickness(0, 4, 0, 4),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Tag = option.Name
@@ -861,7 +828,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
         Grid.SetColumn(labelPanel, 0);
         Grid.SetColumn(valueGroup, 2);
-        AddToggleResponsiveBehavior(grid, labelPanel, valueGroup);
+        AddResponsiveBehavior(grid, labelPanel, valueGroup);
 
         grid.Children.Add(labelPanel);
         grid.Children.Add(valueGroup);
@@ -893,7 +860,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             MinWidth = 120,
             Classes = { "LimitWidth" },
-            Margin = new Thickness(0, 2, 0, 2),
             ItemsSource = interfaceOption.Cases,
             SelectedIndex = selectionValid ? selectedIndex : -1,
             HorizontalAlignment = HorizontalAlignment.Stretch
@@ -1025,7 +991,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             var autoCompleteBox = new AutoCompleteBox
             {
                 MinWidth = 120,
-                Margin = new Thickness(0, 2, 0, 2),
                 Text = defaultValue,
                 IsTextCompletionEnabled = true,
                 FilterMode = AutoCompleteFilterMode.Custom,
@@ -1156,6 +1121,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
     /// <summary>The responsive row keeps exactly two children: the label and this value group.</summary>
     private static Grid WrapWithResetButton(Control valueControl, Button button)
     {
+        valueControl.MinHeight = Math.Max(valueControl.MinHeight, RowHeight);
         var wrapper = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),
@@ -1207,30 +1173,10 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
 
     // A switch row keeps its label / value columns; once both no longer fit side by side,
     // the value group moves to a second row instead of overflowing.
-    private static void AddToggleResponsiveBehavior(Grid grid, Control label, Control value)
+    private static void AddHeaderAction(Grid header, Button button)
     {
-        grid.SizeChanged += (_, _) =>
-        {
-            label.Measure(Size.Infinity);
-            value.Measure(Size.Infinity);
-            var narrow = label.DesiredSize.Width + value.DesiredSize.Width > grid.Bounds.Width;
-            if (narrow == (Grid.GetRow(value) == 1)) return;
-            grid.RowDefinitions.Clear();
-            if (narrow)
-            {
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            }
-            Grid.SetRow(value, narrow ? 1 : 0);
-            Grid.SetColumn(value, narrow ? 0 : 2);
-            Grid.SetColumnSpan(value, narrow ? 3 : 1);
-        };
-    }
-
-    private static void AddHeaderAction(Control header, Button button)
-    {
-        if (header is StackPanel headerPanel)
-            headerPanel.Children.Add(button);
+        Grid.SetColumn(button, 3);
+        header.Children.Add(button);
     }
 
     private Control AddInputDefaultReset(Control inputControl,
@@ -1331,13 +1277,13 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         var border = new Border
         {
             BorderThickness = new Thickness(2, 0, 0, 0),
-            CornerRadius = new CornerRadius(0, 4, 4, 0),
+            CornerRadius = new CornerRadius(0, 8, 8, 0),
             Margin = NestedOptionMargin,
             Padding = NestedOptionPadding,
             Child = content
         };
         border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("SukiPrimaryColor"));
-        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension("SukiPrimaryColor5"));
+        border.Classes.Add("OptionBranch");
         border.Bind(Visual.IsVisibleProperty, new Binding("Children.Count")
         {
             Source = content,
@@ -1346,25 +1292,21 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         return border;
     }
 
-    private StackPanel CreateLabelPanel(string displayName, string? name, string? description, List<string>? document = null, bool isResourceBinding = false, bool useI18n = false)
+    private Grid CreateLabelPanel(string displayName, string? name, string? description, List<string>? document = null, bool isResourceBinding = false, bool useI18n = false, bool isHeader = false)
     {
-        var stackPanel = new StackPanel
+        var label = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            MinWidth = 180,
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        
-        var textBlock = new TextBlock
+        var textBlock = CreateOptionTitle();
+        if (isHeader)
         {
-            FontSize = 14,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            TextWrapping = TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis
-        };
-        
+            textBlock.FontSize = 15;
+            textBlock.FontWeight = FontWeight.SemiBold;
+        }
+        Grid.SetColumn(textBlock, 1);
         if (useI18n)
             textBlock.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(displayName));
         else if (isResourceBinding)
@@ -1372,33 +1314,39 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         else
             textBlock.Bind(TextBlock.TextProperty, new ResourceBindingWithFallback(displayName, name));
 
-        textBlock.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
-        stackPanel.Children.Add(textBlock);
+        label.Children.Add(textBlock);
         
         var tooltipText = GetTooltipText(description, document);
         if (!string.IsNullOrWhiteSpace(tooltipText))
         {
-            var docBlock = new TooltipBlock();
-            docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-            docBlock.Margin = new Thickness(4, 0, 0, 0); // Spacing
-            stackPanel.Children.Add(docBlock);
+            var help = new TooltipBlock();
+            help.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
+            Grid.SetColumn(help, 2);
+            label.Children.Add(help);
         }
         
-        return stackPanel;
+        return label;
+    }
+
+    private static TextBlock CreateOptionTitle()
+    {
+        var title = new TextBlock
+        {
+            FontSize = 14,
+            FontWeight = FontWeight.Medium,
+            LineHeight = 20,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        title.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiText"));
+        return title;
     }
 
     private static TextBlock CreateLabelText(string key)
     {
-        var textBlock = new TextBlock
-        {
-            FontSize = 14,
-            MinWidth = 180,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        textBlock.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(key));
-        textBlock.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
-        return textBlock;
+        var title = CreateOptionTitle();
+        title.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(key));
+        return title;
     }
 
     private DisplayIcon CreateIcon(MaaInterface.MaaInterfaceOption interfaceOption)
@@ -1414,38 +1362,15 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         return iconDisplay;
     }
 
-    private Control CreateOptionHeader(MaaInterface.MaaInterfaceOption interfaceOption)
+    private Grid CreateOptionHeader(MaaInterface.MaaInterfaceOption interfaceOption)
     {
-        var headerPanel = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 4, 0, 4)
-        };
-
-        var icon = CreateIcon(interfaceOption);
-        icon.Margin = new Thickness(0, 0, 6, 0);
-        headerPanel.Children.Add(icon);
-
-        var headerText = new TextBlock
-        {
-            FontSize = 14,
-        };
-        headerText.Bind(TextBlock.TextProperty, new ResourceBindingWithFallback(interfaceOption.DisplayName, interfaceOption.Name));
-        headerText.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
-        headerPanel.Children.Add(headerText);
-
-        // 添加 TooltipBlock 显示 Option 级别的 Description
-        var tooltipText = GetTooltipText(interfaceOption.Description, interfaceOption.Document);
-        if (!string.IsNullOrWhiteSpace(tooltipText))
-        {
-            var docBlock = new TooltipBlock();
-            docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-            docBlock.Margin = new Thickness(4, 0, 0, 0);
-            headerPanel.Children.Add(docBlock);
-        }
-
-        return headerPanel;
+        var header = CreateLabelPanel(interfaceOption.DisplayName, interfaceOption.Name,
+            interfaceOption.Description, interfaceOption.Document, isHeader: true);
+        header.Margin = new Thickness(RowInset, RowGap, RowInset, 0);
+        header.MinHeight = RowHeight;
+        header.HorizontalAlignment = HorizontalAlignment.Stretch;
+        header.Children.Insert(0, CreateIcon(interfaceOption));
+        return header;
     }
 
     private void BindIdleEnabled(Control control)
@@ -1453,39 +1378,29 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         control.Bind(Control.IsEnabledProperty, new Binding("Idle") { Source = Instances.RootViewModel });
     }
 
-    private void AddResponsiveBehavior(Grid grid, Control label, Control input)
+    // Keep the editor and its bindings alive across width changes. Grid bounds
+    // already exclude margins; reserve space for the editor including reset.
+    private static void AddResponsiveBehavior(Grid grid, Control label, Control input)
     {
-        grid.SizeChanged += (sender, e) =>
+        var lastColumn = grid.ColumnDefinitions.Count - 1;
+        var compact = lastColumn == 2 || input is ToggleSwitch;
+        var threshold = compact ? 280 : Math.Max(336, input.MinWidth * 11 / 6 + 12);
+        grid.Classes.Add("OptionField");
+        grid.MinHeight = RowHeight;
+        input.VerticalAlignment = VerticalAlignment.Center;
+        input.MinHeight = Math.Max(input.MinHeight, RowHeight);
+        grid.ColumnSpacing = compact ? 6 : 12;
+        grid.RowSpacing = RowGap;
+        grid.SizeChanged += (_, e) =>
         {
-            if (sender is not Grid currentGrid) return;
-            double totalMinWidth = currentGrid.Children.Sum(c => c is Control ctrl ? ctrl.MinWidth : 0);
-            double availableWidth = currentGrid.Bounds.Width - currentGrid.Margin.Left - currentGrid.Margin.Right;
-
-             // Responsive Switch
-            if (availableWidth < totalMinWidth * 0.8)
-            {
-                currentGrid.ColumnDefinitions.Clear();
-                currentGrid.RowDefinitions.Clear();
-                currentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                currentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-                Grid.SetRow(label, 0);
-                Grid.SetRow(input, 1);
-                Grid.SetColumn(label, 0);
-                Grid.SetColumn(input, 0);
-            }
-            else
-            {
-                currentGrid.RowDefinitions.Clear();
-                currentGrid.ColumnDefinitions.Clear();
-                currentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) });
-                currentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6, GridUnitType.Star) });
-
-                Grid.SetRow(label, 0);
-                Grid.SetRow(input, 0);
-                Grid.SetColumn(label, 0);
-                Grid.SetColumn(input, 1);
-            }
+            var stacked = e.NewSize.Width < threshold;
+            if (stacked == (Grid.GetRow(input) == 1)) return;
+            if (stacked) grid.RowDefinitions = new RowDefinitions("Auto,Auto");
+            else grid.RowDefinitions.Clear();
+            Grid.SetColumnSpan(label, stacked ? lastColumn + 1 : 1);
+            Grid.SetColumnSpan(input, stacked ? lastColumn + 1 : 1);
+            Grid.SetColumn(input, stacked ? 0 : lastColumn);
+            Grid.SetRow(input, stacked ? 1 : 0);
         };
     }
 
@@ -1743,7 +1658,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             Maximum = 86400,
             Increment = 1,
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Classes = { "TaskOptionLikeCombo" },
@@ -1779,7 +1693,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         var comboBox = new ComboBox
         {
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Classes = { "TaskOptionLikeCombo" },
@@ -1827,7 +1740,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             ClockIdentifier = "24HourClock",
             SelectedTime = new TimeSpan(hour, minute, 0),
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Classes = { "TaskOptionLikeCombo" },
@@ -1865,7 +1777,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             Text = (string?)param["title"] ?? "MFAAvalonia",
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
         };
         BindIdleEnabled(titleBox);
@@ -1889,7 +1800,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             Text = (string?)param["message"] ?? "",
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -1923,7 +1833,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         var programBox = new TextBox
         {
             Text = (string?)param["program"] ?? "",
-            Margin = new Thickness(0, 2, 0, 2),
             MinWidth = 120,
             VerticalAlignment = VerticalAlignment.Center,
         };
@@ -2000,7 +1909,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             Text = (string?)param["arguments"] ?? "",
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
         };
         BindIdleEnabled(argsBox);
@@ -2017,16 +1925,10 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         // 等待退出
         var grid3 = new Grid
         {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
-                new ColumnDefinition { Width = GridLength.Auto },
-            },
+            ColumnDefinitions = new ColumnDefinitions("*,0,Auto"),
             Margin = OptionRowMargin,
         };
         var label3 = CreateLabelPanel(LangKeys.SpecialTask_WaitForExit, null, null, useI18n: true);
-        label3.Margin = new Thickness(0, 0, 5, 0);
         Grid.SetColumn(label3, 0);
         grid3.Children.Add(label3);
 
@@ -2046,6 +1948,7 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             UpdateActionParam(dragItem, param);
         };
         Grid.SetColumn(waitToggle, 2);
+        AddResponsiveBehavior(grid3, label3, waitToggle);
         grid3.Children.Add(waitToggle);
         panel.Children.Add(grid3);
     }
@@ -2076,7 +1979,8 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             VerticalAlignment = VerticalAlignment.Center,
         };
         BindIdleEnabled(toggleSwitch);
-        Grid.SetColumn(toggleSwitch, 2);
+        Grid.SetColumn(toggleSwitch, 1);
+        AddResponsiveBehavior(grid, labelPanel, toggleSwitch);
         grid.Children.Add(toggleSwitch);
         wrapper.Children.Add(grid);
 
@@ -2089,7 +1993,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
                 return;
 
             var processGrid = CreateSpecialTaskGrid();
-            processGrid.Margin = new Thickness(0, 0, 0, 0);
 
             var processLabel = CreateLabelPanel(LangKeys.SpecialTask_ProcessName, null, null, useI18n: true);
             Grid.SetColumn(processLabel, 0);
@@ -2099,7 +2002,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
             {
                 Text = (string?)param["process_name"] ?? string.Empty,
                 MinWidth = 120,
-                Margin = new Thickness(0, 2, 0, 2),
                 VerticalAlignment = VerticalAlignment.Center,
                 PlaceholderText = LangKeys.SpecialTask_ProcessNamePlaceholder.ToLocalization(),
             };
@@ -2154,7 +2056,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         var comboBox = new ComboBox
         {
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             ItemsSource = displayNames,
             SelectedIndex = Math.Max(0, operations.IndexOf((string?)param["operation"] ?? "shutdown")),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -2192,7 +2093,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             Text = (string?)param["url"] ?? "",
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
             PlaceholderText = "https://example.com/webhook",
         };
@@ -2217,7 +2117,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         var methodCombo = new ComboBox
         {
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             ItemsSource = methods,
             SelectedIndex = Math.Max(0, methods.IndexOf((string?)param["method"] ?? "GET")),
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -2246,7 +2145,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             Text = (string?)param["body"] ?? "",
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -2273,7 +2171,6 @@ public class TaskOptionGenerator(TaskQueueViewModel viewModel, Action saveConfig
         {
             Text = (string?)param["content_type"] ?? "application/json",
             MinWidth = 120,
-            Margin = new Thickness(0, 2, 0, 2),
             VerticalAlignment = VerticalAlignment.Center,
         };
         BindIdleEnabled(ctBox);

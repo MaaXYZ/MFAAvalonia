@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -14,6 +15,37 @@ namespace MFAAvalonia.OptionDefaults.Tests;
 
 public partial class OptionControlsTests
 {
+    [Fact]
+    public Task GeneratedOptionTitlesShareInsetsAndVerticalCenters() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var panel = new StackPanel { Width = 480 };
+        foreach (var type in new[] { "switch", "select" })
+        {
+            var definition = SelectDefinition(type, "yes", "yes", "no");
+            definition.Label = type;
+            panel.Children.Add(CreateSelectionControl(context, new() { Name = "choice" }, definition));
+        }
+        panel.Children.Add(context.Generator.CreateInputControl(new() { Name = "group" }, new()
+        {
+            Name = "group", Type = "input", Label = "Group title",
+            Inputs = [new() { Name = "textField", Label = "Text field" },
+                      new() { Name = "boolField", Label = "Boolean field", PipelineType = "bool" }]
+        }));
+        context.Show(panel);
+        Dispatcher.UIThread.RunJobs();
+        foreach (var title in new[] { "switch", "select", "Group title", "Text field", "Boolean field" })
+        {
+            var text = panel.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == title);
+            var label = Assert.IsType<Grid>(text.Parent);
+            var row = label.Parent as Grid ?? label;
+            var origin = text.TranslatePoint(default, row)!.Value;
+            Assert.Equal(12, text.TranslatePoint(default, panel)!.Value.X, 1);
+            Assert.InRange(System.Math.Abs(origin.Y + text.Bounds.Height / 2 - row.Bounds.Height / 2), 0, 1);
+        }
+        Assert.Equal(0, context.Saves);
+    });
+
     [Fact]
     public Task SelectRestoreClearsTheChoiceAndShowsTheDefaultWithOneSave() => Run(() =>
     {
@@ -119,6 +151,29 @@ public partial class OptionControlsTests
         Assert.Contains("Arena multiplier", name);
         Assert.Contains(LangKeys.RestoreInputResourceDefault.ToLocalization(), name);
         Assert.DoesNotContain("已修改", name);
+    });
+
+    [Fact]
+    public Task ResizingSelectionKeepsTheEditorAndResetTogetherWithoutSaving() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var definition = SelectDefinition("select", "B");
+        definition.Label = "A long option title that needs to wrap on a narrow settings panel";
+        var option = new MaaInterface.MaaInterfaceSelectOption { Name = "choice", SelectedCase = "A", Index = 0 };
+        var panel = CreateSelectionControl(context, option, definition);
+        context.Show(panel);
+        var combo = panel.GetVisualDescendants().OfType<ComboBox>().Single();
+        var group = Assert.IsType<Grid>(combo.Parent);
+        foreach (var width in new[] { 240, 540, 240 })
+        {
+            panel.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(width == 240 ? 1 : 0, Grid.GetRow(group));
+            Assert.Equal(width == 240 ? 2 : 1, Grid.GetColumnSpan(group));
+            Assert.Same(group, FindReset(panel, "RestoreResourceDefault:choice").Parent);
+            Assert.Equal(0, combo.SelectedIndex);
+        }
+        Assert.Equal(0, context.Saves);
     });
 
     [Fact]
