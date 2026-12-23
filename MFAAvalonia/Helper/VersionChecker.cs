@@ -351,15 +351,39 @@ public static class VersionChecker
     /// 主窗口首次就绪后执行一次启动更新检查。后续调用复用同一个任务，
     /// 避免窗口重复 Loaded 或多个实例初始化导致重复请求与重复更新。
     /// </summary>
-    public static Task CheckOnStartupAsync()
+    public static Task CheckOnStartupAsync(bool autoRun = false)
     {
         lock (StartupCheckLock)
         {
-            return _startupCheckTask ??= CheckAsync(isStartup: true);
+            var autoUpdate = ConfigurationManager.Current.GetValue(ConfigurationKeys.EnableAutoUpdateResource, false);
+            var timeout = !autoUpdate ? TimeSpan.Zero : autoRun ? TimeSpan.FromSeconds(2) : Timeout.InfiniteTimeSpan;
+            return _startupCheckTask ??= RunStartupCheckAsync(timeout, claim => CheckCoreAsync(true, claim));
         }
     }
 
-    public static async Task CheckAsync(bool isStartup = false)
+    // 仅检查版本时不阻塞启动。自动运行时给版本查询有限的等待时间；
+    // 更新一旦进入安装阶段必须等它结束，若启动先放行则本轮只允许通知。
+    internal static async Task RunStartupCheckAsync(TimeSpan timeout, Func<Func<bool>, Task> check)
+    {
+        var claimed = 0;
+        bool TryClaim() => Interlocked.CompareExchange(ref claimed, 1, 0) == 0;
+        async Task ObserveAsync()
+        {
+            try { await check(TryClaim); }
+            catch (Exception ex) { LoggerHelper.Error($"启动更新检测失败：{ex.Message}", ex); }
+        }
+
+        if (timeout == TimeSpan.Zero) TryClaim();
+        var checking = ObserveAsync();
+        if (timeout == TimeSpan.Zero) return;
+        if (timeout != Timeout.InfiniteTimeSpan && await Task.WhenAny(checking, Task.Delay(timeout)) != checking
+            && TryClaim()) return;
+        await checking;
+    }
+
+    public static Task CheckAsync(bool isStartup = false) => CheckCoreAsync(isStartup, null);
+
+    private static async Task CheckCoreAsync(bool isStartup, Func<bool>? claimUpdate)
     {
         await CheckExecutionLock.WaitAsync();
         try
@@ -382,7 +406,7 @@ public static class VersionChecker
 
             if (config.AutoUpdateResource)
             {
-                AddResourceUpdateTask();
+                AddResourceUpdateTask(claimUpdate);
             }
             else if (config.CheckVersion)
             {
@@ -398,7 +422,7 @@ public static class VersionChecker
         //     AddMFACheckTask();
         // }
 
-            await TaskManager.RunTaskAsync(async () => await ExecuteTasksAsync(),
+            await TaskManager.RunTaskAsync(() => isStartup ? Task.Run(ExecuteTasksAsync) : ExecuteTasksAsync(),
                 () => ToastNotification.Show("自动更新时发生错误！"), isStartup ? "启动更新检测" : "更新检测");
         }
         finally
@@ -448,14 +472,13 @@ public static class VersionChecker
             Name = "查询CDK"
         });
     }
-    private static void AddResourceUpdateTask()
+    private static void AddResourceUpdateTask(Func<bool>? claimUpdate)
     {
         Queue.Enqueue(new ValueType.MFATask
         {
-            Action = async () => await UpdateResource(
+            Action = () => RunResourceUpdateAsync(
                 Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0,
-                closeDialog: true,
-                noDialog: true),
+                closeDialog: true, noDialog: true, null, "", null, claimUpdate),
             Name = "更新资源"
         });
     }
@@ -675,11 +698,15 @@ public static class VersionChecker
     }
 
 
-    public async static Task UpdateResource(bool isGithub = true, bool closeDialog = false, bool noDialog = false, Action action = null, string currentVersion = "", string? localPackagePath = null)
+    public static Task UpdateResource(bool isGithub = true, bool closeDialog = false, bool noDialog = false, Action action = null, string currentVersion = "", string? localPackagePath = null)
+        => RunResourceUpdateAsync(isGithub, closeDialog, noDialog, action, currentVersion, localPackagePath, null);
+
+    private static async Task RunResourceUpdateAsync(bool isGithub, bool closeDialog, bool noDialog, Action? action,
+        string currentVersion, string? localPackagePath, Func<bool>? claimUpdate)
     {
         try
         {
-            await UpdateResourceCore(isGithub, closeDialog, noDialog, action, currentVersion, localPackagePath);
+            await UpdateResourceCore(isGithub, closeDialog, noDialog, action, currentVersion, localPackagePath, claimUpdate);
         }
         catch (Exception ex)
         {
@@ -697,7 +724,7 @@ public static class VersionChecker
         }
     }
 
-    private async static Task UpdateResourceCore(bool isGithub, bool closeDialog, bool noDialog, Action? action, string currentVersion, string? localPackagePath)
+    private async static Task UpdateResourceCore(bool isGithub, bool closeDialog, bool noDialog, Action? action, string currentVersion, string? localPackagePath, Func<bool>? claimUpdate)
     {
         shouldShowToast = false;
         Instances.RootViewModel.SetUpdating(true);
@@ -849,6 +876,14 @@ public static class VersionChecker
             Dismiss(sukiToast);
             ToastHelper.Warn(LangKeys.Warning.ToLocalization(), "Android APK Release 未提供 SHA256 digest，已拒绝下载。", -1);
             Instances.RootViewModel.SetUpdating(false);
+            return;
+        }
+        // 必须先获得启动阶段的独占权，再重置 Tasker、停止任务或写入更新文件。
+        if (claimUpdate != null && (!claimUpdate() || Instances.RootViewModel.IsRunning))
+        {
+            Dismiss(sukiToast);
+            Instances.RootViewModel.SetUpdating(false);
+            ToastHelper.Info(LangKeys.NewVersionAvailableLatestVersion.ToLocalization() + latestVersion);
             return;
         }
         MaaProcessorManager.Instance.Current.SetTasker();

@@ -243,9 +243,12 @@ public partial class RootView : SukiWindow
         {
             if (AppRuntime.IsNewInstance)
             {
-                // interface/config 就绪且窗口已显示后立即检查更新。
-                // 自动启动任务会等待本次检查结束，避免刚启动任务就被自动更新打断。
-                await VersionChecker.CheckOnStartupAsync();
+                var autoRun = AppRuntime.IsAutoStart
+                    || (!Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))
+                        && (GlobalConfiguration.GetValue(ConfigurationKeys.GlobalStartEnabled, bool.FalseString) == bool.TrueString
+                            || ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None")
+                                .Contains("Startup", StringComparison.OrdinalIgnoreCase)));
+                await VersionChecker.CheckOnStartupAsync(autoRun);
             }
         }
         catch (Exception ex)
