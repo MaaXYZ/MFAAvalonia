@@ -1076,6 +1076,7 @@ public static class VersionChecker
         LoggerHelper.Info((isGithub || isFull || currentVersion.Equals("v0.0.0", StringComparison.OrdinalIgnoreCase)) ? "全量更新" : "增量更新");
         if (isGithub || isFull || currentVersion.Equals("v0.0.0", StringComparison.OrdinalIgnoreCase))
         {
+            RemoveSupersededPythonMetadata(originPath, AppPaths.InstallRoot, updateTransaction);
             if (Directory.Exists(resourcePath))
             {
                 foreach (var rfile in Directory.EnumerateFiles(resourcePath, "*", SearchOption.AllDirectories))
@@ -1914,9 +1915,85 @@ public static class VersionChecker
             || extension.Equals(".command", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static void RemoveSupersededPythonMetadata(string sourceRoot, string targetRoot, UpdateFileTransaction transaction)
+    {
+        var sourcePython = Path.Combine(sourceRoot, "python");
+        if (!Directory.Exists(sourcePython) || (File.GetAttributes(sourcePython) & FileAttributes.ReparsePoint) != 0)
+            return;
+
+        // Only replace metadata for distributions supplied by this package. A resource-only
+        // update must not clear a user's Python environment or unrelated installed packages.
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false
+        };
+        var incomingDirectories = Directory.EnumerateDirectories(sourcePython, "*.dist-info", options)
+            .Where(path => string.Equals(Path.GetFileName(Path.GetDirectoryName(path)), "site-packages", StringComparison.OrdinalIgnoreCase))
+            .GroupBy(Path.GetDirectoryName);
+        foreach (var group in incomingDirectories)
+        {
+            var relativePath = Path.GetRelativePath(sourceRoot, group.Key!);
+            var targetSitePackages = Path.Combine(targetRoot, relativePath);
+            if (!Directory.Exists(targetSitePackages))
+                continue;
+
+            // Do not follow a user-managed environment linked outside the installation.
+            var linked = false;
+            for (var directory = new DirectoryInfo(targetSitePackages); directory != null; directory = directory.Parent)
+            {
+                if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    linked = true;
+                    break;
+                }
+                if (string.Equals(directory.FullName, Path.GetFullPath(targetRoot), StringComparison.OrdinalIgnoreCase))
+                    break;
+            }
+            if (linked)
+                continue;
+
+            var incomingNames = group.Select(ReadPythonDistributionName).Where(name => name != null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var incomingFolders = group.Select(Path.GetFileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var installed in Directory.EnumerateDirectories(targetSitePackages, "*.dist-info"))
+            {
+                if ((File.GetAttributes(installed) & FileAttributes.ReparsePoint) != 0
+                    || incomingFolders.Contains(Path.GetFileName(installed)))
+                    continue;
+                var name = ReadPythonDistributionName(installed);
+                if (name != null && incomingNames.Contains(name))
+                {
+                    // Move the whole directory, not just its files: even an empty dist-info
+                    // directory can shadow the new version in importlib.metadata discovery.
+                    LoggerHelper.Info($"移除更新包已替换的 Python 包元数据：{installed}");
+                    transaction.DeleteDirectory(installed);
+                }
+            }
+        }
+    }
+
+    private static string? ReadPythonDistributionName(string metadataDirectory)
+    {
+        var metadataPath = Path.Combine(metadataDirectory, "METADATA");
+        if (!File.Exists(metadataPath) || (File.GetAttributes(metadataPath) & FileAttributes.ReparsePoint) != 0)
+            return null;
+        foreach (var line in File.ReadLines(metadataPath))
+        {
+            if (string.IsNullOrWhiteSpace(line))
+                break;
+            if (line.StartsWith("Name:", StringComparison.OrdinalIgnoreCase))
+            {
+                var name = line[5..].Trim();
+                return name.Length == 0 ? null : Regex.Replace(name, "[-_.]+", "-").ToLowerInvariant();
+            }
+        }
+        return null;
+    }
+
     private sealed class UpdateFileTransaction : IDisposable
     {
-        private sealed record FileChange(string TargetPath, string? BackupPath);
+        private sealed record FileChange(string TargetPath, string? BackupPath, bool IsDirectory = false);
 
         private readonly string _backupRoot;
         private readonly List<FileChange> _changes = [];
@@ -1938,6 +2015,16 @@ public static class VersionChecker
             File.SetAttributes(targetPath, FileAttributes.Normal);
             File.Move(targetPath, backupPath);
             _changes.Add(new FileChange(targetPath, backupPath));
+        }
+
+        public void DeleteDirectory(string targetPath)
+        {
+            if (!Directory.Exists(targetPath))
+                return;
+
+            var backupPath = NextBackupPath();
+            Directory.Move(targetPath, backupPath);
+            _changes.Add(new FileChange(targetPath, backupPath, IsDirectory: true));
         }
 
         public void ReplaceFile(string sourcePath, string targetPath, CancellationToken cancellationToken)
@@ -2017,6 +2104,12 @@ public static class VersionChecker
                 var change = _changes[index];
                 try
                 {
+                    if (change.IsDirectory)
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(change.TargetPath)!);
+                        Directory.Move(change.BackupPath!, change.TargetPath);
+                        continue;
+                    }
                     if (File.Exists(change.TargetPath))
                     {
                         File.SetAttributes(change.TargetPath, FileAttributes.Normal);
