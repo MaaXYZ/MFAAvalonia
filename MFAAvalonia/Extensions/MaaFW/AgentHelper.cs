@@ -53,7 +53,6 @@ public class AgentContext
 /// </summary>
 public static class AgentHelper
 {
-    private static readonly Random Random = new();
     private const string PiInterfaceVersion = "v2.13.0";
     /// <summary>
     /// 静态锁，防止多实例同时调用 MaaAgentClient.Create 导致内部字典键冲突
@@ -79,6 +78,27 @@ public static class AgentHelper
             operation: operation,
             instanceId: processor.InstanceId,
             instanceName: MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId));
+    }
+
+    private static string ResolveIdentifier(string? configuredIdentifier, string instanceId)
+    {
+        if (string.IsNullOrWhiteSpace(configuredIdentifier))
+        {
+            const string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+            return string.Create(8, chars, (buffer, alphabet) =>
+            {
+                buffer[0] = alphabet[Random.Shared.Next(52)]; // Never generate a numeric port.
+                for (int i = 1; i < buffer.Length; i++)
+                    buffer[i] = alphabet[Random.Shared.Next(alphabet.Length)];
+            });
+        }
+
+        // MaaAgent interprets ASCII digits as an explicit TCP port. Suffixing that value
+        // turns it into an IPC name, which cannot be opened on Windows. Explicit ports
+        // remain the resource author's responsibility when launching multiple instances.
+        return configuredIdentifier.All(c => c is >= '0' and <= '9')
+            ? configuredIdentifier
+            : $"{configuredIdentifier}_{instanceId}";
     }
 
     private static MaaAgentClient CreateAgentClient(
@@ -172,14 +192,7 @@ public static class AgentHelper
         MaaProcessor processor,
         CancellationToken token)
     {
-        var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-        var baseIdentifier = string.IsNullOrWhiteSpace(agentConfig.Identifier)
-            ? new string(Enumerable.Repeat(chars, 8).Select(c => c[Random.Next(c.Length)]).ToArray())
-            : agentConfig.Identifier;
-        // Append instance ID to prevent socket name collision when multiple instances share the same config identifier.
-        var identifier = string.IsNullOrWhiteSpace(agentConfig.Identifier)
-            ? baseIdentifier
-            : $"{baseIdentifier}_{processor.InstanceId}";
+        var identifier = ResolveIdentifier(agentConfig.Identifier, processor.InstanceId);
         LoggerHelper.Info($"Agent 标识符：{identifier}");
 
         void ConfigureClient(bool recreating)
