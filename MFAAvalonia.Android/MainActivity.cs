@@ -27,7 +27,7 @@ namespace MFAAvalonia.Android;
     Icon = "@drawable/icon",
     MainLauncher = true,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
-public class MainActivity : AvaloniaMainActivity<App>
+public class MainActivity : AvaloniaMainActivity
 {
     private const string FocusNotificationChannelId = "mfa_focus";
     private const int FocusNotificationIdBase = 1200;
@@ -46,13 +46,8 @@ public class MainActivity : AvaloniaMainActivity<App>
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
-        AndroidCrashDiagnostics.Install(this);
         try
         {
-            AndroidCrashDiagnostics.SetPhase("asset-bootstrap");
-            AndroidAssetBootstrap.EnsureExtracted(this);
-            AndroidCrashDiagnostics.SetPhase("maa-logging");
-            ConfigureMaaLogging();
             AndroidCrashDiagnostics.SetPhase("shizuku-manager");
             _shizuku = new ShizukuConnectionManager(this);
             _shizukuInstallationPrompt = new ShizukuInstallationPrompt(this);
@@ -390,22 +385,6 @@ public class MainActivity : AvaloniaMainActivity<App>
             completion?.TrySetException(error);
     }
 
-    private static void ConfigureMaaLogging()
-    {
-        try
-        {
-            var logDirectory = Path.Combine(
-                AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                "debug");
-            Directory.CreateDirectory(logDirectory);
-            MaaProcessor.Global.SetOption_LogDir(logDirectory);
-        }
-        catch (Exception ex)
-        {
-            global::Android.Util.Log.Warn("MFAAvalonia", $"Maa log initialization failed: {ex}");
-        }
-    }
-
     private void ShowBackgroundNotification(string title, string content)
     {
         try
@@ -489,11 +468,5 @@ public class MainActivity : AvaloniaMainActivity<App>
         _virtualDisplayBackend?.Dispose();
         _virtualDisplayBackend = null;
         base.OnDestroy();
-    }
-
-    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
-    {
-        return base.CustomizeAppBuilder(builder)
-            .WithInterFont();
     }
 }
