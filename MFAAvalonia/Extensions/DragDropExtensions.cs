@@ -9,7 +9,6 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Styling;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaEdit.Utils;
 using MFAAvalonia.Helper;
@@ -24,7 +23,6 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 
 namespace MFAAvalonia.Extensions;
 
@@ -399,12 +397,15 @@ public class DragDropExtensions
         ClearDragState(listBox);
         e.Handled = true;
 
+        var sourceRow = listBox.ContainerFromIndex(sourceItem);
+        sourceRow?.Classes.Add("drag-source");
         try
         {
             await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move);
         }
         finally
         {
+            sourceRow?.Classes.Remove("drag-source");
             SetIsDragging(listBox, false);
             ClearDragState(listBox);
             ClearAdorner(listBox);
@@ -449,28 +450,34 @@ public class DragDropExtensions
             return;
         }
 
-        if (sourceIndex >= 0 && targetIndex >= 0 && sourceIndex != targetIndex)
-        {
-            if (listBox.DataContext is TaskQueueViewModel taskQueue)
-            {
-                var candidate = taskQueue.TaskItemViewModels.ToList();
-                var moved = candidate[sourceIndex];
-                candidate.RemoveAt(sourceIndex);
-                candidate.Insert(targetIndex > sourceIndex ? targetIndex - 1 : targetIndex, moved);
-                taskQueue.TryApplyTaskEdit(candidate);
-                ClearAdorner(listBox);
-                return;
-            }
-            if (GetEnableAnimation(listBox))
-            {
-                _ = MoveWithAnimation(listBox, items, sourceIndex, targetIndex);
-            }
-            else
-            {
-                items.MoveTo(sourceIndex, targetIndex);
-            }
-        }
         ClearAdorner(listBox);
+        ApplyReorder(listBox, items, sourceIndex, targetIndex);
+    }
+
+    private static void ApplyReorder(ListBox listBox, IList items, int sourceIndex, int targetIndex)
+    {
+        var destination = targetIndex > sourceIndex ? targetIndex - 1 : targetIndex;
+        if (destination == sourceIndex || targetIndex > items.Count) return;
+
+        var moved = items[sourceIndex];
+        var positions = GetEnableAnimation(listBox) ? CapturePositions(listBox) : null;
+        if (listBox.DataContext is TaskQueueViewModel taskQueue)
+        {
+            if (!ReferenceEquals(items, taskQueue.TaskItemViewModels)) return;
+            var candidate = taskQueue.TaskItemViewModels.ToList();
+            var task = candidate[sourceIndex];
+            candidate.RemoveAt(sourceIndex);
+            candidate.Insert(destination, task);
+            if (!taskQueue.TryApplyTaskEdit(candidate)) return;
+            listBox.SelectedItem = task;
+        }
+        else
+        {
+            items.MoveTo(sourceIndex, targetIndex);
+        }
+
+        if (positions != null)
+            AnimateReorder(listBox, positions, moved);
     }
 
     /// <summary>
@@ -493,168 +500,40 @@ public class DragDropExtensions
     }
 
 
-    async private static Task AnimateItemMovement(ListBoxItem item, double startY, double endY, double duration = 400)
+    // TryApplyTaskEdit replaces the collection, so container identity is not stable.
+    private static Dictionary<object, double> CapturePositions(ListBox listBox)
     {
-        if (item.RenderTransform is not TranslateTransform)
-        {
-            item.RenderTransform = new TranslateTransform();
-        }
+        var positions = new Dictionary<object, double>(ReferenceEqualityComparer.Instance);
+        foreach (var row in listBox.GetRealizedContainers().OfType<ListBoxItem>())
+            if (row.IsVisible && row.Content is { } item)
+                positions[item] = row.Bounds.Y;
+        return positions;
+    }
 
-        var completionSource = new TaskCompletionSource<bool>();
-        var animation = new Animation
+    private static void AnimateReorder(ListBox listBox, Dictionary<object, double> positions, object? moved)
+    {
+        listBox.UpdateLayout();
+        var duration = TimeSpan.FromMilliseconds(GetAnimationDuration(listBox));
+        foreach (var row in listBox.GetRealizedContainers().OfType<ListBoxItem>())
         {
-            Duration = TimeSpan.FromMilliseconds(duration),
-            Easing = new CubicEaseOut(),
-            Children =
+            if (!row.IsVisible || row.Content is not { } item || !positions.TryGetValue(item, out var oldY))
+                continue;
+            var offset = oldY - row.Bounds.Y;
+            if (Math.Abs(offset) < 0.5) continue;
+            // Settle near the drop point instead of flying across the entire list.
+            if (ReferenceEquals(item, moved)) offset = Math.Clamp(offset, -10, 10);
+            row.RenderTransform ??= new TranslateTransform();
+            var animation = new Animation
             {
-                new KeyFrame
+                Duration = duration,
+                Easing = new CubicEaseOut(),
+                Children =
                 {
-                    KeyTime = TimeSpan.Zero,
-                    Setters =
-                    {
-                        new Setter(TranslateTransform.YProperty, startY)
-                    }
-                },
-                new KeyFrame
-                {
-                    KeyTime = TimeSpan.FromMilliseconds(duration - 3),
-                    Setters =
-                    {
-                        new Setter(TranslateTransform.YProperty, endY)
-                    }
-                },
-                new KeyFrame
-                {
-                    KeyTime = TimeSpan.FromMilliseconds(duration),
-                    Setters =
-                    {
-                        new Setter(TranslateTransform.YProperty, endY)
-                    }
+                    new KeyFrame { KeyTime = TimeSpan.Zero, Setters = { new Setter(TranslateTransform.YProperty, offset) } },
+                    new KeyFrame { KeyTime = duration, Setters = { new Setter(TranslateTransform.YProperty, 0d) } }
                 }
-            }
-        };
-        _ = animation.RunAsync(item).ContinueWith(t =>
-        {
-            completionSource.SetResult(true);
-        });
-
-        await completionSource.Task;
-    }
-
-    async private static Task MoveWithAnimation(ListBox listBox, IList items, int sourceIndex, int targetIndex)
-    {
-        listBox.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-
-        var beforePositions = CaptureItemPositions(listBox);
-
-        items.MoveTo(sourceIndex, targetIndex);
-
-        listBox.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-
-        var animations = new List<Task>();
-
-        foreach (var entry in beforePositions)
-        {
-            var item = entry.Key;
-            if (item == null || !item.IsVisible)
-                continue;
-
-            var newPosition = item.TranslatePoint(new Point(0, 0), listBox);
-            if (newPosition == null)
-                continue;
-
-            var deltaY = entry.Value.Y - newPosition.Value.Y;
-            if (Math.Abs(deltaY) < 0.5)
-                continue;
-
-            animations.Add(AnimateItemMovement(item, deltaY, 0, GetAnimationDuration(listBox)));
-        }
-
-        await Task.WhenAll(animations);
-
-        ResetItemTransforms(beforePositions.Keys.Select(item => new ListBoxItemAndIndex(item, -1, -1)));
-    }
-
-    private class ListBoxItemAndIndex(ListBoxItem? item, int sourceIndex, int targetIndex)
-    {
-        public ListBoxItem? ListBoxItem => item;
-        public int SourceIndex => sourceIndex;
-        public int TargetIndex => targetIndex;
-    }
-
-    private static IEnumerable<ListBoxItemAndIndex> GetAffectedItems(
-        ListBox listBox,
-        int sourceIndex,
-        int targetIndex)
-    {
-        listBox.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
-
-        var start = Math.Min(sourceIndex, targetIndex);
-        var end = Math.Max(sourceIndex, targetIndex);
-
-        var increment = sourceIndex < targetIndex ? -1 : +1;
-
-        var affectedItems = new List<ListBoxItemAndIndex>();
-        if (sourceIndex < targetIndex)
-            targetIndex--;
-
-        var sourceContainer = listBox.ContainerFromIndex(sourceIndex) as ListBoxItem;
-        if (sourceContainer?.IsVisible == true)
-        {
-            affectedItems.Add(new ListBoxItemAndIndex(sourceContainer, sourceIndex, targetIndex));
-        }
-        foreach (var i in Enumerable.Range(start, end - start))
-        {
-            if (i != sourceIndex)
-            {
-                var container = listBox.ContainerFromIndex(i) as ListBoxItem;
-                // 只添加可见的项目到动画列表
-                if (container?.IsVisible == true)
-                {
-                    affectedItems.Add(new ListBoxItemAndIndex(container, i, i + increment));
-                }
-            }
-        }
-        return affectedItems;
-    }
-
-    private static Dictionary<ListBoxItem, Point> CaptureItemPositions(ListBox listBox)
-    {
-        var result = new Dictionary<ListBoxItem, Point>();
-
-        foreach (var item in listBox.GetVisualDescendants().OfType<ListBoxItem>())
-        {
-            if (!item.IsVisible)
-                continue;
-
-            var position = item.TranslatePoint(new Point(0, 0), listBox);
-            if (position != null)
-            {
-                result[item] = position.Value;
-            }
-        }
-
-        return result;
-    }
-
-    private static void ResetItemTransforms(IEnumerable<ListBoxItemAndIndex> items)
-    {
-        foreach (var item in items)
-        {
-            if (item.ListBoxItem == null)
-                continue;
-
-            if (item.ListBoxItem.RenderTransform is TranslateTransform translate)
-            {
-                translate.Y = 0;
-            }
-            else
-            {
-                item.ListBoxItem.RenderTransform = new TranslateTransform();
-            }
+            };
+            _ = animation.RunAsync(row);
         }
     }
 

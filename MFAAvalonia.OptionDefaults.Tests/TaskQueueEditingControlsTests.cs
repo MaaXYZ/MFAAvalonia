@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper.ValueType;
@@ -16,6 +17,90 @@ namespace MFAAvalonia.OptionDefaults.Tests;
 
 public partial class OptionControlsTests
 {
+    [Fact]
+    public Task DashboardAdaptsWithoutReplacingInputsOrCoveringResourceOptions() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        Avalonia.Application.Current!.Resources["MdXamlPlugin"] = new Markdown.Avalonia.MdAvPlugins();
+        var view = new MFAAvalonia.Views.Pages.TaskQueueView();
+        var device = view.FindControl<Grid>("DeviceSelectorPanel")!;
+        var controller = view.FindControl<ComboBox>("ControllerComboBox")!;
+        var actions = view.FindControl<StackPanel>("ConnectionButtonsPanel")!;
+        var arrange = view.GetType().GetMethod("ArrangeToolbar", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (var (width, hasDevice, row) in new[] { (1200d, true, 0), (750d, true, 1), (500d, true, 2), (750d, false, 0) })
+        {
+            arrange.Invoke(view, [width, hasDevice, false]);
+            Assert.Equal(row, Grid.GetRow(actions));
+            Assert.Same(controller, view.FindControl<ComboBox>("ControllerComboBox"));
+            if (hasDevice) Assert.Equal(width >= 900 ? 0 : 1, Grid.GetRow(device));
+        }
+
+        var list = view.FindControl<ListBox>("TaskListBox")!;
+        var empty = view.FindControl<ScrollViewer>("QueueEmptyState")!;
+        var refresh = view.GetType().GetMethod("UpdateTaskItemContainerVisibility", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var options = TaskEditFixture.CreateRow(new() { Name = "options" });
+        options.IsResourceOptionItem = true;
+        list.ItemsSource = new[] { options };
+        refresh.Invoke(view, null);
+        Assert.True(empty.IsVisible);
+        Assert.Equal(1, Grid.GetRowSpan(list));
+        list.ItemsSource = new[] { options, TaskEditFixture.CreateRow(new() { Name = "A" }) };
+        refresh.Invoke(view, null);
+        Assert.False(empty.IsVisible);
+        Assert.Equal(2, Grid.GetRowSpan(list));
+    });
+
+    [Fact]
+    public void TaskRunDetailsReflectIterationsAndFailure()
+    {
+        var row = TaskEditFixture.CreateRow(new() { Name = "A" });
+        row.RunState = TaskRunState.Running;
+        row.TotalRunCount = 1;
+        Assert.False(row.ShowRunProgress);
+        row.TotalRunCount = 12;
+        row.CompletedRunCount = 3;
+        Assert.True(row.ShowRunProgress);
+        Assert.Equal("3/12", row.IterationLabel);
+        row.RunState = TaskRunState.Failed;
+        Assert.False(row.ShowRunProgress);
+        Assert.False(row.ShowRunFailure);
+        row.RunErrorMessage = "failure";
+        Assert.True(row.ShowRunFailure);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task DropRestoresSelectionAndAnimatesOnlyCommittedRows(bool animate, bool canSave) => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var fixture = new TaskEditFixture();
+        var vm = fixture.ViewModel;
+        var original = vm.TaskItemViewModels;
+        var moved = original[0];
+        var neighbor = TaskEditFixture.CreateRow(new() { Name = "B", Entry = "EntryB" });
+        using (vm.SuppressTaskStateSaving()) original.Add(neighbor);
+        if (!canSave) Directory.CreateDirectory(fixture.Path + TaskConfigurationWriter.BackupSuffix);
+
+        var list = new ListBox { DataContext = vm };
+        list.Bind(ItemsControl.ItemsSourceProperty,
+            new Avalonia.Data.Binding(nameof(TaskQueueViewModel.TaskItemViewModels)));
+        MFAAvalonia.Extensions.DragDropExtensions.SetEnableAnimation(list, animate);
+        list.SelectedItem = moved;
+        context.Show(list);
+        typeof(MFAAvalonia.Extensions.DragDropExtensions).GetMethod("ApplyReorder",
+            BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [list, original, 0, 2]);
+        list.UpdateLayout();
+
+        Assert.Same(moved, list.SelectedItem);
+        Assert.Same(moved, vm.TaskItemViewModels[canSave ? 1 : 0]);
+        Assert.Same(neighbor, vm.TaskItemViewModels[canSave ? 0 : 1]);
+        Assert.Equal(animate && canSave, list.ContainerFromIndex(0)!.RenderTransform is Avalonia.Media.TranslateTransform);
+        Assert.Equal(animate && canSave, list.ContainerFromIndex(1)!.RenderTransform is Avalonia.Media.TranslateTransform);
+        if (!canSave) Assert.Same(original, vm.TaskItemViewModels);
+    });
+
     [Fact]
     public Task ResetClearsStoredPresetAndAllowsNewTasksAfterReopeningConfiguration() => Run(() =>
     {
@@ -216,7 +301,7 @@ public partial class OptionControlsTests
                 ViewModel.TaskItemViewModels = new ObservableCollection<DragItemViewModel> { item };
         }
 
-        private static DragItemViewModel CreateRow(MaaInterface.MaaInterfaceTask task)
+        public static DragItemViewModel CreateRow(MaaInterface.MaaInterfaceTask task)
         {
             var item = (DragItemViewModel)RuntimeHelpers.GetUninitializedObject(typeof(DragItemViewModel));
             UpdateRow(item, task);

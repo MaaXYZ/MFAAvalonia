@@ -325,6 +325,36 @@ public partial class OptionControlsTests(OptionControlsTestSession fixture) : IC
     });
 
     [Fact]
+    public Task TaskHeaderMenuTracksInstanceAndIdleState() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        context.Root.CurrentInstanceIdle = true;
+        Application.Current!.Resources["MdXamlPlugin"] = new Markdown.Avalonia.MdAvPlugins();
+        var view = new MFAAvalonia.Views.Pages.TaskQueueView();
+        var button = view.FindControl<Button>("TaskActionsButton")!;
+        var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+        // Host only the action button to avoid initializing device discovery.
+        view.FindControl<StackPanel>("TaskListHeaderButtons")!.Children.Remove(button);
+        button.DataContext = context.TaskQueue;
+        context.Show(button);
+        menu.ShowAt(button);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var actions = menu.Items.OfType<MenuItem>().ToArray();
+            Assert.Equal(3, actions.Length);
+            Assert.Same(context.TaskQueue.SelectAllCommand, actions[0].Command);
+            Assert.Same(context.TaskQueue.SelectNoneCommand, actions[1].Command);
+            Assert.Same(context.TaskQueue.ResetTasksCommand, actions[2].Command);
+            Assert.All(actions, action => Assert.True(action.IsEnabled));
+            context.Root.CurrentInstanceIdle = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.All(actions, action => Assert.False(action.IsEnabled));
+        }
+        finally { menu.Hide(); }
+    });
+
+    [Fact]
     public Task OpenTaskMenuTracksIdleWithoutReopening() => Run(() =>
     {
         using var context = new OptionControlsTestContext();

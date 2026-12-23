@@ -1476,8 +1476,13 @@ public class MaaProcessor
     /// </summary>
     /// <returns>null 表示控制器不可用或截图任务器已切换；Succeeded 表示已提交或仍有正常在途截图；
     /// Failed/Invalid 表示上一帧截图失败（与 PostScreencap 的失败语义一致）。</returns>
-    public MaaJobStatus? PostScreencapPipelined()
+    public MaaJobStatus? PostScreencapPipelined() => PostScreencapPipelined(out _, out _);
+
+    // A successful submission is not a new frame. Only a completed job advances the preview.
+    internal MaaJobStatus? PostScreencapPipelined(out bool frameReady, out bool stillCapturing)
     {
+        frameReady = false;
+        stillCapturing = false;
         using var lease = AcquireScreenshot(false);
         var controller = lease?.Value.Controller;
         if (controller == null)
@@ -1528,6 +1533,7 @@ public class MaaProcessor
 
                 if (status.IsRunning() || status.IsPending())
                 {
+                    stillCapturing = true;
                     // 上一帧仍在执行，保持流水线复用，不重复提交
                     return MaaJobStatus.Succeeded;
                 }
@@ -1538,6 +1544,7 @@ public class MaaProcessor
                 {
                     return status;
                 }
+                frameReady = status == MaaJobStatus.Succeeded;
             }
 
             try

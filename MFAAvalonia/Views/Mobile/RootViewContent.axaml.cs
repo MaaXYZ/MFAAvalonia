@@ -91,14 +91,6 @@ public partial class RootViewContent : UserControl
 
     #region Control Finders
 
-    private Control? FindTaskListHeaderButton(int index)
-    {
-        var panel = FindDescendantByName<StackPanel>(this, "TaskListHeaderButtons");
-        if (panel == null) return null;
-        var buttons = panel.Children.OfType<Button>().ToList();
-        return index < buttons.Count ? buttons[index] : null;
-    }
-
     private Control? FindLogExportButton()
     {
         var logCard = FindDescendantByName<Control>(this, "LogCard");
@@ -201,7 +193,7 @@ public partial class RootViewContent : UserControl
             {
                 TitleKey = LangKeys.TutorialStepResourceTitle,
                 DescriptionKey = LangKeys.TutorialStepResourceDesc,
-                FindTarget = () => FindAdaptiveControl("ResourceSelectorPanel", "ResourceSelectorPanelCompact"),
+                FindTarget = () => FindDescendantByName<Control>(this, "ResourceSelectorPanel"),
                 PreferredPlacement = TipPlacement.Bottom
             });
 
@@ -210,7 +202,7 @@ public partial class RootViewContent : UserControl
             {
                 TitleKey = LangKeys.TutorialStepControllerTitle,
                 DescriptionKey = LangKeys.TutorialStepControllerDesc,
-                FindTarget = () => FindAdaptiveControl("ControllerSelectorPanel", "ControllerSelectorPanelCompact"),
+                FindTarget = () => FindDescendantByName<Control>(this, "ControllerSelectorPanel"),
                 PreferredPlacement = TipPlacement.Bottom
             });
 
@@ -219,7 +211,7 @@ public partial class RootViewContent : UserControl
             {
                 TitleKey = LangKeys.TutorialStepDeviceTitle,
                 DescriptionKey = LangKeys.TutorialStepDeviceDesc,
-                FindTarget = () => FindAdaptiveControl("DeviceSelectorPanel", "DeviceSelectorPanelCompact"),
+                FindTarget = () => FindDescendantByName<Control>(this, "DeviceSelectorPanel"),
                 PreferredPlacement = TipPlacement.Bottom
             });
 
@@ -228,7 +220,7 @@ public partial class RootViewContent : UserControl
             {
                 TitleKey = LangKeys.TutorialStepConnectionTitle,
                 DescriptionKey = LangKeys.TutorialStepConnectionDesc,
-                FindTarget = () => FindAdaptiveControl("ConnectionButtonsPanel", "ConnectionButtonsPanelCompact"),
+                FindTarget = () => FindDescendantByName<Control>(this, "ConnectionButtonsPanel"),
                 PreferredPlacement = TipPlacement.Bottom
             });
 
@@ -241,14 +233,14 @@ public partial class RootViewContent : UserControl
                 PreferredPlacement = TipPlacement.Top
             });
 
-            // Step 7: SelectAll / DeselectAll buttons
+            // Step 7: Bulk task actions
             steps.Add(new TutorialStep
             {
                 TitleKey = LangKeys.TutorialStepSelectAllTitle,
                 DescriptionKey = LangKeys.TutorialStepSelectAllDesc,
-                FindTarget = () => FindTaskListHeaderButton(0),
+                FindTarget = () => FindDescendantByName<Button>(this, "TaskActionsButton"),
                 PreferredPlacement = TipPlacement.Bottom,
-                CutoutPadding = new Thickness(4, 4, 50, 4) // extend right to cover DeselectAll
+                CutoutPadding = new Thickness(4)
             });
 
             // Step 8: AddTask / Reset buttons
@@ -256,9 +248,9 @@ public partial class RootViewContent : UserControl
             {
                 TitleKey = LangKeys.TutorialStepAddTaskBtnTitle,
                 DescriptionKey = LangKeys.TutorialStepAddTaskBtnDesc,
-                FindTarget = () => FindTaskListHeaderButton(2),
+                FindTarget = () => FindDescendantByName<Button>(this, "AddTaskButton"),
                 PreferredPlacement = TipPlacement.Bottom,
-                CutoutPadding = new Thickness(4, 4, 50, 4) // extend right to cover Reset
+                CutoutPadding = new Thickness(4)
             });
 
             // Step 9: Start task button
@@ -266,7 +258,7 @@ public partial class RootViewContent : UserControl
             {
                 TitleKey = LangKeys.TutorialStepResetTaskTitle,
                 DescriptionKey = LangKeys.TutorialStepResetTaskDesc,
-                FindTarget = () => FindAdaptiveControl("TaskToggleBorder", "TaskToggleBorder1"),
+                FindTarget = () => FindDescendantByName<Control>(this, "TaskToggleBorder"),
                 PreferredPlacement = TipPlacement.Bottom,
                 CutoutPadding = new Thickness(4)
             });
@@ -409,26 +401,6 @@ public partial class RootViewContent : UserControl
         {
             LoggerHelper.Error($"启动新手引导失败：原因={ex.Message}", ex);
         }
-    }
-
-    /// <summary>
-    /// Finds a visible control by name, trying the compact variant if the primary one is hidden.
-    /// This handles the wide/compact responsive layout in TaskQueueView.
-    /// </summary>
-    private Control? FindAdaptiveControl(string wideName, string compactName)
-    {
-        // Use IsEffectivelyVisible to check the entire visual tree (including parent visibility)
-        // IsVisible only checks the control's own property, not ancestors
-        var wide = FindDescendantByName<Control>(this, wideName);
-        if (wide != null && wide.IsEffectivelyVisible && wide.Bounds.Width > 1)
-            return wide;
-
-        var compact = FindDescendantByName<Control>(this, compactName);
-        if (compact != null && compact.IsEffectivelyVisible && compact.Bounds.Width > 1)
-            return compact;
-
-        // Fallback: return whichever exists
-        return compact ?? wide;
     }
 
     private static T? FindDescendantByName<T>(Control root, string name) where T : Control

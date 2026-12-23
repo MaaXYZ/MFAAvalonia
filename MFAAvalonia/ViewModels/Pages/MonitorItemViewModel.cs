@@ -10,6 +10,7 @@ using MFAAvalonia.Extensions;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Helper.ValueType;
+using MFAAvalonia.Views.UserControls;
 using SukiUI.Controls;
 using System;
 using System.ComponentModel;
@@ -24,6 +25,7 @@ public partial class MonitorItemViewModel : ViewModelBase
     public MaaProcessor Processor { get; }
     public DateTime CreatedAt { get; } = DateTime.Now;
     private TaskQueueViewModel? _subscribedViewModel;
+    public LiveFrameStream? LiveFrames => _subscribedViewModel?.LiveFrames;
     private Window? _fullScreenWindow;
     private readonly MonitorViewModel? _owner;
 
@@ -78,11 +80,12 @@ public partial class MonitorItemViewModel : ViewModelBase
         if (_subscribedViewModel != null)
             _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _subscribedViewModel = vm;
+        OnPropertyChanged(nameof(LiveFrames));
         if (vm != null)
         {
             vm.PropertyChanged += OnViewModelPropertyChanged;
-            SyncImage(vm.LiveViewImage);
         }
+        SyncImage(vm?.LiveViewImage);
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -185,11 +188,8 @@ public partial class MonitorItemViewModel : ViewModelBase
             return;
         }
 
-        var imageControl = new Image
-        {
-            Stretch = Avalonia.Media.Stretch.Uniform
-        };
-        imageControl.Bind(Avalonia.Controls.Image.SourceProperty, new Binding(nameof(Image)) { Source = this });
+        var imageControl = new LiveFrameSurface();
+        imageControl.Bind(LiveFrameSurface.StreamProperty, new Binding(nameof(LiveFrames)) { Source = this });
 
         var window = new Window
         {
@@ -243,11 +243,12 @@ public partial class MonitorItemViewModel : ViewModelBase
             ]
         };
 
+        using var snapshot = LiveFrameStream.Snapshot(Image);
         var result = await storageProvider.SaveFilePickerAsync(options);
         if (result?.TryGetLocalPath() is not { } path) return;
 
         using var stream = File.Create(path);
-        Image.Save(stream, new PngBitmapEncoderOptions());
+        snapshot.Save(stream, new PngBitmapEncoderOptions());
     }
 
     [RelayCommand]
@@ -266,14 +267,15 @@ public partial class MonitorItemViewModel : ViewModelBase
             return;
         }
 
+        var snapshot = LiveFrameStream.Snapshot(Image);
         var dataTransfer = new DataTransfer();
-        dataTransfer.Add(DataTransferItem.Create(DataFormat.Bitmap, Image));
+        dataTransfer.Add(DataTransferItem.Create(DataFormat.Bitmap, snapshot));
 
         try
         {
             var tempPath = Path.Combine(Path.GetTempPath(), "MFAAvalonia_Clipboard", $"monitor_{Guid.NewGuid()}.png");
             Directory.CreateDirectory(Path.GetDirectoryName(tempPath)!);
-            Image.Save(tempPath, new PngBitmapEncoderOptions());
+            snapshot.Save(tempPath, new PngBitmapEncoderOptions());
             IStorageFile? storageFile = null;
             var storageProvider = Instances.StorageProvider;
             if (storageProvider != null)

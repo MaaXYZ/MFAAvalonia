@@ -73,7 +73,7 @@ public partial class DragItemViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(IsRunFailed))]
     [NotifyPropertyChangedFor(nameof(IsRunStopped))]
     [NotifyPropertyChangedFor(nameof(IsRunSkipped))]
-    [NotifyPropertyChangedFor(nameof(IsRunElapsedVisible))]
+    [NotifyPropertyChangedFor(nameof(IsRunElapsedVisible), nameof(ShowRunProgress), nameof(ShowRunFailure))]
     [JsonIgnore]
     private TaskRunState _runState;
 
@@ -82,9 +82,13 @@ public partial class DragItemViewModel : ObservableObject
     [JsonIgnore]
     private TimeSpan _runElapsed;
 
-    [ObservableProperty] [JsonIgnore] private int _completedRunCount;
-    [ObservableProperty] [JsonIgnore] private int _totalRunCount;
-    [ObservableProperty] [JsonIgnore] private string? _runErrorMessage;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IterationLabel)), JsonIgnore] private int _completedRunCount;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IterationLabel), nameof(ShowRunProgress)), JsonIgnore] private int _totalRunCount;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowRunFailure)), JsonIgnore] private string? _runErrorMessage;
+
+    [JsonIgnore] public bool ShowRunProgress => IsRunRunning && TotalRunCount > 1;
+    [JsonIgnore] public string IterationLabel => $"{CompletedRunCount}/{TotalRunCount}";
+    [JsonIgnore] public bool ShowRunFailure => IsRunFailed && !string.IsNullOrWhiteSpace(RunErrorMessage);
 
     [JsonIgnore] public DateTimeOffset? RunStartedAt { get; set; }
     [JsonIgnore] public DateTimeOffset? RunCompletedAt { get; set; }

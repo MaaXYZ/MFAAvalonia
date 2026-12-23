@@ -1,10 +1,7 @@
 ﻿using Avalonia;
-using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
-using SukiUI;
-using System;
 
 namespace MFAAvalonia.Views.UserControls;
 
@@ -28,6 +25,7 @@ public class DragAdorner : Control
 
     public void UpdatePosition(double y, bool begin = false, bool end = false)
     {
+        if (_yPosition == y && _begin == begin && _end == end) return;
         _yPosition = y;
         _begin = begin;
         _end = end;
@@ -50,58 +48,13 @@ public class DragAdorner : Control
 
     public override void Render(DrawingContext context)
     {
-        const double arrowHeight = 3; // 箭头高度
-        const double arrowWidth = 1.5; // 箭头宽度
-        const double linePadding = 8; // 线端留白
-        const double xOffSet = 5; // x轴偏移
-        // 主横线坐标计算（带抗锯齿偏移）
-        var lineY = _yPosition + 0.5;
-        var startX = _originX + linePadding - xOffSet;
-        var endX = _originX + _totalWidth - linePadding - xOffSet;
-
-        // 绘制主横线
-        context.DrawLine(
-            _linePen,
-            new Point(startX - arrowWidth, lineY),
-            new Point(endX + arrowWidth, lineY)
-        );
-
-
-        if (!_begin)
-        {
-            // 左侧箭头 (>)
-            context.DrawLine(_linePen,
-                new Point(startX, lineY),
-                new Point(startX - arrowWidth, lineY - arrowHeight));
-            context.DrawLine(_linePen,
-                new Point(startX - arrowWidth, lineY + 1),
-                new Point(startX - arrowWidth, lineY - arrowHeight));
-
-            // 右侧箭头 (<)
-            context.DrawLine(_linePen,
-                new Point(endX, lineY),
-                new Point(endX + arrowWidth, lineY - arrowHeight));
-            context.DrawLine(_linePen,
-                new Point(endX + arrowWidth, lineY + 1),
-                new Point(endX + arrowWidth, lineY - arrowHeight));
-        }
-        if (!_end)
-        {
-            // 左侧箭头 (>)
-            context.DrawLine(_linePen,
-                new Point(startX, lineY),
-                new Point(startX - arrowWidth, lineY + arrowHeight));
-            context.DrawLine(_linePen,
-                new Point(startX - arrowWidth, lineY - 1),
-                new Point(startX - arrowWidth, lineY + arrowHeight));
-
-            // 右侧箭头 (<)
-            context.DrawLine(_linePen,
-                new Point(endX, lineY),
-                new Point(endX + arrowWidth, lineY + arrowHeight));
-            context.DrawLine(_linePen,
-                new Point(endX + arrowWidth, lineY - 1),
-                new Point(endX + arrowWidth, lineY + arrowHeight));
-        }
+        const double inset = 8;
+        if (_totalWidth <= 2 * inset) return;
+        var y = _yPosition + (_begin ? 2 : _end ? -2 : 0);
+        var start = new Point(_originX + inset, y);
+        var end = new Point(_originX + _totalWidth - inset, y);
+        context.DrawLine(_linePen, start, end);
+        context.DrawEllipse(_linePen.Brush, null, start, 3, 3);
+        context.DrawEllipse(_linePen.Brush, null, end, 3, 3);
     }
 }

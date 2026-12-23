@@ -49,8 +49,7 @@ public partial class TaskQueueView : UserControl
     private static readonly TimeSpan AnimationDuration = TimeSpan.FromMilliseconds(250);
     private DragItemViewModel? _lastTaskMenuItem;
 
-    private const double TopToolbarCompactWidthThreshold = 980;
-    private bool _isTopToolbarCompact;
+    private (int Rows, bool Device)? _toolbarLayout;
 
 
     public TaskQueueView()
@@ -59,6 +58,35 @@ public partial class TaskQueueView : UserControl
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         DataContextChanged += OnDataContextChanged;
+    }
+
+    private void LiveFrame_OnDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        LiveViewCard.ToggleMaximized();
+        e.Handled = true;
+    }
+
+    private async void CopyLiveFrame_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not TaskQueueViewModel { IsLiveViewVisible: true, LiveViewImage: { } frame }) return;
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+        {
+            ToastHelper.Warn(LangKeys.Warning.ToLocalization(), LangKeys.PlatformNotSupportedOperation.ToLocalization());
+            return;
+        }
+        try
+        {
+            var snapshot = LiveFrameStream.Snapshot(frame);
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.Create(DataFormat.Bitmap, snapshot));
+            await clipboard.SetDataAsync(data);
+            ToastHelper.Info(LangKeys.CopiedToClipboard.ToLocalization());
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning(ex.Message);
+            ToastHelper.Warn(LangKeys.Warning.ToLocalization(), LangKeys.ScreenshotFailed.ToLocalization());
+        }
     }
 
     private void ConnectionStatusButton_OnClick(object? sender, RoutedEventArgs e)
@@ -93,6 +121,7 @@ public partial class TaskQueueView : UserControl
     {
         UpdateViewModelSubscription(DataContext as TaskQueueViewModel);
         ApplyLiveViewCardState();
+        UpdateTopToolbarLayout();
     }
 
     private TaskQueueViewModel? _subscribedViewModel;
@@ -126,51 +155,6 @@ public partial class TaskQueueView : UserControl
     {
         Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
     }
-
-// private void UpdateDeviceSelectorLayout()
-// {
-//     // 只有在三行布局模式（_currentLayoutMode == 2）时才使用垂直布局
-//     // 其他情况都使用水平布局
-//     int newMode = _currentLayoutMode == 2 ? 1 : 0;
-//
-//     if (newMode == _currentSelectorMode) return;
-//     _currentSelectorMode = newMode;
-//
-//     DeviceSelectorPanel.ColumnDefinitions.Clear();
-//     DeviceSelectorPanel.RowDefinitions.Clear();
-//
-//     switch (newMode)
-//     {
-//         case 0: // 水平布局：[Label][ComboBox────────]
-//             DeviceSelectorPanel.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-//             DeviceSelectorPanel.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-//
-//             Grid.SetColumn(DeviceSelectorLabel, 0);
-//             Grid.SetRow(DeviceSelectorLabel, 0);
-//             Grid.SetColumn(DeviceComboBox, 1);
-//             Grid.SetRow(DeviceComboBox, 0);
-//
-//             // 水平布局：恢复原始 margin（左侧无边距，右侧8px）
-//             DeviceSelectorLabel.Margin = new Thickness(0, 2, 8, 0);
-//             DeviceComboBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-//             break;
-//
-//         case 1: // 垂直布局：Label在上，ComboBox在下（仅在三行模式）
-//             DeviceSelectorPanel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-//             DeviceSelectorPanel.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-//             DeviceSelectorPanel.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star));
-//
-//             Grid.SetColumn(DeviceSelectorLabel, 0);
-//             Grid.SetRow(DeviceSelectorLabel, 0);
-//             Grid.SetColumn(DeviceComboBox, 0);
-//             Grid.SetRow(DeviceComboBox, 1);
-//
-//             // 垂直布局：Label 左侧边距增加，与 ComboBox 对齐
-//             DeviceSelectorLabel.Margin = new Thickness(5, 0, 0, 5);
-//             DeviceComboBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-//             break;
-//     }
-// }
 
     #region UI
 
@@ -234,6 +218,11 @@ public partial class TaskQueueView : UserControl
         {
             return;
         }
+
+        // Resource settings stay accessible above the empty-state action.
+        var empty = !TaskListBox.Items.OfType<DragItemViewModel>().Any(item => !item.IsResourceOptionItem && item.IsTaskVisible);
+        QueueEmptyState.IsVisible = empty;
+        Grid.SetRowSpan(TaskListBox, empty ? 1 : 2);
 
         foreach (var container in TaskListBox.GetVisualDescendants().OfType<ListBoxItem>())
         {
@@ -2408,9 +2397,11 @@ public partial class TaskQueueView : UserControl
             return;
         }
 
+        if (e.PropertyName == nameof(TaskQueueViewModel.RequiresDeviceSelection))
+            UpdateTopToolbarLayout();
+
         if (e.PropertyName == nameof(TaskQueueViewModel.CurrentController))
         {
-            UpdateDeviceColumns();
             // 控制器类型变化时，清空选项面板缓存，确保重新生成时应用新的过滤条件
             ClearOptionPanelCaches();
             Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
@@ -2512,60 +2503,55 @@ public partial class TaskQueueView : UserControl
 
     private void UpdateTopToolbarLayout(bool force = false)
     {
-        if (TopToolbarWide == null || TopToolbarCompact == null)
-        {
-            return;
-        }
-
         var width = TopToolbar.Bounds.Width;
-        if (width <= 0)
-        {
-            return;
-        }
-
-        var shouldCompact = width < TopToolbarCompactWidthThreshold;
-        if (!force && shouldCompact == _isTopToolbarCompact)
-        {
-            return;
-        }
-
-        _isTopToolbarCompact = shouldCompact;
-        TopToolbarWide.IsVisible = !shouldCompact;
-        TopToolbarWide.IsHitTestVisible = !shouldCompact;
-        TopToolbarCompact.IsVisible = shouldCompact;
-        TopToolbarCompact.IsHitTestVisible = shouldCompact;
-
-        UpdateDeviceColumns();
+        if (width <= 0) return;
+        var device = DataContext is TaskQueueViewModel { RequiresDeviceSelection: true };
+        ArrangeToolbar(width, device, force);
     }
 
-    private void UpdateDeviceColumns()
+    private void ArrangeToolbar(double width, bool device, bool force)
     {
-        var deviceVisible = DeviceSelectorPanel?.IsVisible == true || DeviceSelectorPanelCompact?.IsVisible == true;
+        var rows = width >= (device ? 900 : 680) ? 1 : width >= 570 ? 2 : 3;
+        if (!force && _toolbarLayout == (rows, device)) return;
+        _toolbarLayout = (rows, device);
 
-        if (TopToolbarWide?.ColumnDefinitions.Count >= 6)
+        // Move the same selectors between rows so resize never resets their bindings.
+        TopToolbar.ColumnDefinitions = new ColumnDefinitions(rows switch
         {
-            TopToolbarWide.ColumnDefinitions[3].Width = deviceVisible ? GridLength.Auto : new GridLength(0);
-            TopToolbarWide.ColumnDefinitions[5].Width = deviceVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            TopToolbarWide.ColumnDefinitions[4].Width = deviceVisible ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+            1 => device ? "1.15*,1*,2*,Auto,Auto" : "*,*,0,Auto,Auto",
+            2 => "*,*,Auto",
+            _ => "*,*"
+        });
+        static void Place(Control control, int row, int col, int span, int gap)
+        {
+            Grid.SetRow(control, row);
+            Grid.SetColumn(control, col);
+            Grid.SetColumnSpan(control, span);
+            control.Margin = new Thickness(0, row == 0 ? 0 : 8, gap, 0);
         }
 
-        if (Spliter2 != null)
+        Place(ResourceSelectorPanel, 0, 0, 1, 12);
+        Place(ControllerSelectorPanel, 0, 1, 1, rows == 3 ? 0 : 12);
+        if (rows == 1)
         {
-            Spliter2.IsVisible = deviceVisible;
+            Place(DeviceSelectorPanel, 0, 2, 1, 12);
+            Place(ConnectionButtonsPanel, 0, 3, 1, 12);
+            Place(TaskToggleBorder, 0, 4, 1, 0);
         }
-
-        if (TopToolbarCompactRow2?.ColumnDefinitions.Count >= 3)
+        else if (rows == 2)
         {
-            TopToolbarCompactRow2.ColumnDefinitions[1].Width = deviceVisible ? GridLength.Auto : new GridLength(0);
-            TopToolbarCompactRow2.ColumnDefinitions[2].Width = deviceVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            TopToolbarCompactRow2.ColumnDefinitions[0].Width = deviceVisible ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+            Place(TaskToggleBorder, 0, 2, 1, 0);
+            Place(DeviceSelectorPanel, 1, 0, 2, 12);
+            Place(ConnectionButtonsPanel, 1, device ? 2 : 0, device ? 1 : 3, 0);
         }
-
-        if (Spliter2Compact != null)
+        else
         {
-            Spliter2Compact.IsVisible = deviceVisible;
+            Place(DeviceSelectorPanel, 1, 0, 2, 0);
+            Place(ConnectionButtonsPanel, 2, 0, 1, 0);
+            Place(TaskToggleBorder, 2, 1, 1, 0);
         }
     }
+
     ~TaskQueueView()
     {
         LanguageHelper.LanguageChanged -= OnLanguageChanged;
