@@ -40,6 +40,7 @@ sealed class Program
             return;
         }
 
+        using var startup = StartupDiagnostics.Start();
         var waitArgumentIndex = Array.FindIndex(args, argument => argument.StartsWith("--wait-for-process-exit=", StringComparison.Ordinal));
         if (waitArgumentIndex >= 0)
         {
@@ -50,6 +51,7 @@ sealed class Program
                 try
                 {
                     using var previousProcess = Process.GetProcessById(processId);
+                    StartupDiagnostics.Stage("等待旧进程退出");
                     previousProcess.WaitForExit();
                 }
                 catch (ArgumentException)
@@ -76,6 +78,7 @@ sealed class Program
         {
             var executablePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "MFAAvalonia.exe");
             var instanceKey = AppRuntime.CreateInstanceKey(executablePath);
+            StartupDiagnostics.Stage("单实例初始化与命令转发");
             AppRuntime.Initialize(args, instanceKey);
             TelemetryService.InitializeBootstrapFromInterface(AppContext.BaseDirectory);
 
@@ -88,6 +91,7 @@ sealed class Program
             if (!AppRuntime.IsNewInstance)
                 _ = AppRuntime.TryRecoverUnresponsiveInstance();
 
+            StartupDiagnostics.Stage("检查图形库和启动依赖");
             CheckSkiaAvailability();
 
             if (IsRunningInTemp())
@@ -95,6 +99,7 @@ sealed class Program
                 App.IsTempDirMode = true;
             }
 
+            StartupDiagnostics.Stage("日志初始化和更新清理");
             LoggerHelper.InitializeLogger();
             PendingUpdateDeletionHelper.ProcessPendingDirectories();
 #if !DEBUG
@@ -116,6 +121,7 @@ sealed class Program
             // 当主窗口关闭后，如果进程在指定时间内没有正常退出，则强制终止
             StartForceExitWatchdog();
 
+            StartupDiagnostics.Stage("初始化 Avalonia");
             BuildAvaloniaApp()
                 .StartWithClassicDesktopLifetime(args, ShutdownMode.OnMainWindowClose);
 

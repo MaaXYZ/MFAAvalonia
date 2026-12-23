@@ -140,6 +140,7 @@ public partial class App : Application
         {
             TelemetryService.InitializeBootstrapFromInterface(AppContext.BaseDirectory);
             base.Initialize();
+            StartupDiagnostics.Stage("加载应用配置和资源");
             AppPaths.Initialize();
             LoggerHelper.InitializeLogger();
             if (!IsRuntimeMissingMode && !IsTempDirMode)
@@ -159,6 +160,7 @@ public partial class App : Application
             _memoryCracker = new AvaloniaMemoryCracker();
             _memoryCracker.Cracker();
 
+            StartupDiagnostics.Stage("初始化全局热键");
             GlobalHotkeyService.Initialize();
             TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException; //Task线程内未捕获异常处理事件
             AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException; //非UI线程内未捕获异常处理事件
@@ -174,6 +176,7 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        StartupDiagnostics.Stage("框架初始化和依赖检查");
         try
         {
             if (IsRuntimeMissingMode)
@@ -181,6 +184,7 @@ public partial class App : Application
                 if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop1)
                 {
                     desktop1.MainWindow = new RuntimeMissingWindow();
+                    if (desktop1.MainWindow is { } desktop1Window) desktop1Window.Opened += (_, _) => StartupDiagnostics.WindowOpened();
                 }
                 base.OnFrameworkInitializationCompleted();
                 return;
@@ -191,6 +195,7 @@ public partial class App : Application
                 if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktopTemp)
                 {
                     desktopTemp.MainWindow = new TempDirWarningWindow();
+                    if (desktopTemp.MainWindow is { } desktopTempWindow) desktopTempWindow.Opened += (_, _) => StartupDiagnostics.WindowOpened();
                 }
                 base.OnFrameworkInitializationCompleted();
                 return;
@@ -209,6 +214,7 @@ public partial class App : Application
 
                 Services = services.BuildServiceProvider();
 
+                StartupDiagnostics.Stage("加载实例配置");
                 MaaProcessorManager.Instance.LoadInstanceConfig();
                 if (!OperatingSystem.IsAndroid())
                 {
@@ -220,9 +226,12 @@ public partial class App : Application
 
                 DataTemplates.Add(new ViewLocator(views));
 
+                StartupDiagnostics.Stage("创建主窗口");
                 var window = views.CreateView<RootViewModel>(Services) as Window;
 
                 desktop.MainWindow = window;
+                if (desktop.MainWindow is { } desktopWindow) desktopWindow.Opened += (_, _) => StartupDiagnostics.WindowOpened();
+                StartupDiagnostics.Stage("等待主窗口显示");
 
                 TrayIconManager.InitializeTrayIcon(this, Instances.RootView, Instances.RootViewModel);
 
@@ -647,6 +656,7 @@ public partial class App : Application
     /// </summary>
     public static void ShowStartupErrorAndExit(Exception exception, string stage = "启动")
     {
+        StartupDiagnostics.Failed(exception, stage);
         // 使用原子操作检查并设置标志，确保只有一个线程能进入
         if (System.Threading.Interlocked.CompareExchange(ref _hasShownStartupError, 1, 0) != 0)
         {
@@ -815,7 +825,7 @@ public partial class App : Application
                         if (downloadUrl != null)
                         {
                             // MB_YESNO | MB_ICONERROR = 0x04 | 0x10 = 0x14
-                            if (MessageBox(IntPtr.Zero, shortMessage, $"MFAAvalonia {title}", 0x14) == 6) // IDYES = 6
+                            if (MessageBox(IntPtr.Zero, shortMessage, $"MFAAvalonia {title}", 0x50014) == 6) // IDYES = 6
                             {
                                 Process.Start(new ProcessStartInfo(downloadUrl)
                                 {
@@ -825,7 +835,7 @@ public partial class App : Application
                         }
                         else
                         {
-                            MessageBox(IntPtr.Zero, shortMessage, $"MFAAvalonia {title}", 0x10); // MB_ICONERROR
+                            MessageBox(IntPtr.Zero, shortMessage, $"MFAAvalonia {title}", 0x50010); // MB_ICONERROR
                         }
                     }
                 }
@@ -835,7 +845,7 @@ public partial class App : Application
                         ? message.Substring(0, 2048) + "...\n\n(Log truncated)"
                         : message;
 
-                    MessageBox(IntPtr.Zero, shortMessage, $"MFAAvalonia {title}", 0x10); // MB_ICONERROR
+                    MessageBox(IntPtr.Zero, shortMessage, $"MFAAvalonia {title}", 0x50010); // MB_ICONERROR
                 }
             }
             else
