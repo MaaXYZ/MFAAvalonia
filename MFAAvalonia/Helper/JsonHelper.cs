@@ -28,7 +28,7 @@ public static class JsonHelper
             // Newtonsoft.Json 反序列化到实体类时会自动忽略注释，支持 JSONC 格式
             return TryDeserialize<T>(json, converters) ?? defaultValue;
         }
-        catch (Exception ex) when (IsThreadAccessException(ex))
+        catch (Exception ex) when (IsThreadAccessException(ex) && !Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         {
             // 线程错误：切换到UI线程重试
             return DispatcherHelper.RunOnMainThread(() => LoadJson(filePath, defaultValue, errorHandle, converters));
@@ -42,60 +42,17 @@ public static class JsonHelper
     }
 
     // 保存JSON配置（自动处理线程问题）
-    public static void SaveJson<T>(string filePath, T config, params JsonConverter[] converters)
+    public static void SaveJson<T>(string filePath, T config, params JsonConverter[] converters) =>
+        TrySaveJson(filePath, config, converters);
+
+    internal static bool TrySaveJson<T>(string filePath, T config, params JsonConverter[] converters)
     {
         try
         {
-            EnsureDirectory(filePath);
-            // 先尝试正常序列化
-            var json = TrySerialize(config, converters);
-            // 原子替换：先写临时文件再重命名。多实例场景下（例如更新后重启，替代进程
-            // 已在读取配置），直接覆盖会让并发读者读到半截 JSON，导致解析失败、配置被重置。
-            // A restart can leave two writers alive briefly. Each save owns its
-            // temporary file, including cleanup when another writer finishes first.
-            var tempPath = filePath + $".{Guid.NewGuid():N}.tmp";
-            try
-            {
-                File.WriteAllText(tempPath, json);
-                lock (SaveFileLock)
-                {
-                    Exception? lastError = null;
-                    for (var attempt = 0; attempt < 8; attempt++)
-                    {
-                        try
-                        {
-                            File.Move(tempPath, filePath, true);
-                            lastError = null;
-                            break;
-                        }
-                        catch (IOException ex) when (attempt < 7)
-                        {
-                            lastError = ex;
-                            Thread.Sleep(10 * (attempt + 1));
-                        }
-                        catch (UnauthorizedAccessException ex) when (attempt < 7)
-                        {
-                            lastError = ex;
-                            Thread.Sleep(10 * (attempt + 1));
-                        }
-                    }
-                    if (lastError != null)
-                        throw lastError;
-                }
-            }
-            finally
-            {
-                try
-                {
-                    if (File.Exists(tempPath))
-                        File.Delete(tempPath);
-                }
-                catch
-                {
-                }
-            }
+            WriteAtomic(filePath, TrySerialize(config, converters));
+            return true;
         }
-        catch (Exception ex) when (IsThreadAccessException(ex))
+        catch (Exception ex) when (IsThreadAccessException(ex) && !Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
         {
             // 线程错误：切换到UI线程重试
             DispatcherHelper.PostOnMainThread(() => SaveJson(filePath, config, converters));
@@ -103,6 +60,36 @@ public static class JsonHelper
         catch (Exception ex)
         {
             LoggerHelper.Error($"配置保存失败：{Path.GetFileName(filePath)}", ex);
+        }
+        return false;
+    }
+
+    // Concurrent saves must never share a temporary file. Only serialize the rename.
+    internal static void WriteAtomic(string filePath, string json)
+    {
+        EnsureDirectory(filePath);
+        var temporary = filePath + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporary, json);
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    lock (SaveFileLock) File.Move(temporary, filePath, true);
+                    return;
+                }
+                catch (Exception ex) when (attempt < 7 && (ex is IOException or UnauthorizedAccessException))
+                {
+                    Thread.Sleep(10 * (attempt + 1));
+                }
+            }
+        }
+        catch
+        {
+            try { File.Delete(temporary); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            throw;
         }
     }
 

@@ -27,6 +27,7 @@ public sealed class InstanceConfiguration
     private static readonly object DeserializationFailureLock = new();
     private static readonly HashSet<DeserializationFailureFingerprint> ReportedDeserializationFailures = new();
     private static readonly Queue<DeserializationFailureFingerprint> DeserializationFailureOrder = new();
+    private bool _savePending;
     private volatile bool _isDeleted;
     public bool IsDeleted => _isDeleted;
 
@@ -89,10 +90,7 @@ public sealed class InstanceConfiguration
     {
         if (_isDeleted || _loadError != null) return;
 
-        var directory = Path.GetDirectoryName(GetConfigFilePath());
-        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-
-        JsonHelper.SaveJson(
+        _savePending = !JsonHelper.TrySaveJson(
             GetConfigFilePath(),
             _config,
             new MaaInterfaceSelectAdvancedConverter(false),
@@ -129,10 +127,10 @@ public sealed class InstanceConfiguration
         or ConfigurationKeys.InstancePresetKey or ConfigurationKeys.GlobalOptionItems
         or ConfigurationKeys.ResourceOptionItems or ConfigurationKeys.ControllerOptionItems;
 
-    private bool CanWriteKeys(IEnumerable<string> keys)
+    private bool CanWrite(bool taskState)
     {
         if (_isDeleted || _loadError != null) return false;
-        if (!keys.Any(IsTaskStateKey)) return true;
+        if (!taskState) return true;
         if (TaskStateError == null && TryReadTaskState(out _, out _)) return true;
         LoggerHelper.Error($"任务配置未保存：{TaskStateError}");
         return false;
@@ -330,12 +328,7 @@ public sealed class InstanceConfiguration
                 candidate[ConfigurationKeys.InstancePresetKey] = detached.PresetKey!;
             foreach (var pair in detached.ExtraValues)
                 candidate[pair.Key] = pair.Value!;
-            if (!TaskConfigurationWriter.TryWrite(GetConfigFilePath(), candidate,
-                    !_config.ContainsKey(ConfigurationKeys.DeletedTaskNames), out error,
-                    new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false)))
-                return false;
-            _config = candidate;
-            return true;
+            return TrySaveTaskCandidate(candidate, out error);
         }
         catch (Exception ex)
         {
@@ -346,46 +339,63 @@ public sealed class InstanceConfiguration
 
     public void SetValue(string key, object? value)
     {
-        if (value == null || !CanWriteKeys(new[] { key })) return;
-        var materialized = MaterializeTaskItems(key, value);
-        if (IsTaskStateKey(key))
+        var taskState = IsTaskStateKey(key);
+        if (value == null || !CanWrite(taskState)) return;
+        if (taskState)
         {
-            SaveTaskValues(new Dictionary<string, object> { [key] = materialized });
+            SaveTaskCandidate(new Dictionary<string, object>(_config) { [key] = MaterializeTaskItems(key, value) });
             return;
         }
-        _config[key] = materialized;
-        SaveInstanceConfig();
+        SaveIfChanged(ConfigurationValues.Apply(_config, key, value));
     }
 
-    private void SaveTaskValues(Dictionary<string, object> values)
+    public void SetValues(Dictionary<string, object> values)
     {
-        var candidate = new Dictionary<string, object>(_config);
-        foreach (var pair in values) candidate[pair.Key] = pair.Value;
-        if (TaskConfigurationWriter.TryWrite(GetConfigFilePath(), candidate,
-                !_config.ContainsKey(ConfigurationKeys.DeletedTaskNames), out var error,
+        var taskState = values.Keys.Any(IsTaskStateKey);
+        if (values.Count == 0 || !CanWrite(taskState)) return;
+        if (taskState)
+        {
+            var candidate = new Dictionary<string, object>(_config);
+            foreach (var (key, value) in values) candidate[key] = MaterializeTaskItems(key, value);
+            SaveTaskCandidate(candidate);
+            return;
+        }
+        SaveIfChanged(ConfigurationValues.Apply(_config, values));
+    }
+
+    private void SaveIfChanged(bool changed)
+    {
+        if (changed || _savePending || !ConfigFileExists()) SaveInstanceConfig();
+    }
+
+    private bool TrySaveTaskCandidate(Dictionary<string, object> candidate, out string? error)
+    {
+        if (!TaskConfigurationWriter.TryWrite(GetConfigFilePath(), candidate,
+                !_config.ContainsKey(ConfigurationKeys.DeletedTaskNames), out error,
                 new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false)))
-            _config = candidate;
-        else
+            return false;
+        _config = candidate;
+        _savePending = false;
+        return true;
+    }
+
+    private void SaveTaskCandidate(Dictionary<string, object> candidate)
+    {
+        if (!TrySaveTaskCandidate(candidate, out var error))
             LoggerHelper.Error(error ?? "任务配置未保存");
     }
 
     public void RemoveValue(string key)
     {
-        if (!CanWriteKeys(new[] { key })) return;
-        if (IsTaskStateKey(key))
+        var taskState = IsTaskStateKey(key);
+        if (!CanWrite(taskState)) return;
+        if (taskState)
         {
             var candidate = new Dictionary<string, object>(_config);
-            if (!candidate.Remove(key)) return;
-            if (TaskConfigurationWriter.TryWrite(GetConfigFilePath(), candidate,
-                    !_config.ContainsKey(ConfigurationKeys.DeletedTaskNames), out var error,
-                    new MaaInterfaceSelectAdvancedConverter(false), new MaaInterfaceSelectOptionConverter(false)))
-                _config = candidate;
-            else
-                LoggerHelper.Error(error ?? "任务配置未保存");
+            if (candidate.Remove(key)) SaveTaskCandidate(candidate);
             return;
         }
-        if (!_config.Remove(key)) return;
-        SaveInstanceConfig();
+        if (_config.Remove(key) || _savePending) SaveInstanceConfig();
     }
 
     public T GetValue<T>(string key, T defaultValue)
@@ -1000,25 +1010,6 @@ public sealed class InstanceConfiguration
             data,
             new MaaInterfaceSelectAdvancedConverter(false),
             new MaaInterfaceSelectOptionConverter(false));
-    }
-
-    /// <summary>
-    /// 批量设置配置（用于迁移，只保存一次）
-    /// </summary>
-    public void SetValues(Dictionary<string, object> values)
-    {
-        if (!CanWriteKeys(values.Keys)) return;
-        var materialized = values.ToDictionary(pair => pair.Key, pair => MaterializeTaskItems(pair.Key, pair.Value));
-        if (values.Keys.Any(IsTaskStateKey))
-        {
-            SaveTaskValues(materialized);
-            return;
-        }
-        foreach (var kvp in materialized)
-        {
-            _config[kvp.Key] = kvp.Value;
-        }
-        SaveInstanceConfig();
     }
 
     /// <summary>

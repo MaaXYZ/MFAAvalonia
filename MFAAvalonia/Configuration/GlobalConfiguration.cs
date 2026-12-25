@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using System;
@@ -23,115 +24,70 @@ public static class GlobalConfiguration
     public static bool HasFileAccessError { get; private set; }
     public static string? LastFileAccessErrorMessage { get; private set; }
 
-    private static IConfigurationRoot LoadConfiguration()
+    private static readonly JsonSerializerOptions WriteOptions = new() { WriteIndented = true };
+
+    // One snapshot per operation, never a process-wide cache: external edits remain visible.
+    internal static IConfiguration ReadSnapshot()
     {
         try
         {
-            var configPath = ConfigFilePath;
-            if (!File.Exists(configPath))
+            lock (_fileLock)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(configPath));
-                File.WriteAllText(configPath, "{}");
-            }
-
-            var builder = new ConfigurationBuilder()
-                .SetBasePath(Path.GetDirectoryName(configPath))
-                .AddJsonFile(configPath, optional: false, reloadOnChange: false);
-
-            return builder.Build();
-        }
-        catch (InvalidDataException ex)
-        {
-            ReportFileAccessError(ex);
-        }
-        catch (IOException ex)
-        {
-            ReportFileAccessError(ex);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            ReportFileAccessError(ex);
-        }
-
-        return new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string>())
-            .Build();
-    }
-
-    public static void SetValue(string key, string value)
-    {
-        lock (_fileLock)
-        {
-            try
-            {
-                var configDict = new Dictionary<string, string>();
-                var configPath = ConfigFilePath;
-                if (File.Exists(configPath))
+                var path = ConfigFilePath;
+                if (!File.Exists(path))
                 {
-                    var json = File.ReadAllText(configPath);
-                    configDict = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-                        ?? new Dictionary<string, string>();
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path, "{}");
                 }
-
-                configDict[key] = value;
-
-                Directory.CreateDirectory(Path.GetDirectoryName(configPath));
-                File.WriteAllText(configPath,
-                    JsonSerializer.Serialize(configDict, new JsonSerializerOptions
-                    {
-                        WriteIndented = true
-                    }));
+                return ReadFile(path);
             }
-            catch (IOException ex)
-            {
-                ReportFileAccessError(ex);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                ReportFileAccessError(ex);
-            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or FormatException or JsonException)
+        {
+            ReportFileAccessError(ex);
+            return new ConfigurationBuilder().Build();
         }
     }
 
-    public static void RemoveValues(IEnumerable<string> keys)
+    internal static IConfiguration ReadFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return new ConfigurationBuilder().AddJsonStream(stream).Build();
+    }
+
+    public static string GetValue(string key, string defaultValue = "") => ReadSnapshot()[key] ?? defaultValue;
+
+    public static void SetValue(string key, string value) => Update(values => values[key] = value);
+
+    public static void RemoveValues(IEnumerable<string> keys) => Update(values =>
+    {
+        foreach (var key in keys) values.Remove(key);
+    });
+
+    internal static void Update(Action<Dictionary<string, string>> edit)
+    {
+        try { UpdateFile(ConfigFilePath, edit); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ReportFileAccessError(ex);
+        }
+    }
+
+    internal static bool UpdateFile(string path, Action<Dictionary<string, string>> edit)
     {
         lock (_fileLock)
         {
-            try
-            {
-                var configPath = ConfigFilePath;
-                if (!File.Exists(configPath)) return;
+            var original = File.Exists(path)
+                ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(path)) ?? []
+                : new Dictionary<string, string>();
+            var values = new Dictionary<string, string>(original);
+            edit(values);
+            if (values.Count == original.Count && original.All(pair =>
+                values.TryGetValue(pair.Key, out var value) && value == pair.Value)) return false;
 
-                var json = File.ReadAllText(configPath);
-                var configDict = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-                    ?? new Dictionary<string, string>();
-                var changed = false;
-                foreach (var key in keys)
-                    changed |= configDict.Remove(key);
-
-                if (!changed) return;
-
-                File.WriteAllText(configPath,
-                    JsonSerializer.Serialize(configDict, new JsonSerializerOptions
-                    {
-                        WriteIndented = true
-                    }));
-            }
-            catch (IOException ex)
-            {
-                ReportFileAccessError(ex);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                ReportFileAccessError(ex);
-            }
+            JsonHelper.WriteAtomic(path, JsonSerializer.Serialize(values, WriteOptions));
+            return true;
         }
-    }
-
-    public static string GetValue(string key, string defaultValue = "")
-    {
-        var config = LoadConfiguration();
-        return config[key] ?? defaultValue;
     }
 
     private static void ReportFileAccessError(Exception ex)
@@ -141,54 +97,56 @@ public static class GlobalConfiguration
         LoggerHelper.Error($"全局配置文件访问失败: {ConfigFilePath}", ex);
     }
 
+    internal static string TimerKey(int index) => $"Timer.Timer{index + 1}";
+
     public static string GetTimer(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}", defaultValue);
+        return GetValue(TimerKey(i), defaultValue);
     }
 
     public static void SetTimer(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}", value);
+        SetValue(TimerKey(i), value);
     }
 
     public static string GetTimerTime(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}Time", defaultValue);
+        return GetValue(TimerKey(i) + "Time", defaultValue);
     }
 
     public static void SetTimerTime(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}Time", value);
+        SetValue(TimerKey(i) + "Time", value);
     }
 
     public static string GetTimerConfig(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}.Config", defaultValue);
+        return GetValue(TimerKey(i) + ".Config", defaultValue);
     }
 
     public static void SetTimerConfig(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}.Config", value);
+        SetValue(TimerKey(i) + ".Config", value);
     }
 
     public static string GetTimerSchedule(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}.Schedule", defaultValue);
+        return GetValue(TimerKey(i) + ".Schedule", defaultValue);
     }
 
     public static void SetTimerSchedule(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}.Schedule", value);
+        SetValue(TimerKey(i) + ".Schedule", value);
     }
 
     public static string GetTimerAction(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}.Action", defaultValue);
+        return GetValue(TimerKey(i) + ".Action", defaultValue);
     }
 
     public static void SetTimerAction(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}.Action", value);
+        SetValue(TimerKey(i) + ".Action", value);
     }
 
     public static int GetTimerCount(int defaultValue = 8)
@@ -204,33 +162,30 @@ public static class GlobalConfiguration
 
     public static string GetTimerStopConnectedProcess(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}.StopConnectedProcess", defaultValue);
+        return GetValue(TimerKey(i) + ".StopConnectedProcess", defaultValue);
     }
 
     public static void SetTimerStopConnectedProcess(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}.StopConnectedProcess", value);
+        SetValue(TimerKey(i) + ".StopConnectedProcess", value);
     }
 
     public static string GetTimerStopMFA(int i, string defaultValue)
     {
-        return GetValue($"Timer.Timer{i + 1}.StopMFA", defaultValue);
+        return GetValue(TimerKey(i) + ".StopMFA", defaultValue);
     }
 
     public static void SetTimerStopMFA(int i, string value)
     {
-        SetValue($"Timer.Timer{i + 1}.StopMFA", value);
+        SetValue(TimerKey(i) + ".StopMFA", value);
     }
 
-    public static void RemoveTimerConfig(int i)
+    public static void RemoveTimerConfig(int i) => Update(values => ClearTimer(values, i));
+
+    internal static void ClearTimer(Dictionary<string, string> values, int index)
     {
-        // 清除指定定时器的所有配置项
-        SetValue($"Timer.Timer{i + 1}", string.Empty);
-        SetValue($"Timer.Timer{i + 1}Time", string.Empty);
-        SetValue($"Timer.Timer{i + 1}.Config", string.Empty);
-        SetValue($"Timer.Timer{i + 1}.Schedule", string.Empty);
-        SetValue($"Timer.Timer{i + 1}.Action", string.Empty);
-        SetValue($"Timer.Timer{i + 1}.StopConnectedProcess", string.Empty);
-        SetValue($"Timer.Timer{i + 1}.StopMFA", string.Empty);
+        var key = TimerKey(index);
+        foreach (var suffix in new[] { "", "Time", ".Config", ".Schedule", ".Action", ".StopConnectedProcess", ".StopMFA" })
+            values[key + suffix] = string.Empty;
     }
 }

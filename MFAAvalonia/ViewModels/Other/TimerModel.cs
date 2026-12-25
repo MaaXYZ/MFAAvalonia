@@ -48,14 +48,12 @@ public partial class TimerModel : ViewModelBase
 
     private TimerModel()
     {
-        CustomConfig = GlobalConfiguration.GetValue(ConfigurationKeys.CustomConfig, bool.FalseString) == bool.TrueString;
-        ForceScheduledStart = GlobalConfiguration.GetValue(ConfigurationKeys.ForceScheduledStart, bool.FalseString) == bool.TrueString;
-
-        var count = GlobalConfiguration.GetTimerCount(8);
+        var snapshot = GlobalConfiguration.ReadSnapshot();
+        _customConfig = snapshot[ConfigurationKeys.CustomConfig] == bool.TrueString;
+        _forceScheduledStart = snapshot[ConfigurationKeys.ForceScheduledStart] == bool.TrueString;
+        var count = int.TryParse(snapshot["Timer.Count"], out var stored) ? stored : 8;
         for (var i = 0; i < count; i++)
-        {
-            Timers.Add(new TimerProperties(i, this));
-        }
+            Timers.Add(new TimerProperties(i, this, snapshot));
 
         _dispatcherTimer = new DispatcherTimer
         {
@@ -86,18 +84,16 @@ public partial class TimerModel : ViewModelBase
         var index = Timers.IndexOf(timer);
         if (index < 0) return;
 
+        timer.Detach();
         Timers.RemoveAt(index);
-        GlobalConfiguration.RemoveTimerConfig(Timers.Count); // 清除末尾配置
-
-        // 重新编号并保存后续定时器的配置
+        var changes = new Dictionary<string, string> { ["Timer.Count"] = Timers.Count.ToString() };
+        GlobalConfiguration.ClearTimer(changes, Timers.Count);
         for (var i = index; i < Timers.Count; i++)
+            Timers[i].Renumber(i, changes);
+        GlobalConfiguration.Update(values =>
         {
-            var t = Timers[i];
-            t.TimerId = i;
-            t.SaveAll();
-        }
-
-        GlobalConfiguration.SetTimerCount(Timers.Count);
+            foreach (var pair in changes) values[pair.Key] = pair.Value;
+        });
         PlatformTimerScheduler.RequestReschedule();
     }
 
@@ -322,21 +318,21 @@ public partial class TimerModel : ViewModelBase
         private readonly TimerModel _parent;
         public ObservableCollection<InstanceEntry> InstanceList => _parent.InstanceList;
 
-        public TimerProperties(int timeId, TimerModel parent)
+        public TimerProperties(int timeId, TimerModel parent) : this(timeId, parent, GlobalConfiguration.ReadSnapshot()) { }
+
+        internal TimerProperties(int timeId, TimerModel parent, Microsoft.Extensions.Configuration.IConfiguration snapshot)
         {
             TimerId = timeId;
             _parent = parent;
-
-            _isOn = GlobalConfiguration.GetTimer(timeId, bool.FalseString) == bool.TrueString;
-            var timeStr = GlobalConfiguration.GetTimerTime(timeId, $"{(timeId * 3) % 24}:0");
+            var key = GlobalConfiguration.TimerKey(timeId);
+            _isOn = snapshot[key] == bool.TrueString;
+            var timeStr = snapshot[key + "Time"] ?? $"{(timeId * 3) % 24}:0";
             _time = TimeSpan.TryParse(timeStr, out var parsed) ? parsed : TimeSpan.Zero;
-            _timerConfig = GlobalConfiguration.GetTimerConfig(timeId, string.Empty);
-            var actionStr = GlobalConfiguration.GetTimerAction(timeId, "0");
-            _timerAction = int.TryParse(actionStr, out var actionVal) ? (TimerActionType)actionVal : TimerActionType.StartTask;
-            _stopConnectedProcess = GlobalConfiguration.GetTimerStopConnectedProcess(timeId, bool.FalseString) == bool.TrueString;
-            _stopMFA = GlobalConfiguration.GetTimerStopMFA(timeId, bool.FalseString) == bool.TrueString;
-
-            _scheduleConfig = new TimerScheduleConfig(GlobalConfiguration.GetTimerSchedule(timeId, string.Empty));
+            _timerConfig = snapshot[key + ".Config"] ?? string.Empty;
+            _timerAction = int.TryParse(snapshot[key + ".Action"], out var actionVal) ? (TimerActionType)actionVal : TimerActionType.StartTask;
+            _stopConnectedProcess = snapshot[key + ".StopConnectedProcess"] == bool.TrueString;
+            _stopMFA = snapshot[key + ".StopMFA"] == bool.TrueString;
+            _scheduleConfig = new TimerScheduleConfig(snapshot[key + ".Schedule"] ?? string.Empty);
 
             TimerName = $"{LangKeys.Timer.ToLocalization()} {TimerId + 1}";
             LanguageHelper.LanguageChanged += OnLanguageChanged;
@@ -389,7 +385,7 @@ public partial class TimerModel : ViewModelBase
             get => _timerConfig;
             set
             {
-                SetProperty(ref _timerConfig, value ?? string.Empty);
+                if (!SetProperty(ref _timerConfig, value ?? string.Empty)) return;
                 GlobalConfiguration.SetTimerConfig(TimerId, _timerConfig ?? string.Empty);
             }
         }
@@ -413,7 +409,7 @@ public partial class TimerModel : ViewModelBase
             get => _timerAction;
             set
             {
-                SetProperty(ref _timerAction, value);
+                if (!SetProperty(ref _timerAction, value)) return;
                 GlobalConfiguration.SetTimerAction(TimerId, ((int)value).ToString());
             }
         }
@@ -430,7 +426,7 @@ public partial class TimerModel : ViewModelBase
             get => _stopConnectedProcess;
             set
             {
-                SetProperty(ref _stopConnectedProcess, value);
+                if (!SetProperty(ref _stopConnectedProcess, value)) return;
                 GlobalConfiguration.SetTimerStopConnectedProcess(TimerId, value.ToString());
             }
         }
@@ -441,7 +437,7 @@ public partial class TimerModel : ViewModelBase
             get => _stopMFA;
             set
             {
-                SetProperty(ref _stopMFA, value);
+                if (!SetProperty(ref _stopMFA, value)) return;
                 GlobalConfiguration.SetTimerStopMFA(TimerId, value.ToString());
             }
         }
@@ -458,19 +454,20 @@ public partial class TimerModel : ViewModelBase
             PlatformTimerScheduler.RequestReschedule();
         }
 
-        /// <summary>
-        /// 重新编号后保存所有配置到新ID
-        /// </summary>
-        public void SaveAll()
+        internal void Detach() => LanguageHelper.LanguageChanged -= OnLanguageChanged;
+
+        internal void Renumber(int index, Dictionary<string, string> changes)
         {
+            TimerId = index;
             TimerName = $"{LangKeys.Timer.ToLocalization()} {TimerId + 1}";
-            GlobalConfiguration.SetTimer(TimerId, _isOn.ToString());
-            GlobalConfiguration.SetTimerTime(TimerId, _time.ToString(@"h\:mm"));
-            GlobalConfiguration.SetTimerConfig(TimerId, _timerConfig ?? string.Empty);
-            GlobalConfiguration.SetTimerAction(TimerId, ((int)_timerAction).ToString());
-            GlobalConfiguration.SetTimerSchedule(TimerId, _scheduleConfig?.Serialize() ?? string.Empty);
-            GlobalConfiguration.SetTimerStopConnectedProcess(TimerId, _stopConnectedProcess.ToString());
-            GlobalConfiguration.SetTimerStopMFA(TimerId, _stopMFA.ToString());
+            var key = GlobalConfiguration.TimerKey(index);
+            changes[key] = _isOn.ToString();
+            changes[key + "Time"] = _time.ToString(@"h\:mm");
+            changes[key + ".Config"] = _timerConfig ?? string.Empty;
+            changes[key + ".Action"] = ((int)_timerAction).ToString();
+            changes[key + ".Schedule"] = _scheduleConfig?.Serialize() ?? string.Empty;
+            changes[key + ".StopConnectedProcess"] = _stopConnectedProcess.ToString();
+            changes[key + ".StopMFA"] = _stopMFA.ToString();
         }
     }
 }

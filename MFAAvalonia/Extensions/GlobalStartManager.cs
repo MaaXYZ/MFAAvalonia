@@ -23,7 +23,8 @@ internal static class GlobalStartManager
             var instances = manager.GetAllInstanceIdsAndNames()
                 .Where(instance => IsInstanceIncluded(manager, instance.Id))
                 .ToList();
-            var extraLaunchItems = DiscoverExtraLaunchItems();
+            var extraLaunchItems = ExtraLaunchItem.Read(GlobalConfiguration.ReadSnapshot(), "额外启动项")
+                .Where(item => item.Enabled).ToList();
             if (instances.Count == 0 && extraLaunchItems.Count == 0)
             {
                 LoggerHelper.Warning("全局启动：没有已启用的启动项");
@@ -51,33 +52,6 @@ internal static class GlobalStartManager
         manager.EnsureInstanceLoaded(instanceId);
         return manager.GetViewModel(instanceId)?.Processor.InstanceConfiguration
             .GetValue(ConfigurationKeys.IncludeInGlobalStart, true) == true;
-    }
-
-    private static List<ExtraLaunchItem> DiscoverExtraLaunchItems()
-    {
-        var countText = GlobalConfiguration.GetValue(ConfigurationKeys.GlobalExtraLaunchCount, "0");
-        var count = int.TryParse(countText, out var parsedCount) ? Math.Max(0, parsedCount) : 0;
-        var items = new List<ExtraLaunchItem>();
-        for (var i = 0; i < count; i++)
-        {
-            var enabled = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchEnabledKeyFormat, i),
-                bool.TrueString) == bool.TrueString;
-            if (!enabled) continue;
-
-            var name = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchNameKeyFormat, i), $"额外启动项 {i + 1}");
-            var path = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchPathKeyFormat, i), string.Empty);
-            var args = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchArgsKeyFormat, i), string.Empty);
-            var waitText = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchWaitKeyFormat, i), "0");
-            var wait = double.TryParse(waitText, out var parsedWait) ? Math.Max(0, parsedWait) : 0;
-            items.Add(new ExtraLaunchItem(name, path, args, wait));
-        }
-
-        return items;
     }
 
     private static async Task<GlobalStartResult> StartExtraLaunchItem(ExtraLaunchItem item)
@@ -162,5 +136,4 @@ internal static class GlobalStartManager
         Failed
     }
 
-    private sealed record ExtraLaunchItem(string Name, string Path, string Args, double WaitSeconds);
 }

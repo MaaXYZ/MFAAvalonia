@@ -250,53 +250,17 @@ public partial class StartSettingsUserControlModel : ViewModelBase
 
     internal void SaveExtraLaunchEntries()
     {
-        var previousCountText = GlobalConfiguration.GetValue(ConfigurationKeys.GlobalExtraLaunchCount, "0");
-        var previousCount = int.TryParse(previousCountText, out var parsedCount) ? parsedCount : 0;
-        GlobalConfiguration.SetValue(ConfigurationKeys.GlobalExtraLaunchCount, ExtraLaunchEntries.Count.ToString());
-        for (var i = 0; i < ExtraLaunchEntries.Count; i++)
-        {
-            var entry = ExtraLaunchEntries[i];
-            GlobalConfiguration.SetValue(string.Format(ConfigurationKeys.GlobalExtraLaunchNameKeyFormat, i), entry.Name);
-            GlobalConfiguration.SetValue(string.Format(ConfigurationKeys.GlobalExtraLaunchPathKeyFormat, i), entry.SoftwarePath);
-            GlobalConfiguration.SetValue(string.Format(ConfigurationKeys.GlobalExtraLaunchArgsKeyFormat, i), entry.Arguments);
-            GlobalConfiguration.SetValue(string.Format(ConfigurationKeys.GlobalExtraLaunchWaitKeyFormat, i), entry.WaitTime.ToString());
-            GlobalConfiguration.SetValue(string.Format(ConfigurationKeys.GlobalExtraLaunchEnabledKeyFormat, i), entry.IsIncluded.ToString());
-        }
-
-        if (previousCount <= ExtraLaunchEntries.Count) return;
-        GlobalConfiguration.RemoveValues(Enumerable.Range(ExtraLaunchEntries.Count, previousCount - ExtraLaunchEntries.Count)
-            .SelectMany(i => new[]
-            {
-                string.Format(ConfigurationKeys.GlobalExtraLaunchNameKeyFormat, i),
-                string.Format(ConfigurationKeys.GlobalExtraLaunchPathKeyFormat, i),
-                string.Format(ConfigurationKeys.GlobalExtraLaunchArgsKeyFormat, i),
-                string.Format(ConfigurationKeys.GlobalExtraLaunchWaitKeyFormat, i),
-                string.Format(ConfigurationKeys.GlobalExtraLaunchEnabledKeyFormat, i)
-            }));
+        var items = ExtraLaunchEntries.Select(entry => new ExtraLaunchItem(entry.Name, entry.SoftwarePath,
+            entry.Arguments, entry.WaitTime, entry.IsIncluded)).ToList();
+        GlobalConfiguration.Update(values => ExtraLaunchItem.Write(values, items));
     }
 
     private void LoadExtraLaunchEntries()
     {
         ExtraLaunchEntries.Clear();
-        var countText = GlobalConfiguration.GetValue(ConfigurationKeys.GlobalExtraLaunchCount, "0");
-        var count = int.TryParse(countText, out var parsedCount) ? Math.Max(0, parsedCount) : 0;
-        for (var i = 0; i < count; i++)
-        {
-            var name = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchNameKeyFormat, i),
-                $"{LangKeys.ExtraLaunchItem.ToLocalization()} {i + 1}");
-            var path = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchPathKeyFormat, i), string.Empty);
-            var args = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchArgsKeyFormat, i), string.Empty);
-            var waitText = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchWaitKeyFormat, i), "0");
-            var wait = double.TryParse(waitText, out var parsedWait) ? parsedWait : 0;
-            var enabled = GlobalConfiguration.GetValue(
-                string.Format(ConfigurationKeys.GlobalExtraLaunchEnabledKeyFormat, i),
-                bool.TrueString) == bool.TrueString;
-            ExtraLaunchEntries.Add(new ExtraLaunchEntry(this, name, path, args, wait, enabled));
-        }
+        var snapshot = GlobalConfiguration.ReadSnapshot();
+        foreach (var item in ExtraLaunchItem.Read(snapshot, LangKeys.ExtraLaunchItem.ToLocalization()))
+            ExtraLaunchEntries.Add(new ExtraLaunchEntry(this, item.Name, item.Path, item.Args, item.WaitSeconds, item.Enabled));
     }
 
     private static void RemoveLegacyGlobalEmulatorConfiguration()

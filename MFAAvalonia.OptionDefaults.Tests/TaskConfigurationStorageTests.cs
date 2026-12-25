@@ -482,6 +482,47 @@ public sealed class TaskConfigurationStorageTests
         IsInitialized = true, Tasks = tasks.ToList(), HasExplicitDeletionState = true,
     };
 
+    [Fact]
+    public void ScalarWritesSkipUnchangedFilesButRecreateMissingFiles()
+    {
+        const string original = "{\"A\":\"one\"}";
+        using var fixture = new Fixture(original);
+        var config = fixture.Open();
+        config.SetValue("A", "one");
+        config.SetValues(new() { ["A"] = "one" });
+        Assert.Equal(original, File.ReadAllText(fixture.Path));
+        File.Delete(fixture.Path);
+        config.SetValue("A", "one");
+        Assert.Equal("one", (string?)JObject.Parse(File.ReadAllText(fixture.Path))["A"]);
+    }
+
+    [Fact]
+    public void BatchWritesEveryKeyAndPersistsInPlaceChanges()
+    {
+        using var fixture = new Fixture("{}");
+        var config = fixture.Open();
+        var items = new List<string> { "first" };
+        config.SetValues(new() { ["A"] = true, ["B"] = items });
+        Assert.True((bool)JObject.Parse(File.ReadAllText(fixture.Path))["A"]!);
+        items.Add("second");
+        config.SetValue("B", items);
+        Assert.Equal(items, JObject.Parse(File.ReadAllText(fixture.Path))["B"]!.ToObject<List<string>>());
+    }
+
+    [Fact]
+    public void FailedWriteRetriesEvenWhenValueMatchesMemory()
+    {
+        using var fixture = new Fixture("{}");
+        var config = fixture.Open();
+        File.Delete(fixture.Path);
+        Directory.CreateDirectory(fixture.Path);
+        config.SetValue("A", "new");
+        Directory.Delete(fixture.Path);
+        File.WriteAllText(fixture.Path, "{}");
+        config.SetValue("A", "new");
+        Assert.Equal("new", (string?)JObject.Parse(File.ReadAllText(fixture.Path))["A"]);
+    }
+
     private sealed class Fixture : IDisposable
     {
         public string DirectoryPath { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(),

@@ -163,8 +163,11 @@ public partial class AnnouncementViewModel : ViewModelBase
         if (shouldRecordSnapshot
             && !string.Equals(previousSnapshot, snapshot, StringComparison.Ordinal))
         {
-            GlobalConfiguration.SetValue(ConfigurationKeys.WelcomeAnnouncementSnapshot, snapshot);
-            GlobalConfiguration.SetValue(ConfigurationKeys.DoNotShowAnnouncementAgain, bool.FalseString);
+            GlobalConfiguration.Update(values =>
+            {
+                values[ConfigurationKeys.WelcomeAnnouncementSnapshot] = snapshot;
+                values[ConfigurationKeys.DoNotShowAnnouncementAgain] = bool.FalseString;
+            });
         }
 
         var items = new List<AnnouncementItem>();
