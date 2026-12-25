@@ -24,6 +24,18 @@ public class DisposableObservableCollection<T> : ObservableCollection<T> where T
     {
     }
 
+    // Takes ownership of newly created items. Publish only the completed replacement.
+    internal void ReplaceWithNewItems(List<T> replacement)
+    {
+        CheckReentrancy();
+        foreach (var item in Items) item?.Dispose();
+        Items.Clear();
+        foreach (var item in replacement) Items.Add(item);
+        OnPropertyChanged(new(nameof(Count)));
+        OnPropertyChanged(new("Item[]"));
+        OnCollectionChanged(new(NotifyCollectionChangedAction.Reset));
+    }
+
     protected override void ClearItems()
     {
         // 在清空前，先释放所有元素

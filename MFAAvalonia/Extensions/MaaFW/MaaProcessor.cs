@@ -221,14 +221,7 @@ public class MaaProcessor
     public void RefreshVisibleLogs()
     {
         var minLevel = GetEffectiveMinLogLevel();
-        // DisposableObservableCollection 在 Clear 时会释放其中的日志项，取消它们的事件订阅
-        LogItemViewModels.Clear();
-        foreach (var record in _logHistory)
-        {
-            record.ViewModel = null;
-        }
-
-        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
+        var visible = new List<LogItemViewModel>();
 
         // 降低显示等级后符合条件的记录可能超过面板上限，此时只保留最新的 MaxLogCount 条
         var shown = 0;
@@ -243,9 +236,14 @@ public class MaaProcessor
 
         foreach (var record in _logHistory)
         {
-            if (UiLogLevelHelper.ShouldDisplay(record.Level, minLevel))
-                ShowLogRecord(record);
+            record.ViewModel = UiLogLevelHelper.ShouldDisplay(record.Level, minLevel)
+                ? CreateLogItemViewModel(record) : null;
+            if (record.ViewModel != null) visible.Add(record.ViewModel);
         }
+        LogItemViewModels.ReplaceWithNewItems(visible);
+        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
+        foreach (var record in _logHistory)
+            if (record.ViewModel != null) PublishPlatformLog(record, record.ViewModel);
 
         // 提高显示等级后，原先显示的记录会转为隐藏记录，可能超出隐藏记录的配额
         TrimExcessLogs();

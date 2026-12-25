@@ -171,10 +171,12 @@ public static class LoggerHelper
 
     private static void Write(LogEventLevel level, object? message, Exception? exception = null)
     {
+        var logger = _logger;
+        if (logger != null && !logger.IsEnabled(level)) return;
+
         var renderedMessage = NormalizeMessage(RenderMessage(message));
         var formattedMessage = AddContextPrefix(renderedMessage);
 
-        var logger = _logger;
         if (logger == null)
         {
             lock (LoggerLock)
