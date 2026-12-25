@@ -664,7 +664,7 @@ public partial class TaskQueueView : UserControl
             {
                 var newPanel = CommonPanelCache.GetOrAdd(cacheKey, key =>
                 {
-                    var p = new StackPanel();
+                    var p = new IncrementalOptionPanel();
                     new TaskOptionGenerator(vm, SaveConfiguration).GenerateResourceOptionPanelContent(p, dragItem);
                     // GenerateResourceOptionPanelContent(p, dragItem);
                     CommonOptionSettings.Children.Add(p);
@@ -680,7 +680,7 @@ public partial class TaskQueueView : UserControl
             {
                 var newPanel = CommonPanelCache.GetOrAdd(cacheKey, key =>
                 {
-                    var p = new StackPanel();
+                    var p = new IncrementalOptionPanel();
                     new TaskOptionGenerator(vm, SaveConfiguration).GeneratePanelContent(p, dragItem);
                     // GeneratePanelContent(p, dragItem);
                     CommonOptionSettings.Children.Add(p);
@@ -694,7 +694,7 @@ public partial class TaskQueueView : UserControl
                 {
                     var commonPanel = CommonPanelCache.GetOrAdd(cacheKey, key =>
                     {
-                        var p = new StackPanel();
+                        var p = new IncrementalOptionPanel();
                         new TaskOptionGenerator(vm, SaveConfiguration).GenerateCommonPanelContent(p, dragItem);
                         // GenerateCommonPanelContent(p, dragItem);
                         CommonOptionSettings.Children.Add(p);
@@ -704,7 +704,7 @@ public partial class TaskQueueView : UserControl
                 }
                 var advancedPanel = AdvancedPanelCache.GetOrAdd(cacheKey, key =>
                 {
-                    var p = new StackPanel();
+                    var p = new IncrementalOptionPanel();
                     new TaskOptionGenerator(vm, SaveConfiguration).GenerateAdvancedPanelContent(p, dragItem);
                     // GenerateAdvancedPanelContent(p, dragItem);
                     AdvancedOptionSettings.Children.Add(p);
@@ -880,7 +880,7 @@ public partial class TaskQueueView : UserControl
 
     private void HideAllPanels()
     {
-        foreach (var panel in CommonPanelCache.Values)
+        foreach (var panel in CommonPanelCache.Values.Concat(AdvancedPanelCache.Values))
         {
             panel.IsVisible = false;
         }

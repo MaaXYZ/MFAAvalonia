@@ -91,7 +91,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         {
             foreach (var option in dragItem.InterfaceItem.Option.ToList())
             {
-                AddOption(panel, option);
+                IncrementalOptionPanel.AddRow(panel, () => AddOption(panel, option));
             }
         }
 
@@ -120,7 +120,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         {
             foreach (var option in dragItem.InterfaceItem.Option.ToList())
             {
-                AddOption(panel, option);
+                IncrementalOptionPanel.AddRow(panel, () => AddOption(panel, option));
             }
         }
     }
@@ -177,7 +177,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             if (subOptionNames.Contains(selectOption.Name ?? string.Empty))
                 continue;
 
-            AddOption(panel, selectOption);
+            IncrementalOptionPanel.AddRow(panel, () => AddOption(panel, selectOption));
         }
     }
 
@@ -285,6 +285,12 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
 
         // Iterate fields
         for (int i = 0; interfaceOption.Field != null && i < interfaceOption.Field.Count; i++)
+        {
+            var index = i;
+            IncrementalOptionPanel.AddRow(panel, () => AddAdvancedField(index));
+        }
+
+        void AddAdvancedField(int i)
         {
             var field = interfaceOption.Field[i];
             var type = i < (interfaceOption.Type?.Count ?? 0) ? (interfaceOption.Type?[i] ?? "string") : (interfaceOption.Type?.Count > 0 ? interfaceOption.Type[0] : "string");
