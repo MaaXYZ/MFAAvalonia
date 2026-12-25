@@ -54,6 +54,12 @@ public partial class InstanceTabBar : UserControl
                 preparationPending = false;
                 if (!content.IsEffectivelyVisible || !content.IsLoaded || !pages.HasRoom ||
                     source is not { ActiveTab: { } active } vm || active != pages.Current) return;
+                // Do not build a third task view during the two-page slide.
+                if (pages.IsTransitioning)
+                {
+                    SchedulePreparation();
+                    return;
+                }
                 var tabs = vm.VisibleTabs;
                 var index = tabs.IndexOf(active);
                 if (index < 0) return;
@@ -81,10 +87,9 @@ public partial class InstanceTabBar : UserControl
             if (source is not { ActiveTab: { } tab } vm || !vm.Tabs.Contains(tab)) return;
             var from = pages.Current;
             if (from == tab) return;
-            var slot = pages.Show(tab);
+            var direction = animate && from != null ? Math.Sign(vm.Tabs.IndexOf(tab) - vm.Tabs.IndexOf(from)) : 0;
+            pages.Show(tab, direction);
             SchedulePreparation();
-            if (animate && from != null)
-                InstanceSwitchFeedback.PlayWhenArranged(slot, vm.Tabs.IndexOf(from), vm.Tabs.IndexOf(tab));
         }
 
         void SelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
@@ -111,6 +116,7 @@ public partial class InstanceTabBar : UserControl
                 source.Tabs.CollectionChanged -= TabsChanged;
                 source.VisibleTabs.CollectionChanged -= VisibleTabsChanged;
             }
+            pages.FinishTransition();
             source = vm;
             if (vm == null) return;
             vm.PropertyChanged += SelectionChanged;

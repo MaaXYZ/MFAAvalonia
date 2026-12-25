@@ -17,21 +17,6 @@
              x:DataType="other:InstanceTabBarViewModel">
 
     <UserControl.Styles>
-        <Style Selector="Grid.InstanceLabel">
-            <Style.Animations>
-                <Animation Duration="0:0:0.16" Easing="CubicEaseOut">
-                    <KeyFrame Cue="0%">
-                        <Setter Property="Opacity" Value="0.35" />
-                        <Setter Property="TranslateTransform.Y" Value="3" />
-                    </KeyFrame>
-                    <KeyFrame Cue="100%">
-                        <Setter Property="Opacity" Value="1" />
-                        <Setter Property="TranslateTransform.Y" Value="0" />
-                    </KeyFrame>
-                </Animation>
-            </Style.Animations>
-        </Style>
-
         <!-- 运行指示器脉冲动画 -->
         <Style Selector="Ellipse.PulseAnimation">
             <Style.Animations>
@@ -391,10 +376,9 @@
                                           ShowDefaultAddButton="True">
                 <controls:InstanceTabsControl.ItemTemplate>
                     <DataTemplate x:DataType="other:InstanceTabViewModel">
-                        <Grid Classes="InstanceLabel" ColumnDefinitions="Auto,*"
+                        <Grid ColumnDefinitions="Auto,*"
                               ColumnSpacing="6"
                               VerticalAlignment="Center">
-                            <Grid.RenderTransform><TranslateTransform /></Grid.RenderTransform>
                             <Ellipse Width="7" Height="7"
                                      Fill="LimeGreen"
                                      IsVisible="{Binding IsRunning}"

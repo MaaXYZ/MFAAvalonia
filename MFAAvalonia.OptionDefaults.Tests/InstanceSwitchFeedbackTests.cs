@@ -154,63 +154,59 @@ public partial class OptionControlsTests
     }
 
     [Theory]
-    [InlineData(1000, 0, 1, 14)]
-    [InlineData(1000, 1, 0, -14)]
-    [InlineData(300, 1, 2, 8)]
-    [InlineData(2400, 1, 0, -18)]
-    [InlineData(1000, 1, 1, 0)]
-    [InlineData(0, 0, 1, 0)]
-    public void InstanceSwitchTravelFollowsTabOrderAndViewport(int width, int from, int to, int pixels)
-        => Assert.Equal((float)pixels, InstanceSwitchFeedback.Travel(width, from, to));
+    [InlineData(1)]
+    [InlineData(-1)]
+    public Task PagesShareOneEdgeAndReverseWithoutJumping(int direction) => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var a = new Border { Background = Brushes.White };
+        var b = new Border { Background = Brushes.Red };
+        var grid = new Grid { Children = { a, b }, ClipToBounds = true };
+        context.Show(grid);
+        var width = grid.Bounds.Width;
+        var motion = new InstanceSwitchFeedback();
+        motion.Switch(grid, a, b, direction);
+        Assert.False(a.IsHitTestVisible);
+        Assert.Equal(direction * width, Assert.IsType<TranslateTransform>(b.RenderTransform).X);
+        motion.Position(width, 0.25);
+        var x = Assert.IsType<TranslateTransform>(a.RenderTransform).X;
+        Assert.Equal(x + direction * width, Assert.IsType<TranslateTransform>(b.RenderTransform).X);
+        motion.Switch(grid, b, a, -direction);
+        Assert.Equal(x, Assert.IsType<TranslateTransform>(a.RenderTransform).X);
+        motion.Finish();
+        Assert.False(b.IsVisible);
+        Assert.True(a.IsVisible && a.IsHitTestVisible);
+        Assert.Null(a.RenderTransform);
+    });
 
     [Fact]
-    public Task ColdSwitchStartsAnimationWithTheFirstArrangedFrame() => Run(() =>
+    public Task ColdSwitchKeepsOldFrameUntilSlideAndPruneSettlesLatestPage() => Run(() =>
     {
         using var context = new OptionControlsTestContext();
         var grid = new Grid { Background = Brushes.Black, ClipToBounds = true };
         context.Show(grid);
-        var pages = new InstancePageHost<object>(grid, _ => new Border { Background = Brushes.White }, (_, _) => { });
-        pages.Show(new object());
+        var a = new object();
+        var b = new object();
+        var host = new InstancePageHost<object>(grid, key => new Border
+            { Background = key == a ? Brushes.White : Brushes.Red }, (_, _) => { });
+        var old = host.Show(a);
         grid.UpdateLayout();
-        var cold = pages.Show(new object());
-        Assert.Equal(0, cold.Bounds.Width);
-        InstanceSwitchFeedback.PlayWhenArranged(cold, 0, 1);
+        var next = host.Show(b, 1);
         grid.UpdateLayout();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
         using var frame = context.Window.CaptureRenderedFrame();
         Assert.NotNull(frame);
-        Assert.Equal(255, ReadPixel(frame, 300, 100)[0]);
-        Assert.True(ReadPixel(frame, 1, 100)[0] < 255);
-    });
-
-    [Fact]
-    public Task InstanceSwitchMovesRenderedContentWithoutChangingLayout() => Run(() =>
-    {
-        using var context = new OptionControlsTestContext();
-        var page = new Border { Background = Brushes.White };
-        var host = new ContentControl
-        {
-            Content = page,
-            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Stretch
-        };
-        context.Show(new Grid { Background = Brushes.Black, ClipToBounds = true, Children = { host } });
-        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(255, ReadPixel(frame, 300, 100)[1]);
+        Assert.False(old.IsHitTestVisible);
+        var latest = host.Show(new object(), 1);
+        Assert.False(old.IsVisible);
+        host.Prune(key => key != b);
         AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
-        var bounds = host.Bounds;
-        InstanceSwitchFeedback.Play(host, 0, 1);
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
-        using var forward = context.Window.CaptureRenderedFrame();
-        Assert.NotNull(forward);
-        Assert.Equal(255, ReadPixel(forward, 300, 100)[0]);
-        Assert.True(ReadPixel(forward, 1, 100)[0] < ReadPixel(forward, 300, 100)[0]);
-
-        InstanceSwitchFeedback.Play(host, 1, 0);
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
-        using var back = context.Window.CaptureRenderedFrame();
-        Assert.NotNull(back);
-        Assert.True(ReadPixel(back, back.PixelSize.Width - 2, 100)[0] < ReadPixel(back, 300, 100)[0]);
-        Assert.Equal(bounds, host.Bounds);
-        Assert.Same(page, host.Content);
+        Assert.Null(next.RenderTransform);
+        Assert.Null(latest.RenderTransform);
+        Assert.True(latest.IsVisible && latest.IsHitTestVisible);
+        using var final = context.Window.CaptureRenderedFrame();
+        Assert.NotNull(final);
+        Assert.Equal(0, ReadPixel(final, 300, 100)[1]);
     });
 }

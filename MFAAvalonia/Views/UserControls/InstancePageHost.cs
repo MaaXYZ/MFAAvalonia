@@ -12,6 +12,9 @@ internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, 
     private sealed record Page(T Key, Decorator Slot);
     private readonly List<Page> _recent = new(Capacity);
     private Page? _current;
+    private readonly InstanceSwitchFeedback _motion = new();
+    public bool IsTransitioning => _motion.IsRunning;
+    public void FinishTransition() => _motion.Finish();
     public T? Current => _current?.Key;
 
     public bool HasRoom => _recent.Count < Capacity;
@@ -42,7 +45,7 @@ internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, 
         }
     }
 
-    public Control Show(T key)
+    public Control Show(T key, int direction = 0)
     {
         if (ReferenceEquals(Current, key)) return _current!.Slot;
         var index = _recent.FindIndex(page => ReferenceEquals(page.Key, key));
@@ -50,16 +53,14 @@ internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, 
         if (index >= 0) _recent.RemoveAt(index);
         else if (_recent.Count == Capacity) RemoveAt(_recent.Count - 1);
 
-        if (_current != null)
-        {
-            _current.Slot.IsVisible = false;
-            activate(_current.Slot.Child!, false);
-        }
+        var previous = _current?.Slot;
+        if (previous != null) activate(previous.Child!, false);
         _recent.Insert(0, next);
         _current = next;
         next.Slot.IsVisible = true;
         activate(next.Slot.Child!, true);
         if (index < 0) panel.Children.Add(next.Slot);
+        if (previous != null) _motion.Switch(panel, previous, next.Slot, direction);
         return next.Slot;
     }
 
@@ -72,6 +73,7 @@ internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, 
     private void RemoveAt(int index)
     {
         var page = _recent[index];
+        _motion.Detach(page.Slot);
         _recent.RemoveAt(index);
         if (_current == page)
         {
