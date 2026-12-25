@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace MFAAvalonia.Helper;
@@ -11,32 +10,22 @@ public sealed class StartupDiagnostics : IDisposable
     private static StartupDiagnostics? current;
     private readonly Timer timer;
     private string stage = "启动入口";
-    private readonly Action<string> notify;
     private readonly string directory;
     private int finished;
 
-    public static StartupDiagnostics Start()
-    {
-        return Start(Path.Combine(AppContext.BaseDirectory, "logs"),
-            TimeSpan.FromSeconds(30), message =>
-            {
-                if (OperatingSystem.IsWindows())
-                    MessageBox(IntPtr.Zero, message, "MFAAvalonia", 0x50030);
-                else Console.Error.WriteLine(message);
-            });
-    }
+    public static StartupDiagnostics Start() =>
+        Start(Path.Combine(AppContext.BaseDirectory, "logs"), TimeSpan.FromSeconds(30));
 
-    internal static StartupDiagnostics Start(string directory, TimeSpan timeout, Action<string> notify)
+    internal static StartupDiagnostics Start(string directory, TimeSpan timeout)
     {
-        var monitor = new StartupDiagnostics(directory, timeout, notify);
+        var monitor = new StartupDiagnostics(directory, timeout);
         Volatile.Write(ref current, monitor);
         return monitor;
     }
 
-    private StartupDiagnostics(string directory, TimeSpan timeout, Action<string> notify)
+    private StartupDiagnostics(string directory, TimeSpan timeout)
     {
         this.directory = directory;
-        this.notify = notify;
         timer = new Timer(_ => ReportTimeout(), null, timeout, Timeout.InfiniteTimeSpan);
     }
 
@@ -58,19 +47,11 @@ public sealed class StartupDiagnostics : IDisposable
 
     private void ReportTimeout()
     {
-        if (Volatile.Read(ref finished) != 0) return;
-        try
-        {
-            var at = Volatile.Read(ref stage);
-            var path = Write("启动超时");
-            if (Volatile.Read(ref finished) != 0) return;
-            notify($"启动时间较长，尚未打开窗口。当前阶段：{at}。\n程序仍在启动，请勿重复启动。"
-                + (path == null ? "" : $"\n诊断日志：{path}"));
-        }
-        catch (Exception) { /* A diagnostic must never terminate the application. */ }
+        // A slow first window is not a startup failure. Never interrupt the user.
+        if (Volatile.Read(ref finished) == 0) Write("启动超时");
     }
 
-    private string? Write(string detail)
+    private void Write(string detail)
     {
         foreach (var fallback in new[] { false, true })
         {
@@ -80,11 +61,10 @@ public sealed class StartupDiagnostics : IDisposable
                 Directory.CreateDirectory(root);
                 var path = Path.Combine(root, $"startup-{DateTime.Now:yyyyMMdd}.log");
                 File.AppendAllText(path, $"{DateTimeOffset.Now:O} PID={Environment.ProcessId} [{Volatile.Read(ref stage)}] {detail}{Environment.NewLine}");
-                return path;
+                return;
             }
             catch (Exception) { /* The install directory may not be writable. */ }
         }
-        return null;
     }
 
     public void Dispose()
@@ -93,7 +73,4 @@ public sealed class StartupDiagnostics : IDisposable
         Interlocked.CompareExchange(ref current, null, this);
         timer.Dispose();
     }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    private static extern int MessageBox(IntPtr owner, string text, string title, uint flags);
 }

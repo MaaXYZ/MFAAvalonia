@@ -229,15 +229,6 @@ public partial class App : Application
                 var window = views.CreateView<RootViewModel>(Services) as Window;
 
                 desktop.MainWindow = window;
-                if (window != null) window.Opened += OnMainWindowOpened;
-
-                static void OnMainWindowOpened(object? sender, EventArgs args)
-                {
-                    if (sender is Window opened) opened.Opened -= OnMainWindowOpened;
-                    StartupDiagnostics.WindowOpened();
-                    Dispatcher.UIThread.Post(() => _ = MaaProcessorManager.Instance.StartLazyLoadingAsync(),
-                        DispatcherPriority.Background);
-                }
                 StartupDiagnostics.Stage("等待主窗口显示");
 
                 TrayIconManager.InitializeTrayIcon(this, Instances.RootView, Instances.RootViewModel);

@@ -230,6 +230,11 @@ public partial class RootView : SukiWindow
         if (Interlocked.Exchange(ref _loadedInitializationStarted, 1) != 0)
             return;
 
+        // Loaded is also a readiness signal if the platform did not raise Opened.
+        StartupDiagnostics.WindowOpened();
+        Dispatcher.UIThread.Post(() => _ = MaaProcessorManager.Instance.StartLazyLoadingAsync(),
+            DispatcherPriority.Background);
+
         _isInitializing = false;
         SaveWindowSizeAndPosition();
 
@@ -661,6 +666,8 @@ public partial class RootView : SukiWindow
 
     protected override void OnOpened(EventArgs e)
     {
+        // IsVisible can open the window while CreateView is still assigning DataContext.
+        StartupDiagnostics.WindowOpened();
         if (!_startupFrameChecked)
         {
             _startupFrameChecked = true;
