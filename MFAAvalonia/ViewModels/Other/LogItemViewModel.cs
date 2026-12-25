@@ -19,7 +19,6 @@ public partial class LogItemViewModel : ViewModelBase, IDisposable
     private readonly bool _changeColor = true;
     // 存储基础颜色值而不是 IBrush 引用，避免持有对资源系统的引用
     private readonly Color? _baseColor;
-    private readonly bool _useKey;
     private bool _disposed;
     //缓存事件处理器委托，确保订阅和取消订阅使用同一个委托实例
     private readonly Action<ThemeVariant>? _themeChangedHandler;
@@ -33,33 +32,7 @@ public partial class LogItemViewModel : ViewModelBase, IDisposable
         bool changeColor = true,
         bool showTime = true,
         params string[] formatArgsKeys)
-    {
-        _resourceKey = resourceKey;
-        _useKey = useKey;
-
-        Time = DateTime.Now.ToString(dateFormat);
-        _changeColor = changeColor;
-        Weight = weight;
-        ShowTime = showTime;
-        // 提取颜色值而不是存储 IBrush 引用
-        _baseColor = (color as ISolidColorBrush)?.Color;
-
-        if (_changeColor)
-        {
-            _themeChangedHandler = OnThemeChanged;
-            SukiTheme.GetInstance().OnBaseThemeChanged += _themeChangedHandler;
-        }
-        OnThemeChanged(Instances.GuiSettingsUserControlModel.BaseTheme);
-        if (useKey)
-        {
-            _formatArgsKeys = formatArgsKeys;
-            UpdateContent();
-            _languageChangedHandler = OnLanguageChanged;
-            LanguageHelper.LanguageChanged += _languageChangedHandler;
-        }
-        else
-            Content = resourceKey;
-    }
+        : this(resourceKey, color, weight, useKey, dateFormat, changeColor, showTime, true, formatArgsKeys) { }
 
     public LogItemViewModel(string resourceKey,
         IBrush color,
@@ -73,7 +46,6 @@ public partial class LogItemViewModel : ViewModelBase, IDisposable
     {
         _resourceKey = resourceKey;
         _transformKey = transformKey;
-        _useKey = useKey;
         Time = DateTime.Now.ToString(dateFormat);
         _changeColor = changeColor;
         Weight = weight;
@@ -186,23 +158,16 @@ public partial class LogItemViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void UpdateContent()
+    private void UpdateContent() => Content = FormatContent(ResourceKey, _transformKey, _formatArgsKeys);
+
+    internal static string FormatContent(string key, bool transformKey, string[]? args)
     {
-        if (_formatArgsKeys == null || _formatArgsKeys.Length == 0)
-            Content = ResourceKey.ToLocalization();
-        else
-        {
-            try
-            {
-                Content = Regex.Unescape(
-                    _resourceKey.ToLocalizationFormatted(_transformKey, _formatArgsKeys));
-            }
-            catch
-            {
-                Content = _resourceKey.ToLocalizationFormatted(_transformKey, _formatArgsKeys);
-            }
-        }
+        if (args == null || args.Length == 0) return key.ToLocalization();
+        var formatted = key.ToLocalizationFormatted(transformKey, args);
+        try { return Regex.Unescape(formatted); }
+        catch (ArgumentException) { return formatted; }
     }
+
     private bool _isDownloading;
 
     public bool IsDownloading
@@ -256,42 +221,13 @@ public partial class LogItemViewModel : ViewModelBase, IDisposable
     /// </summary>
     public void Dispose()
     {
-        Dispose(true);
-        GC.SuppressFinalize(this);
-    }
-
-    protected virtual void Dispose(bool disposing)
-    {
         if (_disposed) return;
         _disposed = true;
-
-        if (disposing)
-        {
-            // 使用缓存的委托实例取消订阅，确保能正确移除
-            if (_languageChangedHandler != null)
-            {
-                LanguageHelper.LanguageChanged -= _languageChangedHandler;
-            }
-
-            if (_themeChangedHandler != null)
-            {
-                try
-                {
-                    SukiTheme.GetInstance().OnBaseThemeChanged -= _themeChangedHandler;
-                }
-                catch
-                {
-                    // 忽略异常，可能主题实例已被释放
-                }
-            }
-            // 清理颜色引用
-            Color = null!;
-            BackgroundColor = null!;
-        }
-    }
-
-    ~LogItemViewModel()
-    {
-        Dispose(false);
+        if (_languageChangedHandler != null)
+            LanguageHelper.LanguageChanged -= _languageChangedHandler;
+        if (_themeChangedHandler != null)
+            SukiTheme.GetInstance().OnBaseThemeChanged -= _themeChangedHandler;
+        Color = null!;
+        BackgroundColor = null!;
     }
 }

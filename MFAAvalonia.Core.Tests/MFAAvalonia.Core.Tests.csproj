@@ -29,6 +29,7 @@
     <Compile Include="../MFAAvalonia/Helper/Updates/DownloadStreamCopier.cs" Link="Updates/DownloadStreamCopier.cs" />
     <Compile Include="../MFAAvalonia/Helper/Notifications/ExternalNotificationMessageBuilder.cs" Link="Notifications/ExternalNotificationMessageBuilder.cs" />
     <Compile Include="../MFAAvalonia/Helper/TaskManager.cs" Link="TaskManager.cs" />
+    <Compile Include="../MFAAvalonia/Helper/Logging/UiLogBatch.cs" Link="Logging/UiLogBatch.cs" />
     <Compile Include="../MFAAvalonia/Helper/Logging/UiLogLevel.cs" Link="Logging/UiLogLevel.cs" />
     <Compile Include="../MFAAvalonia/ViewModels/Other/InstanceTabGrouping.cs" Link="InstanceTabGrouping.cs" />
   </ItemGroup>
