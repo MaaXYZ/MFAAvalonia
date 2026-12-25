@@ -488,6 +488,9 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 ControllerOptions, CurrentController, _savedControllerName)?.Name;
     }
 
+    private MaaInterface.MaaInterfaceResource? _defaultResource;
+    private List<MaaInterface.MaaResourceController>? _defaultControllers;
+
     public void UpdateResourcesForController(string? targetResource = null, bool controllerChanged = false)
     {
         try
@@ -503,14 +506,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             var allResources = MaaProcessor.Interface.Resources.Values.ToList();
             if (allResources.Count == 0)
             {
-                allResources =
-                [
-                    new()
-                    {
-                        Name = "Default",
-                        Path = [MaaProcessor.ResourceBase]
-                    }
-                ];
+                _defaultResource ??= new() { Name = "Default", Path = [MaaProcessor.ResourceBase] };
+                allResources.Add(_defaultResource);
             }
 
             var currentControllerName = GetCurrentControllerName();
@@ -523,20 +520,22 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             }
 
             var resourceToSelect = targetResource ?? CurrentResource;
-            var nextResources = new ObservableCollection<MaaInterface.MaaInterfaceResource>(filteredResources);
-            var matchedResource = nextResources.FirstOrDefault(r =>
+            var matchedResource = filteredResources.FirstOrDefault(r =>
                 string.Equals(r.Name?.Trim(), resourceToSelect?.Trim(), StringComparison.OrdinalIgnoreCase));
-            var resolvedResource = matchedResource?.Name ?? nextResources.FirstOrDefault()?.Name ?? "Default";
+            var resolvedResource = matchedResource?.Name ?? filteredResources.FirstOrDefault()?.Name ?? "Default";
 
             DispatcherHelper.RunOnMainThread(() =>
             {
+                // Resource options are instance-specific even when the selector items are unchanged.
+                var sameItems = CurrentResources.SequenceEqual(filteredResources, ReferenceEqualityComparer.Instance);
                 var resourceUnchanged = string.Equals(CurrentResource, resolvedResource, StringComparison.Ordinal);
+                if (sameItems && resourceUnchanged && !controllerChanged) return;
                 _isRefreshingResourceSelection = true;
                 _isChangingControllerResource = controllerChanged;
                 _pendingResourceSelection = resolvedResource;
                 try
                 {
-                    CurrentResources = nextResources;
+                    if (!sameItems) CurrentResources = new(filteredResources);
                     CurrentResource = resolvedResource;
                 }
                 finally
@@ -569,7 +568,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     {
         try
         {
-            ObservableCollection<MaaInterface.MaaResourceController> nextControllerOptions;
+            List<MaaInterface.MaaResourceController> nextControllerOptions;
             var controllers = MaaProcessor.Interface?.Controller;
             if (controllers is { Count: > 0 })
             {
@@ -579,20 +578,20 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
                 foreach (var controller in filteredControllers)
                     controller.InitializeDisplayName();
-                nextControllerOptions = new(filteredControllers);
+                nextControllerOptions = filteredControllers;
                 if (filteredControllers.Count == 0)
                     LoggerHelper.Warning("该项目没有可用于当前平台和 MaaFramework 版本的控制器。");
             }
             else
             {
                 // 使用默认的Adb和Win32控制器
-                var defaultControllers = CreateDefaultControllers();
-                nextControllerOptions = new ObservableCollection<MaaInterface.MaaResourceController>(defaultControllers);
+                nextControllerOptions = _defaultControllers ??= CreateDefaultControllers();
             }
 
             DispatcherHelper.RunOnMainThread(() =>
             {
-                ControllerOptions = nextControllerOptions;
+                if (!ControllerOptions.SequenceEqual(nextControllerOptions, ReferenceEqualityComparer.Instance))
+                    ControllerOptions = new(nextControllerOptions);
 
                 var targetController = ResolveTargetController(CurrentController);
                 SelectedController = targetController;

@@ -81,6 +81,27 @@ public sealed class ControllerSelectionTests(ControllerTestSession fixture) : IC
     });
 
     [Fact]
+    public Task RepeatedActivationKeepsSelectorsButAcceptsNewDefinitions() => Run(() =>
+    {
+        using var fixture = new NamedControllerFixture();
+        var vm = fixture.ViewModel;
+        var catalogue = fixture.Catalogue;
+        catalogue.Resources["Shared"] = new() { Name = "Shared", Path = [] };
+        fixture.SynchronizeOptions();
+        vm.UpdateResourcesForController("Shared");
+        var controllers = vm.ControllerOptions;
+        var resources = vm.CurrentResources;
+        Assert.Same(catalogue.Resources["Shared"], Assert.Single(resources));
+        fixture.SynchronizeOptions();
+        vm.UpdateResourcesForController("Shared");
+        Assert.Same(controllers, vm.ControllerOptions);
+        Assert.Same(resources, vm.CurrentResources);
+        catalogue.Resources["Shared"] = new() { Name = "Shared", Path = [] };
+        vm.UpdateResourcesForController("Shared");
+        Assert.Same(catalogue.Resources["Shared"], Assert.Single(vm.CurrentResources));
+    });
+
+    [Fact]
     public Task PlaceholderSelectionPreservesSavedNameInMemoryAndOnDisk() => Run(() =>
     {
         using var fixture = new NamedControllerFixture();

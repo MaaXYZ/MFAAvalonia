@@ -1005,13 +1005,17 @@ public partial class MaaInterface
         /// <summary>是否有图标</summary>
         [ObservableProperty] [JsonIgnore] private bool _hasIcon;
 
+        private bool _displayInitialized;
+
         /// <summary>
         /// 初始化显示名称并注册语言变化监听
         /// </summary>
         public void InitializeDisplayName()
         {
+            if (_displayInitialized) return;
             UpdateDisplayName();
             LanguageHelper.LanguageChanged += OnLanguageChanged;
+            _displayInitialized = true;
         }
 
         private void OnLanguageChanged(object? sender, LanguageHelper.LanguageEventArgs e)
@@ -1291,13 +1295,17 @@ public partial class MaaInterface
         [JsonIgnore]
         public MaaControllerTypes ControllerType => Type.ToMaaControllerTypes(MaaControllerTypes.None);
 
+        private bool _displayInitialized;
+
         /// <summary>
         /// 初始化显示名称并注册语言变化监听
         /// </summary>
         public void InitializeDisplayName()
         {
+            if (_displayInitialized) return;
             UpdateDisplayName();
             LanguageHelper.LanguageChanged += OnLanguageChanged;
+            _displayInitialized = true;
         }
 
         private void OnLanguageChanged(object? sender, LanguageHelper.LanguageEventArgs e)
