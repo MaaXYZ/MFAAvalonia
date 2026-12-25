@@ -399,21 +399,16 @@ public sealed class MaaProcessorManager
     private void SaveInstanceConfig(bool saveLastActive = true)
     {
         // 使用 _instanceOrder 作为实例列表源，因为迁移阶段实例已注册到 _instanceOrder 但尚未创建到 _instances
-        var list = string.Join(",", _instanceOrder);
         var order = string.Join(",", _instanceOrder);
-
-        GlobalConfiguration.SetValue(ConfigurationKeys.InstanceList, list);
-        GlobalConfiguration.SetValue(ConfigurationKeys.InstanceOrder, order);
-
-        if (!saveLastActive || Current == null)
-            return;
-
-        var lastActiveName = _instanceNames.TryGetValue(Current.InstanceId, out var name)
-            ? name
-            : Current.InstanceId;
-
-        GlobalConfiguration.SetValue(ConfigurationKeys.LastActiveInstance, Current.InstanceId);
-        GlobalConfiguration.SetValue(ConfigurationKeys.LastActiveInstanceName, lastActiveName);
+        var activeId = saveLastActive ? Current?.InstanceId : null;
+        GlobalConfiguration.Update(values =>
+        {
+            values[ConfigurationKeys.InstanceList] = order;
+            values[ConfigurationKeys.InstanceOrder] = order;
+            if (activeId == null) return;
+            values[ConfigurationKeys.LastActiveInstance] = activeId;
+            values[ConfigurationKeys.LastActiveInstanceName] = _instanceNames.GetValueOrDefault(activeId, activeId);
+        });
     }
 
     /// <summary>
@@ -642,10 +637,11 @@ public sealed class MaaProcessorManager
             }
         }
 
-        AddCsv(GlobalConfiguration.GetValue(ConfigurationKeys.InstanceList, string.Empty));
-        AddCsv(GlobalConfiguration.GetValue(ConfigurationKeys.InstanceOrder, string.Empty));
+        var snapshot = GlobalConfiguration.ReadSnapshot();
+        AddCsv(snapshot[ConfigurationKeys.InstanceList] ?? string.Empty);
+        AddCsv(snapshot[ConfigurationKeys.InstanceOrder] ?? string.Empty);
 
-        var lastActive = GlobalConfiguration.GetValue(ConfigurationKeys.LastActiveInstance, string.Empty);
+        var lastActive = snapshot[ConfigurationKeys.LastActiveInstance] ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(lastActive))
             ids.Add(lastActive);
 
@@ -1027,7 +1023,8 @@ public sealed class MaaProcessorManager
                 _instancePresetIndexes.Remove(staleId);
 
             // 1. 恢复顺序和名称（不创建实例）
-            var orderStr = GlobalConfiguration.GetValue(ConfigurationKeys.InstanceOrder, "");
+            var snapshot = GlobalConfiguration.ReadSnapshot();
+            var orderStr = snapshot[ConfigurationKeys.InstanceOrder] ?? "";
             _instanceOrder.Clear();
             if (!string.IsNullOrEmpty(orderStr))
             {
@@ -1051,7 +1048,7 @@ public sealed class MaaProcessorManager
                 {
                     // 回退：从全局配置的旧格式读取（兼容迁移）
                     var nameKey = string.Format(ConfigurationKeys.InstanceNameTemplate, id);
-                    name = GlobalConfiguration.GetValue(nameKey, "");
+                    name = snapshot[nameKey] ?? "";
                     if (!string.IsNullOrEmpty(name))
                         migratedFromGlobal = true;
                 }
@@ -1119,10 +1116,10 @@ public sealed class MaaProcessorManager
             }
 
             // 3. 优先加载 ActiveTab 实例
-            var lastActive = GlobalConfiguration.GetValue(ConfigurationKeys.LastActiveInstance, "");
+            var lastActive = snapshot[ConfigurationKeys.LastActiveInstance] ?? "";
             if (string.IsNullOrWhiteSpace(lastActive) || !validIds.Contains(lastActive))
             {
-                var lastActiveName = GlobalConfiguration.GetValue(ConfigurationKeys.LastActiveInstanceName, "");
+                var lastActiveName = snapshot[ConfigurationKeys.LastActiveInstanceName] ?? "";
                 if (!string.IsNullOrWhiteSpace(lastActiveName))
                 {
                     var matchedIdByName = _instanceOrder.FirstOrDefault(id =>
