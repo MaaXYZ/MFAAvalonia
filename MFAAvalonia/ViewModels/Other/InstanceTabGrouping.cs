@@ -393,19 +393,21 @@ public static class InstanceTabGrouping
                 target.Add(item);
         }
 
-        // 从后往前删：不在目标里的，以及前面已经出现过一次的
-        for (var i = visible.Count - 1; i >= 0; i--)
+        // Keep the first occurrence of each requested tab without rescanning the prefix.
+        var retained = new HashSet<T>();
+        for (var i = 0; i < visible.Count; i++)
         {
             var item = visible[i];
-            if (!wanted.Contains(item) || IndexOf(visible, item) < i)
-                visible.RemoveAt(i);
+            if (!wanted.Contains(item) || !retained.Add(item))
+                visible.RemoveAt(i--);
         }
 
         // 从前往后补、挪。到第 i 项时，前面的位置已经是目标的前 i 项，所以挪动的下标一定有效
         var observable = visible as ObservableCollection<T>;
         for (var i = 0; i < target.Count; i++)
         {
-            var at = IndexOf(visible, target[i]);
+            if (i < visible.Count && EqualityComparer<T>.Default.Equals(visible[i], target[i])) continue;
+            var at = retained.Contains(target[i]) ? IndexOf(visible, target[i]) : -1;
             if (at < 0)
                 visible.Insert(i, target[i]);
             else if (at > i && observable is not null)

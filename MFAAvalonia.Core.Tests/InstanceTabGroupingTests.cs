@@ -41,6 +41,19 @@ namespace MFAAvalonia.Core.Tests
         }
 
         [Fact]
+        public void LazyLoadingInsertsOnlyMissingTabsAndKeepsSelectionContainer()
+        {
+            var tabs = new ObservableCollection<string> { "active", "last" };
+            var changes = new List<NotifyCollectionChangedAction>();
+            tabs.CollectionChanged += (_, change) => changes.Add(change.Action);
+            var desired = new[] { "first", "active", "next", "last" };
+            InstanceTabGrouping.SyncVisible(tabs, desired);
+            InstanceTabGrouping.SyncVisible(tabs, desired);
+            Assert.Equal(desired, tabs);
+            Assert.Equal(new[] { NotifyCollectionChangedAction.Add, NotifyCollectionChangedAction.Add }, changes);
+        }
+
+        [Fact]
         public void SeedFromNames_OneGroupPerPrefix_InFirstAppearanceOrder_WithoutNamesMissingAHyphen()
         {
             var seed = InstanceTabGrouping.SeedFromNames(

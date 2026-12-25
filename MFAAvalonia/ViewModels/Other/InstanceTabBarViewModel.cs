@@ -132,15 +132,10 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
     private void RefreshFilteredTabs()
     {
-        FilteredTabs.Clear();
         var query = SearchText?.Trim() ?? string.Empty;
-        foreach (var tab in Tabs)
-        {
-            if (string.IsNullOrEmpty(query) || tab.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-            {
-                FilteredTabs.Add(tab);
-            }
-        }
+        InstanceTabGrouping.SyncVisible(FilteredTabs, string.IsNullOrEmpty(query)
+            ? Tabs
+            : Tabs.Where(tab => tab.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList());
 
         ShowOpenTabsEmptyState = IsOpenTabsExpanded && FilteredTabs.Count == 0;
     }
@@ -279,7 +274,8 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
         // 配置里还没有分组（第一次运行）时，按实例名前缀自动分一遍组；之后分组完全由用户自己增删。
         // 这时多数实例还没加载出来（它们是启动后陆续加载的），所以要按配置里的实例名单来分，不能按已有的标签。
-        var savedGroups = GlobalConfiguration.GetValue(ConfigurationKeys.InstanceTabGroups);
+        var snapshot = GlobalConfiguration.ReadSnapshot();
+        var savedGroups = snapshot[ConfigurationKeys.InstanceTabGroups];
         if (string.IsNullOrWhiteSpace(savedGroups))
         {
             _groupDefinitions = InstanceTabGrouping.SeedFromNames(
@@ -294,7 +290,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
         // 每个分组上次停在哪个实例：读回来的时候就把已经没用的去掉（分组被删了、实例没了、实例被移去别的分组）
         foreach (var pair in InstanceTabGrouping.ParseLastActive(
-                     GlobalConfiguration.GetValue(ConfigurationKeys.InstanceTabGroupLastActive)))
+                     snapshot[ConfigurationKeys.InstanceTabGroupLastActive] ?? string.Empty))
             _lastActiveByGroup[pair.Key] = pair.Value;
         InstanceTabGrouping.PruneLastActive(_lastActiveByGroup, _groupDefinitions, KnownInstanceIds());
 
@@ -302,7 +298,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         RefreshVisibleTabs();
 
         // 上次选的分组还在就沿用；已经被删掉或改名了就回到「全部」，并把配置里那个过时的名字改掉
-        var savedGroup = GlobalConfiguration.GetValue(ConfigurationKeys.InstanceTabGroup);
+        var savedGroup = snapshot[ConfigurationKeys.InstanceTabGroup] ?? string.Empty;
         var restored = InstanceTabGrouping.NormalizeActiveKey(savedGroup, Groups.Select(g => g.Key));
         if (restored != ActiveGroupKey || restored != savedGroup)
             ActivateGroupCore(restored);
@@ -337,7 +333,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
                 tab.PropertyChanged += OnTabPropertyChanged;
         }
 
-        if (_syncingTabsOrder)
+        if (_syncingTabsOrder || _isReloading)
             return; // 正在把拖动后的顺序写回 Tabs：写完会统一刷新一次
 
         DispatcherHelper.RunOnMainThread(() =>
@@ -383,42 +379,34 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         _isReloading = true;
         try
         {
-            var processors = MaaProcessor.Processors.ToList();
+            var processors = MaaProcessor.Processors.ToHashSet();
 
             // 移除已不存在的
             var toRemove = Tabs.Where(t => !processors.Contains(t.Processor)).ToList();
             foreach (var t in toRemove)
                 Tabs.Remove(t);
 
-            // 同一个标签出现两次的话只留第一个（正常不会发生，防的是列表被改坏之后一直坏下去）
-            for (var i = Tabs.Count - 1; i > 0; i--)
+            var byProcessor = new Dictionary<MaaProcessor, InstanceTabViewModel>();
+            for (var i = 0; i < Tabs.Count; i++)
             {
-                if (Tabs.IndexOf(Tabs[i]) < i)
-                    Tabs.Remove(Tabs[i]);
+                if (!byProcessor.TryAdd(Tabs[i].Processor, Tabs[i])) Tabs.RemoveAt(i--);
             }
 
-            // 添加新的
+            // Insert directly in display order instead of appending then moving each new tab.
+            var index = 0;
+            foreach (var processor in MaaProcessorManager.Instance.Instances)
+            {
+                if (!processors.Remove(processor)) continue;
+                if (!byProcessor.TryGetValue(processor, out var tab))
+                    Tabs.Insert(index, new InstanceTabViewModel(processor));
+                else if (!ReferenceEquals(Tabs[index], tab))
+                    Tabs.Move(Tabs.IndexOf(tab), index);
+                index++;
+            }
             foreach (var processor in processors)
-            {
-                if (Tabs.All(t => t.Processor != processor))
-                    Tabs.Add(new InstanceTabViewModel(processor));
-            }
-
-            // 按 MaaProcessorManager 的 Instances 顺序排序
-            var orderedInstances = MaaProcessorManager.Instance.Instances.ToList();
-            for (var i = 0; i < orderedInstances.Count; i++)
-            {
-                var tab = Tabs.FirstOrDefault(t => t.Processor == orderedInstances[i]);
-                if (tab != null)
-                {
-                    var currentIndex = Tabs.IndexOf(tab);
-                    if (currentIndex != i && i < Tabs.Count)
-                        Tabs.Move(currentIndex, i);
-                }
-            }
+                if (!byProcessor.ContainsKey(processor)) Tabs.Add(new InstanceTabViewModel(processor));
 
             RefreshFilteredTabs();
-            RefreshFilteredRecentClosedTabs();
         }
         finally
         {
@@ -519,9 +507,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     /// <summary>配置里登记的全部实例 ID（实例是启动后陆续加载的，这里拿得到还没加载的那些）。</summary>
     private static List<string> KnownInstanceIds()
     {
-        return GlobalConfiguration.GetValue(ConfigurationKeys.InstanceList, "")
-            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .ToList();
+        return MaaProcessorManager.Instance.GetAllInstanceIdsAndNames().Select(item => item.Id).ToList();
     }
 
     private void SaveGroupDefinitions()
