@@ -413,7 +413,7 @@
 
         <!-- Row 2: 内容区域 -->
         <Grid Grid.Row="2" ClipToBounds="True">
-            <ContentControl x:Name="InstanceContent" Content="{Binding ActiveTab.View}" />
+            <Grid x:Name="InstanceContent" />
         </Grid>
         <!-- 新建实例菜单 Popup，PlacementTarget 由 code-behind 动态设为 PART_AddItemButton -->
         <Popup x:Name="PresetMenuPopup"

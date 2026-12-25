@@ -16,7 +16,7 @@ internal static class InstanceSwitchFeedback
         return direction * (float)Math.Clamp(width * 0.065, 36, 80);
     }
 
-    internal static void Play(ContentControl host, int from, int to)
+    internal static void Play(Control host, int from, int to)
     {
         var travel = Travel(host.Bounds.Width, from, to);
         if (travel == 0 || ElementComposition.GetElementVisual(host) is not { } visual) return;

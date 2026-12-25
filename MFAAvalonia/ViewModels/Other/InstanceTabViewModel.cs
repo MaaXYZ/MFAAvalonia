@@ -5,8 +5,6 @@ using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.ViewModels.Pages;
-using Avalonia.Controls;
-using MFAAvalonia.Views.Pages;
 using System;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -19,23 +17,6 @@ public partial class InstanceTabViewModel : ViewModelBase
     public readonly MaaProcessor Processor;
 
     public TaskQueueViewModel TaskQueueViewModel => MaaProcessorManager.Instance.GetViewModel(InstanceId);
-
-    private Control? _view;
-
-    public Control View
-    {
-        get
-        {
-            if (_view == null)
-            {
-                _view = new TaskQueueView
-                {
-                    DataContext = TaskQueueViewModel
-                };
-            }
-            return _view;
-        }
-    }
 
     public InstanceTabViewModel(MaaProcessor processor)
     {

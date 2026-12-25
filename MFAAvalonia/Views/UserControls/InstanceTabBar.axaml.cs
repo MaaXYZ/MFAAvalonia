@@ -35,19 +35,56 @@ public partial class InstanceTabBar : UserControl
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
-        var content = this.FindControl<ContentControl>("InstanceContent")!;
-        InstanceTabViewModel? previous = null;
-        content.Loaded += (_, _) => previous = (DataContext as InstanceTabBarViewModel)?.ActiveTab;
-        content.Unloaded += (_, _) => previous = null;
-        content.PropertyChanged += (_, change) =>
-        {
-            if (change.Property != ContentControl.ContentProperty || !content.IsLoaded || content.Content == null
-                || DataContext is not InstanceTabBarViewModel { ActiveTab: { } tab } vm) return;
+        var content = this.FindControl<Grid>("InstanceContent")!;
+        var pages = new InstancePageHost<InstanceTabViewModel>(content,
+            tab => new MFAAvalonia.Views.Pages.TaskQueueView { DataContext = tab.TaskQueueViewModel },
+            (view, active) => ((MFAAvalonia.Views.Pages.TaskQueueView)view).SetPageActive(active));
+        InstanceTabBarViewModel? source = null;
 
-            var from = previous;
-            previous = tab;
-            if (from == null || from.InstanceId == tab.InstanceId) return;
-            InstanceSwitchFeedback.Play(content, vm.Tabs.IndexOf(from), vm.Tabs.IndexOf(tab));
+        void ShowSelection(bool animate)
+        {
+            if (source is not { ActiveTab: { } tab } vm || !vm.Tabs.Contains(tab)) return;
+            var from = pages.Current;
+            if (from == tab) return;
+            pages.Show(tab);
+            if (animate && from != null)
+                InstanceSwitchFeedback.Play(content, vm.Tabs.IndexOf(from), vm.Tabs.IndexOf(tab));
+        }
+
+        void SelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(InstanceTabBarViewModel.ActiveTab)) ShowSelection(true);
+        }
+
+        void TabsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+        {
+            if (source == null) return;
+            pages.Prune(source.Tabs.Contains);
+            ShowSelection(false);
+        }
+
+        void BindPages(InstanceTabBarViewModel? vm)
+        {
+            if (source == vm) return;
+            if (source != null)
+            {
+                source.PropertyChanged -= SelectionChanged;
+                source.Tabs.CollectionChanged -= TabsChanged;
+            }
+            source = vm;
+            if (vm == null) return;
+            vm.PropertyChanged += SelectionChanged;
+            vm.Tabs.CollectionChanged += TabsChanged;
+            pages.Prune(vm.Tabs.Contains);
+            ShowSelection(false);
+        }
+
+        Loaded += (_, _) => BindPages(DataContext as InstanceTabBarViewModel);
+        Unloaded += (_, _) => BindPages(null);
+        DataContextChanged += (_, _) =>
+        {
+            if (IsLoaded) BindPages(DataContext as InstanceTabBarViewModel);
+            if (DataContext is not InstanceTabBarViewModel) pages.Prune(_ => false);
         };
 
         var tabsControl = this.FindControl<InstanceTabsControl>("TabsControl");

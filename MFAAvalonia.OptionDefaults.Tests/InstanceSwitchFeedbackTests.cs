@@ -35,6 +35,46 @@ public partial class OptionControlsTests
         Assert.Equal(new[] { 0, 2 }, refreshed);
     });
 
+    [Fact]
+    public Task RecentPagesStayAttachedAndOnlyActivePreviewConsumesFrames() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var first = new MFAAvalonia.LivePreview.LiveFrameStream();
+        using var second = new MFAAvalonia.LivePreview.LiveFrameStream();
+        using var third = new MFAAvalonia.LivePreview.LiveFrameStream();
+        var grid = new Grid();
+        context.Show(grid);
+        var created = 0;
+        var detached = 0;
+        var host = new InstancePageHost<MFAAvalonia.LivePreview.LiveFrameStream>(grid, stream =>
+        {
+            created++;
+            var page = new LiveFrameSurface { Stream = stream };
+            page.DetachedFromVisualTree += (_, _) => detached++;
+            return page;
+        }, (page, active) => ((LiveFrameSurface)page).SetPageActive(active));
+        host.Show(first);
+        host.Show(second);
+        host.Show(second);
+        Assert.False(first.HasConsumers);
+        Assert.True(second.HasConsumers);
+        host.Show(first);
+        Assert.True(first.HasConsumers);
+        Assert.False(second.HasConsumers);
+        Assert.Equal(2, created);
+        Assert.Equal(0, detached);
+        host.Show(third);
+        Assert.Equal(1, detached);
+        Assert.Equal(2, grid.Children.Count);
+        Assert.False(first.HasConsumers);
+        Assert.True(third.HasConsumers);
+        host.Prune(key => key == third);
+        Assert.True(Assert.Single(grid.Children).IsVisible);
+        host.Prune(_ => false);
+        Assert.Empty(grid.Children);
+        Assert.False(third.HasConsumers);
+    });
+
     [Theory]
     [InlineData(1000, 0, 1, 65)]
     [InlineData(1000, 1, 0, -65)]
