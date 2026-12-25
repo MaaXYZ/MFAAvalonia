@@ -32,7 +32,7 @@ public sealed class MaaProcessorManager
     {
         // 构造函数初始化默认状态，后续 LoadInstanceConfig 可覆盖
         // 注意：不调用 SetValue 写磁盘，避免每次启动都创建 default.json
-        // 导致 ScanUnregisteredInstanceFiles 误将其识别为新实例
+        // 导致 ScanAllInstanceFiles 误将其识别为新实例
         Current = CreateInstanceInternal("default", setCurrent: true);
         var defaultName = $"{LangKeys.Config.ToLocalization()} 1";
         _instanceNames["default"] = defaultName;
@@ -217,9 +217,10 @@ public sealed class MaaProcessorManager
         return $"{LangKeys.Config.ToLocalization()} {GetNextInstanceNumber()}";
     }
 
-    private static bool TryValidateInstanceFile(string instanceId, out string reason)
+    private static bool TryValidateInstanceFile(string instanceId, out string? name, out string reason)
     {
         var filePath = Path.Combine(InstanceConfiguration.InstancesDir, $"{instanceId}.json");
+        name = null;
         reason = string.Empty;
 
         try
@@ -265,6 +266,7 @@ public sealed class MaaProcessorManager
                 return false;
             }
 
+            name = (string?)instanceNameToken;
             return true;
         }
         catch (JsonException ex)
@@ -829,7 +831,8 @@ public sealed class MaaProcessorManager
             MFAAvalonia.Helper.Instances.GuiSettingsUserControlModel.ApplyBackgroundSettings();
 
         // 先扫描 instances 目录，获取实际存在的实例文件（这是真实情况）
-        var scannedIds = ScanAllInstanceFiles();
+        var scannedNames = ScanAllInstanceFiles();
+        var scannedIds = scannedNames.Keys.ToList();
         LoggerHelper.Info($"[调试] instances 目录中实际存在的实例文件数量: {scannedIds.Count}, ID列表: [{string.Join(", ", scannedIds)}]");
 
         // 构造函数创建的临时 default 实例可能因为大小写不一致被写成 Default.json/default.json。
@@ -1034,7 +1037,7 @@ public sealed class MaaProcessorManager
                     _instanceOrder.Add(id);
 
                 // 优先从实例独立配置文件读取名称
-                var name = InstanceConfiguration.ReadValueFromFile(id, ConfigurationKeys.InstanceName);
+                var name = scannedNames[id];
                 var migratedFromGlobal = false;
                 if (string.IsNullOrEmpty(name))
                 {
@@ -1148,9 +1151,9 @@ public sealed class MaaProcessorManager
     /// <summary>
     /// 扫描 config/instances/ 目录，返回所有实例文件的 ID
     /// </summary>
-    private static List<string> ScanAllInstanceFiles()
+    private static Dictionary<string, string?> ScanAllInstanceFiles()
     {
-        var instanceIds = new List<string>();
+        var instanceIds = new Dictionary<string, string?>();
         if (!Directory.Exists(InstanceConfiguration.InstancesDir))
             return instanceIds;
 
@@ -1159,9 +1162,9 @@ public sealed class MaaProcessorManager
             var id = Path.GetFileNameWithoutExtension(file);
             if (!string.IsNullOrWhiteSpace(id))
             {
-                if (TryValidateInstanceFile(id, out var reason))
+                if (TryValidateInstanceFile(id, out var name, out var reason))
                 {
-                    instanceIds.Add(id);
+                    instanceIds[id] = name;
                 }
                 else
                 {
@@ -1217,35 +1220,6 @@ public sealed class MaaProcessorManager
         {
             processor.ViewModel.LiveViewRefreshRate = rate;
         }
-    }
-
-    /// <summary>
-    /// 扫描 config/instances/ 目录，返回未在已注册列表中的实例 ID
-    /// </summary>
-    private static List<string> ScanUnregisteredInstanceFiles(string[] registeredIds)
-    {
-        var extra = new List<string>();
-        if (!Directory.Exists(InstanceConfiguration.InstancesDir))
-            return extra;
-
-        var knownSet = new HashSet<string>(registeredIds, StringComparer.OrdinalIgnoreCase);
-        foreach (var file in Directory.EnumerateFiles(InstanceConfiguration.InstancesDir, "*.json"))
-        {
-            var id = Path.GetFileNameWithoutExtension(file);
-            if (!string.IsNullOrWhiteSpace(id) && !knownSet.Contains(id))
-            {
-                if (TryValidateInstanceFile(id, out var reason))
-                {
-                    extra.Add(id);
-                    LoggerHelper.Info($"[扫描] 发现未注册的实例配置文件: {id}，将自动加载");
-                }
-                else
-                {
-                    LoggerHelper.Error($"[实例加载] 已排除异常实例文件: {file}，原因: {reason}");
-                }
-            }
-        }
-        return extra;
     }
 
     /// <summary>
