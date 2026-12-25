@@ -35,6 +35,23 @@ public partial class InstanceTabBar : UserControl
     private void InitializeComponent()
     {
         AvaloniaXamlLoader.Load(this);
+        var content = this.FindControl<ContentControl>("InstanceContent")!;
+        var feedback = new InstanceSwitchFeedback(content, this.FindControl<Border>("SwitchBadge")!,
+            this.FindControl<TextBlock>("SwitchNumber")!);
+        content.Unloaded += (_, _) => feedback.Reset();
+        content.Loaded += (_, _) => UpdateFeedback();
+        content.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == ContentControl.ContentProperty && content.IsLoaded)
+                UpdateFeedback();
+        };
+
+        void UpdateFeedback()
+        {
+            if (DataContext is not InstanceTabBarViewModel { ActiveTab: { } tab } vm || content.Content == null) return;
+            feedback.Select(tab.InstanceId, vm.Tabs.IndexOf(tab));
+        }
+
         var tabsControl = this.FindControl<InstanceTabsControl>("TabsControl");
         var instanceDropdown = this.FindControl<Popup>("InstanceDropdown");
         var dropdownButton = this.FindControl<Button>("DropdownButton");

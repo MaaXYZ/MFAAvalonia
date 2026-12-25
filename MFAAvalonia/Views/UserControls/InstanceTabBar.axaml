@@ -17,6 +17,21 @@
              x:DataType="other:InstanceTabBarViewModel">
 
     <UserControl.Styles>
+        <Style Selector="Grid.InstanceLabel">
+            <Style.Animations>
+                <Animation Duration="0:0:0.16" Easing="CubicEaseOut">
+                    <KeyFrame Cue="0%">
+                        <Setter Property="Opacity" Value="0.35" />
+                        <Setter Property="TranslateTransform.Y" Value="3" />
+                    </KeyFrame>
+                    <KeyFrame Cue="100%">
+                        <Setter Property="Opacity" Value="1" />
+                        <Setter Property="TranslateTransform.Y" Value="0" />
+                    </KeyFrame>
+                </Animation>
+            </Style.Animations>
+        </Style>
+
         <!-- 运行指示器脉冲动画 -->
         <Style Selector="Ellipse.PulseAnimation">
             <Style.Animations>
@@ -376,9 +391,10 @@
                                           ShowDefaultAddButton="True">
                 <controls:InstanceTabsControl.ItemTemplate>
                     <DataTemplate x:DataType="other:InstanceTabViewModel">
-                        <Grid ColumnDefinitions="Auto,*"
+                        <Grid Classes="InstanceLabel" ColumnDefinitions="Auto,*"
                               ColumnSpacing="6"
                               VerticalAlignment="Center">
+                            <Grid.RenderTransform><TranslateTransform /></Grid.RenderTransform>
                             <Ellipse Width="7" Height="7"
                                      Fill="LimeGreen"
                                      IsVisible="{Binding IsRunning}"
@@ -396,9 +412,24 @@
         </Grid>
 
         <!-- Row 2: 内容区域 -->
-        <ContentControl Grid.Row="2"
-                        Content="{Binding ActiveTab.View}"
-                        Margin="0" />
+        <Grid Grid.Row="2" ClipToBounds="True">
+            <ContentControl x:Name="InstanceContent" Content="{Binding ActiveTab.View}">
+                <ContentControl.RenderTransform>
+                    <TranslateTransform />
+                </ContentControl.RenderTransform>
+            </ContentControl>
+            <Border x:Name="SwitchBadge" IsHitTestVisible="False" IsVisible="False" Opacity="0"
+                    HorizontalAlignment="Center" VerticalAlignment="Top" Margin="12,12,12,0"
+                    Background="{DynamicResource SukiPopupBackground}" BoxShadow="{DynamicResource SukiSmallPopupShadow}"
+                    BorderBrush="{DynamicResource SukiPrimaryColor50}" BorderThickness="1"
+                    CornerRadius="16" Padding="12,5" MaxWidth="320">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <TextBlock x:Name="SwitchNumber" Foreground="{DynamicResource SukiPrimaryColor}" FontWeight="Bold" />
+                    <TextBlock Grid.Column="1" Text="{Binding ActiveTab.Name}" Foreground="{DynamicResource SukiText}"
+                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                </Grid>
+            </Border>
+        </Grid>
         <!-- 新建实例菜单 Popup，PlacementTarget 由 code-behind 动态设为 PART_AddItemButton -->
         <Popup x:Name="PresetMenuPopup"
                IsOpen="{Binding IsAddMenuOpen, Mode=TwoWay}"

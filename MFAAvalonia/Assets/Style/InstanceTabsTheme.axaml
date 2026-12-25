@@ -204,6 +204,16 @@
                             Command="{Binding $parent[controls:InstanceTabsControl].CloseItemCommand}"
                             CommandParameter="{ReflectionBinding}" />
 
+                    <Border Name="SelectionMark" Height="3" Width="24" CornerRadius="2"
+                            VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                            IsHitTestVisible="False" Background="{DynamicResource SukiPrimaryColor}">
+                        <Border.Transitions>
+                            <Transitions>
+                                <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+                                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                            </Transitions>
+                        </Border.Transitions>
+                    </Border>
                     <!-- 右侧分隔线 -->
                     <Border Name="PART_RightBorder"
                             Background="{DynamicResource SukiLowText}"
@@ -215,6 +225,14 @@
             </ControlTemplate>
         </Setter>
 
+        <Style Selector="^ /template/ Border#SelectionMark">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="RenderTransform" Value="scaleX(0.2)" />
+        </Style>
+        <Style Selector="^:selected /template/ Border#SelectionMark">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="RenderTransform" Value="scaleX(1)" />
+        </Style>
         <!-- Selected: 透明背景（渐变透出） -->
         <Style Selector="^:selected">
             <Setter Property="Background" Value="Transparent" />
