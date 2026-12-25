@@ -954,7 +954,7 @@ public sealed class MaaProcessorManager
                     if (_instanceOrder.Count > 0)
                     {
                         var firstId = _instanceOrder[0];
-                        Current = LoadSingleInstance(firstId);
+                        LoadSingleInstance(firstId, setCurrent: true);
                         SaveInstanceConfig();
 
                         // 应用对应的 preset 到该实例
@@ -995,7 +995,7 @@ public sealed class MaaProcessorManager
                 if (!_instanceNames.ContainsKey("default"))
                     _instanceNames["default"] = $"{LangKeys.Config.ToLocalization()} 1";
 
-                Current = LoadSingleInstance("default");
+                LoadSingleInstance("default", setCurrent: true);
                 Current.InstanceConfiguration.SetValue(ConfigurationKeys.InstanceName, _instanceNames["default"]);
                 SaveInstanceConfig();
                 _pendingInstanceIds.Clear();
@@ -1136,7 +1136,7 @@ public sealed class MaaProcessorManager
                     lastActive = matchedId;
             }
 
-            Current = LoadSingleInstance(lastActive);
+            LoadSingleInstance(lastActive, setCurrent: true);
             SaveInstanceConfig();
 
             // 4. 收集剩余待加载的实例ID
@@ -1226,9 +1226,9 @@ public sealed class MaaProcessorManager
     /// <summary>
     /// 加载单个实例（内部方法，需在锁内调用或确保线程安全）
     /// </summary>
-    private MaaProcessor LoadSingleInstance(string id)
+    private MaaProcessor LoadSingleInstance(string id, bool setCurrent = false)
     {
-        var processor = CreateInstanceInternal(id, setCurrent: false);
+        var processor = CreateInstanceInternal(id, setCurrent);
         processor.EnsureDataInitialized();
         return processor;
     }

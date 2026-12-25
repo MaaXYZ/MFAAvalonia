@@ -3050,20 +3050,18 @@ public class MaaProcessor
 
     public bool InitializeData(Collection<DragItemViewModel>? dragItem = null)
     {
-        // 如果 Interface 已加载（静态缓存），直接提取元数据，避免重复读取和解析 interface.json
-        string name, back, version, customTitle, fallback;
-        if (Interface != null)
-        {
-            name = Interface.Label ?? string.Empty;
-            back = Interface.Name ?? string.Empty;
-            version = Interface.Version ?? string.Empty;
-            customTitle = Interface.Title ?? string.Empty;
-            fallback = Interface.CustomTitle ?? string.Empty;
-        }
-        else
-        {
-            (name, back, version, customTitle, fallback) = ReadInterface();
-        }
+        var metadata = ReadInterface();
+        if (MaaProcessorManager.Instance.Current == this)
+            PublishInterfaceMetadata(metadata.Key, metadata.Fallback, metadata.Version, metadata.CustomTitle, metadata.CustomFallback);
+        if (Interface != null) AppendVersionLog(Interface.Version);
+        if (!LoadTasks(Interface?.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem)) return false;
+        if (!LoadTask()) return false;
+        _hasInitializedData = true;
+        return true;
+    }
+
+    private static void PublishInterfaceMetadata(string name, string back, string version, string customTitle, string fallback)
+    {
         if ((!string.IsNullOrWhiteSpace(name) && !name.Equals("debug", StringComparison.OrdinalIgnoreCase)) || !string.IsNullOrWhiteSpace(back))
             Instances.RootViewModel.ShowResourceKeyAndFallBack(name, back);
         if (!string.IsNullOrWhiteSpace(version) && !version.Equals("debug", StringComparison.OrdinalIgnoreCase))
@@ -3094,12 +3092,6 @@ public class MaaProcessor
 
         if (!string.IsNullOrWhiteSpace(customTitle) || !string.IsNullOrWhiteSpace(fallback))
             Instances.RootViewModel.ShowCustomTitleAndFallBack(customTitle, fallback);
-
-        if (Interface != null) AppendVersionLog(Interface.Version);
-        if (!LoadTasks(Interface?.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem)) return false;
-        if (!LoadTask()) return false;
-        _hasInitializedData = true;
-        return true;
     }
 
     internal static bool HasPipelineFiles(string resourcePath)
