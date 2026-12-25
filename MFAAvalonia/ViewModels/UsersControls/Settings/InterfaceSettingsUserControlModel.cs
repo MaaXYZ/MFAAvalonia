@@ -77,18 +77,20 @@ public partial class InterfaceSettingsUserControlModel : ViewModelBase
             _subscribedTaskQueue.InterfaceSettingsChanged += OnTaskQueueInterfaceSettingsChanged;
     }
 
+    private int _refreshPending;
+
     public void Refresh()
     {
-        var activeVm = _subscribedTaskQueue ?? Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel;
-        SubscribeToTaskQueue(activeVm);
-
-        var nextSections = BuildSections(activeVm, MaaProcessor.Interface);
+        if (System.Threading.Interlocked.Exchange(ref _refreshPending, 1) != 0) return;
         DispatcherHelper.PostOnMainThread(() =>
         {
-            Sections = nextSections;
-            HasInterfaceSettings = nextSections.Count > 0;
+            System.Threading.Interlocked.Exchange(ref _refreshPending, 0);
+            var activeVm = Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel;
+            SubscribeToTaskQueue(activeVm);
+            Sections = BuildSections(activeVm, MaaProcessor.Interface);
+            HasInterfaceSettings = Sections.Count > 0;
             SectionsChanged?.Invoke();
-        });
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     public static IReadOnlyList<InterfaceSettingSection> BuildSections(

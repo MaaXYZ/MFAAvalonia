@@ -62,7 +62,7 @@ public partial class StartSettingsUserControlModel : ViewModelBase
         SubscribeToTaskQueueViewModel(Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel);
         RebuildAfterTaskList();
         RemoveLegacyGlobalEmulatorConfiguration();
-        RefreshGlobalStartInstances();
+        if (GlobalStartEnabled) RefreshGlobalStartInstances();
         LoadExtraLaunchEntries();
     }
 
@@ -179,6 +179,14 @@ public partial class StartSettingsUserControlModel : ViewModelBase
     private void QuickSettings()
     {
         Instances.DialogManager.CreateDialog().WithTitle("EmulatorMultiInstanceEditor").WithViewModel(dialog => new MultiInstanceEditorDialogViewModel(dialog)).Dismiss().ByClickingBackground().TryShow();
+    }
+
+    internal void RefreshGlobalStartRosterIfChanged()
+    {
+        if (!GlobalStartEnabled) return;
+        var roster = MaaProcessorManager.Instance.GetAllInstanceIdsAndNames();
+        if (!roster.SequenceEqual(GlobalStartInstanceEntries.Select(entry => (entry.InstanceId, entry.InstanceName))))
+            RefreshGlobalStartInstances();
     }
 
     [RelayCommand]

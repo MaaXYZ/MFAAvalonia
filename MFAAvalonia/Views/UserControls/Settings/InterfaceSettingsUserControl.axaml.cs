@@ -25,7 +25,6 @@ public partial class InterfaceSettingsUserControl : UserControl
 
         AttachedToVisualTree += OnAttachedToVisualTree;
         DetachedFromVisualTree += OnDetachedFromVisualTree;
-        RebuildSections();
     }
 
     private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
@@ -42,7 +41,7 @@ public partial class InterfaceSettingsUserControl : UserControl
 
     private void OnSectionsChanged()
     {
-        DispatcherHelper.PostOnMainThread(RebuildSections);
+        RebuildSections();
     }
 
     private void RebuildSections()

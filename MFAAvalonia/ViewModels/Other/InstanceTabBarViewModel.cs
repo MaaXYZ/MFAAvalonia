@@ -872,7 +872,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             processor.InstanceId,
             MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId));
         RefreshInstancePresets();
-        Instances.ReloadConfigurationForSwitch(false);
+        Instances.RefreshSelectedInstanceSettings();
         MaaProcessorManager.Instance.PersistCurrentSelection();
         SaveLastActive();
         LoggerHelper.Info("实例切换完成");
