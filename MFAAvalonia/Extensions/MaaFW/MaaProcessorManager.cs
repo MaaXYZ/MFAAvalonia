@@ -938,13 +938,10 @@ public sealed class MaaProcessorManager
                         _instanceOrder.Add(instanceId);
                         _instancePresetIndexes[instanceId] = i; // 记录 preset 索引
 
-                        // 创建实例对象
-                        var processor = CreateInstanceInternal(instanceId, setCurrent: false);
-                        
-                        // 保存实例名称到配置文件
-                        processor.InstanceConfiguration.SetValue(ConfigurationKeys.InstanceName, instanceName);
-                        ApplyPresetSettings(processor, preset, i);
-                        // 先应用 preset，再写入专属配置，避免 preset 命令覆盖模板设置。
+                        // Register the preset without creating a queue, timers or live view before first paint.
+                        var settings = BuildPresetSettings(preset, i);
+                        settings.TryAdd(ConfigurationKeys.InstanceName, instanceName);
+                        new InstanceConfiguration(instanceId).SetValues(settings);
 
                         LoggerHelper.Info($"[初始化] 基于 preset '{preset.Name}' 创建实例 {instanceId} (显示名称: {instanceName})");
                     }
@@ -1176,7 +1173,7 @@ public sealed class MaaProcessorManager
         return instanceIds;
     }
 
-    private static void ApplyPresetSettings(MaaProcessor processor, MaaInterface.MaaInterfacePreset? preset, int presetIndex = -1)
+    private static Dictionary<string, object> BuildPresetSettings(MaaInterface.MaaInterfacePreset? preset, int presetIndex)
     {
         var settings = new Dictionary<string, object>();
         foreach (var value in ConfigurationManager.GetTemplateSettings())
@@ -1197,6 +1194,12 @@ public sealed class MaaProcessorManager
                      || BackgroundDefaults.IsMetadataKey(key)).ToArray())
             settings.Remove(key);
 
+        return settings;
+    }
+
+    private static void ApplyPresetSettings(MaaProcessor processor, MaaInterface.MaaInterfacePreset? preset, int presetIndex)
+    {
+        var settings = BuildPresetSettings(preset, presetIndex);
         if (settings.Count == 0)
         {
             LoggerHelper.Info($"[初始化] preset '{preset?.Name}' 未找到专属配置");
