@@ -14,22 +14,22 @@
   </ItemGroup>
   <!-- Exercise configuration snapshots without loading Avalonia or native controllers. -->
   <ItemGroup>
-    <Compile Include="../MFAAvalonia/Helper/GitHubAssetPriority.cs" Link="GitHubAssetPriority.cs" />
+    <Compile Include="../MFAAvalonia/Helper/Updates/GitHubAssetPriority.cs" Link="Updates/GitHubAssetPriority.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaProcessorConfig.cs" Link="MaaProcessorConfig.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AdbDeviceWire.cs" Link="AdbDeviceWire.cs" />
     <Compile Include="../MFAAvalonia/Helper/ContentResolver.cs" Link="ContentResolver.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaControllerScreenshotOptions.cs" Link="MaaControllerScreenshotOptions.cs" />
-    <Compile Include="../MFAAvalonia/Extensions/MaaFW/QueueHold.cs" Link="QueueHold.cs" />
-    <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskRunGate.cs" Link="TaskRunGate.cs" />
-    <Compile Include="../MFAAvalonia/Extensions/MaaFW/MainTaskerSession.cs" Link="MainTaskerSession.cs" />
-    <Compile Include="../MFAAvalonia/Extensions/MaaFW/ScreenshotSession.cs" Link="ScreenshotSession.cs" />
-    <Compile Include="../MFAAvalonia/Extensions/MaaFW/AgentSession.cs" Link="AgentSession.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskQueue/QueueHold.cs" Link="TaskQueue/QueueHold.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskQueue/TaskRunGate.cs" Link="TaskQueue/TaskRunGate.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/Sessions/MainTaskerSession.cs" Link="Sessions/MainTaskerSession.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/Sessions/ScreenshotSession.cs" Link="Sessions/ScreenshotSession.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/Sessions/AgentSession.cs" Link="Sessions/AgentSession.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/SingleFlight.cs" Link="SingleFlight.cs" />
-    <Compile Include="../MFAAvalonia/Helper/FileLogExporter.Archive.cs" Link="FileLogExporter.Archive.cs" />
-    <Compile Include="../MFAAvalonia/Helper/DownloadStreamCopier.cs" Link="DownloadStreamCopier.cs" />
-    <Compile Include="../MFAAvalonia/Helper/ExternalNotificationMessageBuilder.cs" Link="ExternalNotificationMessageBuilder.cs" />
+    <Compile Include="../MFAAvalonia/Helper/Logging/FileLogExporter.Archive.cs" Link="Logging/FileLogExporter.Archive.cs" />
+    <Compile Include="../MFAAvalonia/Helper/Updates/DownloadStreamCopier.cs" Link="Updates/DownloadStreamCopier.cs" />
+    <Compile Include="../MFAAvalonia/Helper/Notifications/ExternalNotificationMessageBuilder.cs" Link="Notifications/ExternalNotificationMessageBuilder.cs" />
     <Compile Include="../MFAAvalonia/Helper/TaskManager.cs" Link="TaskManager.cs" />
-    <Compile Include="../MFAAvalonia/Helper/UiLogLevel.cs" Link="UiLogLevel.cs" />
+    <Compile Include="../MFAAvalonia/Helper/Logging/UiLogLevel.cs" Link="Logging/UiLogLevel.cs" />
     <Compile Include="../MFAAvalonia/ViewModels/Other/InstanceTabGrouping.cs" Link="InstanceTabGrouping.cs" />
   </ItemGroup>
 </Project>
