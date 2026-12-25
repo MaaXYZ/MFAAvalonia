@@ -61,6 +61,27 @@ public partial class TaskQueueView : UserControl
         DataContextChanged += OnDataContextChanged;
     }
 
+    private bool _resumeOptions;
+
+    internal void SetPageActive(bool active)
+    {
+        PreviewSurface.SetPageActive(active);
+        foreach (var panel in CommonPanelCache.Values.Concat(AdvancedPanelCache.Values).OfType<IncrementalOptionPanel>())
+            panel.SetPageActive(active);
+        if (!active || !IsLoaded) return;
+        RequestSelectionRefresh();
+        ResumeOptionsIfNeeded();
+    }
+
+    private void ResumeOptionsIfNeeded()
+    {
+        if (!_resumeOptions || !IsVisible) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_resumeOptions) ReopenActiveTaskPanel();
+        }, DispatcherPriority.Background);
+    }
+
     private void LiveFrame_OnDoubleTapped(object? sender, TappedEventArgs e)
     {
         LiveViewCard.ToggleMaximized();
@@ -120,7 +141,7 @@ public partial class TaskQueueView : UserControl
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        UpdateViewModelSubscription(DataContext as TaskQueueViewModel);
+        if (IsLoaded) UpdateViewModelSubscription(DataContext as TaskQueueViewModel);
         ApplyLiveViewCardState();
         UpdateTopToolbarLayout();
     }
@@ -183,7 +204,7 @@ public partial class TaskQueueView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             _selectionRefreshPending = false;
-            if (IsLoaded) ClearUnsupportedSelection();
+            if (IsLoaded && IsVisible) ClearUnsupportedSelection();
         }, DispatcherPriority.Background);
     }
 
@@ -202,8 +223,8 @@ public partial class TaskQueueView : UserControl
                 ?? vm.TaskItemViewModels.FirstOrDefault(item => item.IsTaskSupported);
             if (initialItem != null)
             {
+                // SelectionChanged already requests the panel, even if EnableSetting was true.
                 TaskListBox.SelectedItem = initialItem;
-                initialItem.EnableSetting = true;
             }
             return;
         }
@@ -219,11 +240,6 @@ public partial class TaskQueueView : UserControl
             .FirstOrDefault(item => item.IsTaskSupported);
 
         TaskListBox.SelectedItem = fallbackItem;
-
-        if (fallbackItem != null)
-        {
-            fallbackItem.EnableSetting = true;
-        }
     }
 
     private void UpdateTaskItemContainerVisibility()
@@ -2446,6 +2462,12 @@ public partial class TaskQueueView : UserControl
 
     private void ReopenActiveTaskPanel()
     {
+        if (!IsLoaded || !IsVisible)
+        {
+            _resumeOptions = true;
+            return;
+        }
+        _resumeOptions = false;
         if (DataContext is not TaskQueueViewModel vm)
         {
             return;
@@ -2482,6 +2504,7 @@ public partial class TaskQueueView : UserControl
         LanguageHelper.LanguageChanged += OnLanguageChanged;
 
         UpdateViewModelSubscription(DataContext as TaskQueueViewModel);
+        ResumeOptionsIfNeeded();
         ApplyLiveViewCardState();
     }
 
@@ -2497,6 +2520,12 @@ public partial class TaskQueueView : UserControl
 
     private void OnSetOptionRequested(DragItemViewModel item, bool value)
     {
+        if (!IsVisible)
+        {
+            _resumeOptions = true;
+            return;
+        }
+        _resumeOptions = false;
         SetOption(item, value);
     }
 
@@ -2504,6 +2533,7 @@ public partial class TaskQueueView : UserControl
     private void OnUnloaded(object? sender, RoutedEventArgs e)
     {
         TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
+        LanguageHelper.LanguageChanged -= OnLanguageChanged;
 
         UpdateViewModelSubscription(null);
     }
@@ -2566,8 +2596,4 @@ public partial class TaskQueueView : UserControl
         }
     }
 
-    ~TaskQueueView()
-    {
-        LanguageHelper.LanguageChanged -= OnLanguageChanged;
-    }
 }

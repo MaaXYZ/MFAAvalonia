@@ -23,6 +23,14 @@ public sealed class LiveFrameSurface : Control
     }
 
     private LiveFrameStream? _active;
+    private bool _pageActive = true;
+
+    internal void SetPageActive(bool active)
+    {
+        if (_pageActive == active) return;
+        _pageActive = active;
+        if (_window != null) Subscribe(active ? Stream : null);
+    }
     private TopLevel? _window;
     private bool _requested;
     private readonly DispatcherTimer _freshness = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -55,7 +63,7 @@ public sealed class LiveFrameSurface : Control
     {
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this);
-        Subscribe(Stream);
+        if (_pageActive) Subscribe(Stream);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -69,7 +77,7 @@ public sealed class LiveFrameSurface : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == StreamProperty && _window != null) Subscribe(Stream);
+        if (change.Property == StreamProperty && _pageActive && _window != null) Subscribe(Stream);
     }
 
     private void Subscribe(LiveFrameStream? stream)

@@ -26,7 +26,11 @@ public partial class OptionControlsTests
         host.Children.Remove(panel);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(4, panel.Children.Count);
+        panel.SetPageActive(false);
         host.Children.Add(panel);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(4, panel.Children.Count);
+        panel.SetPageActive(true);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(Enumerable.Range(0, 16), panel.Children.Select(row => (int)row.Tag!));
     });

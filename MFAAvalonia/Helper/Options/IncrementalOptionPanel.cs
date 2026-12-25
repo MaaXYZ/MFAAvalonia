@@ -13,6 +13,13 @@ internal sealed class IncrementalOptionPanel : StackPanel
     private const int BatchSize = 4;
     private readonly Queue<Action> _remaining = new();
     private bool _posted;
+    private bool _pageActive = true;
+
+    internal void SetPageActive(bool active)
+    {
+        _pageActive = active;
+        if (active) Schedule();
+    }
 
     public IncrementalOptionPanel() => Loaded += (_, _) => Schedule();
 
@@ -35,7 +42,7 @@ internal sealed class IncrementalOptionPanel : StackPanel
 
     private void Schedule()
     {
-        if (_posted || !IsLoaded || !IsVisible || _remaining.Count == 0) return;
+        if (!_pageActive || _posted || !IsLoaded || !IsVisible || _remaining.Count == 0) return;
         _posted = true;
         Dispatcher.UIThread.Post(BuildBatch, DispatcherPriority.Background);
     }
@@ -44,7 +51,7 @@ internal sealed class IncrementalOptionPanel : StackPanel
     {
         _posted = false;
         var start = Stopwatch.GetTimestamp();
-        for (var i = 0; i < BatchSize && IsLoaded && IsVisible && _remaining.TryDequeue(out var build); i++)
+        for (var i = 0; i < BatchSize && _pageActive && IsLoaded && IsVisible && _remaining.TryDequeue(out var build); i++)
         {
             build();
             if (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 4) break;

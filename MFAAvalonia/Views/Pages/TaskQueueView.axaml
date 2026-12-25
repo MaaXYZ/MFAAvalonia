@@ -992,7 +992,7 @@
                     <Border x:Name="LiveViewFrame" CornerRadius="{DynamicResource DashboardControlRadius}" ClipToBounds="True"
                             Background="{DynamicResource SukiCardBackground}" BorderBrush="{DynamicResource SukiControlBorderBrush}" BorderThickness="1">
                         <Grid>
-                            <controls:LiveFrameSurface Stream="{Binding LiveFrames}" IsVisible="{Binding IsLiveViewVisible}"
+                            <controls:LiveFrameSurface x:Name="PreviewSurface" Stream="{Binding LiveFrames}" IsVisible="{Binding IsLiveViewVisible}"
                                                        DoubleTapped="LiveFrame_OnDoubleTapped" />
                             <StackPanel Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveViewVisible}">
                                 <avalonia1:FluentIcon Icon="Desktop" IconSize="Size24" HorizontalAlignment="Center" Foreground="{DynamicResource SukiLowText}" />
