@@ -130,6 +130,7 @@ public partial class TaskQueueView : UserControl
 
     private void UpdateViewModelSubscription(TaskQueueViewModel? newVm)
     {
+        if (ReferenceEquals(_subscribedViewModel, newVm)) return;
         if (_subscribedViewModel != null)
         {
             _subscribedViewModel.PropertyChanged -= OnTaskQueueViewModelPropertyChanged;
@@ -147,14 +148,13 @@ public partial class TaskQueueView : UserControl
             _subscribedViewModel.SetOptionRequested += OnSetOptionRequested;
             _subscribedTaskItems = _subscribedViewModel.TaskItemViewModels;
             _subscribedTaskItems.CollectionChanged += OnTaskItemsCollectionChanged;
-            Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
-            Dispatcher.UIThread.Post(ApplyLiveViewCardState, DispatcherPriority.Background);
+            RequestSelectionRefresh();
         }
     }
 
     private void OnTaskItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
+        RequestSelectionRefresh();
     }
 
     #region UI
@@ -166,12 +166,25 @@ public partial class TaskQueueView : UserControl
             if (!itemViewModel.IsTaskSupported)
             {
                 itemViewModel.EnableSetting = false;
-                Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
+                RequestSelectionRefresh();
                 return;
             }
 
             itemViewModel.EnableSetting = true;
         }
+    }
+
+    private bool _selectionRefreshPending;
+
+    private void RequestSelectionRefresh()
+    {
+        if (_selectionRefreshPending) return;
+        _selectionRefreshPending = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _selectionRefreshPending = false;
+            if (IsLoaded) ClearUnsupportedSelection();
+        }, DispatcherPriority.Background);
     }
 
     private void ClearUnsupportedSelection()
@@ -225,7 +238,7 @@ public partial class TaskQueueView : UserControl
         QueueEmptyState.IsVisible = empty;
         Grid.SetRowSpan(TaskListBox, empty ? 1 : 2);
 
-        foreach (var container in TaskListBox.GetVisualDescendants().OfType<ListBoxItem>())
+        foreach (var container in TaskListBox.GetRealizedContainers().OfType<ListBoxItem>())
         {
             container.IsVisible = container.DataContext is not DragItemViewModel item || item.IsTaskVisible;
         }
@@ -2389,7 +2402,7 @@ public partial class TaskQueueView : UserControl
             if (_subscribedTaskItems != null)
                 _subscribedTaskItems.CollectionChanged += OnTaskItemsCollectionChanged;
             ClearOptionPanelCaches();
-            Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
+            RequestSelectionRefresh();
             Dispatcher.UIThread.Post(ReopenActiveTaskPanel, DispatcherPriority.Background);
         }
         if (e.PropertyName == nameof(TaskQueueViewModel.EnableLiveView))
@@ -2405,7 +2418,7 @@ public partial class TaskQueueView : UserControl
         {
             // 控制器类型变化时，清空选项面板缓存，确保重新生成时应用新的过滤条件
             ClearOptionPanelCaches();
-            Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
+            RequestSelectionRefresh();
             Dispatcher.UIThread.Post(ReopenActiveTaskPanel, DispatcherPriority.Background);
         }
 
@@ -2413,7 +2426,7 @@ public partial class TaskQueueView : UserControl
         {
             // 资源变化时，清空选项面板缓存，确保重新生成时应用新的过滤条件
             ClearOptionPanelCaches();
-            Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
+            RequestSelectionRefresh();
             Dispatcher.UIThread.Post(ReopenActiveTaskPanel, DispatcherPriority.Background);
         }
     }
@@ -2462,8 +2475,8 @@ public partial class TaskQueueView : UserControl
     private void OnLoaded(object? sender, RoutedEventArgs e)
     {
         TopToolbar.SizeChanged += OnTopToolbarSizeChanged;
-        Dispatcher.UIThread.Post(() => UpdateTopToolbarLayout(true), DispatcherPriority.Render);
-        Dispatcher.UIThread.Post(ClearUnsupportedSelection, DispatcherPriority.Background);
+        UpdateTopToolbarLayout();
+        RequestSelectionRefresh();
 
         LanguageHelper.LanguageChanged -= OnLanguageChanged;
         LanguageHelper.LanguageChanged += OnLanguageChanged;
