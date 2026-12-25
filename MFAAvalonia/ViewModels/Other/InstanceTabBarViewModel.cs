@@ -47,7 +47,24 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     public bool ShowRecentClosedSection => HasRecentClosedItems && IsRecentClosedExpanded;
 
     private bool _isReloading;
-    private bool _switchRefreshPending;
+    private readonly SwitchRefreshQueue _switchRefresh = new();
+
+    internal sealed class SwitchRefreshQueue
+    {
+        public bool Pending { get; private set; }
+
+        public void Request(Action refresh)
+        {
+            if (Pending) return;
+            Pending = true;
+            DispatcherHelper.PostOnMainThread(() =>
+            {
+                Pending = false;
+                refresh();
+            }, Avalonia.Threading.DispatcherPriority.Background);
+        }
+    }
+
     private readonly HashSet<string> _closingInstanceIds = new(StringComparer.Ordinal);
     /// <summary>正在增删可见标签（>0 时 <see cref="OnActiveTabChanged"/> 先不处理，等增删完按净变化处理一次）。</summary>
     private int _batchingVisibleTabs;
@@ -798,7 +815,6 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         if (newValue is not null && !_isReloading && Tabs.Contains(newValue))
         {
             _lastActiveByGroup[GroupOf(newValue)] = newValue.InstanceId;
-            SaveLastActive();
             EnsureActiveTabVisible();
             if (!ReferenceEquals(_activeTab, newValue))
             {
@@ -823,120 +839,48 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             return;
         }
 
-        if (newValue != null)
+        newValue.IsActive = true;
+        if (_isReloading) return;
+
+        var processor = newValue.Processor;
+        var manager = MaaProcessorManager.Instance;
+        if (manager.Current == processor)
         {
-            newValue.IsActive = true;
-            // 排序期间 Tabs.Move 可能导致 SelectedItem 变化触发此回调，跳过副作用
-            if (_isReloading) return;
-            RefreshInstancePresets();
-            if (MaaProcessorManager.Instance.Current != newValue.Processor)
+            Instances.SyncConnectSettingsForCurrentInstance();
+            if (!_switchRefresh.Pending)
             {
-                SwitchToInstance(newValue.Processor);
+                SaveLastActive();
+                RefreshInstancePresets();
             }
-            else
-            {
-                SyncConnectSettingsForCurrentInstance();
-            }
+            return;
         }
+
+        // Task edits commit at the edit site. Re-saving here would serialize the entire
+        // outgoing queue, including shared resource options, even on a read-only visit.
+        if (!manager.SwitchCurrent(processor.InstanceId, persist: false)) return;
+        Instances.SyncConnectSettingsForCurrentInstance();
+        _switchRefresh.Request(RefreshActiveInstance);
     }
-    private void SwitchToInstance(MaaProcessor processor)
+
+    private void RefreshActiveInstance()
     {
+        var tab = ActiveTab;
+        if (tab == null || tab.Processor != MaaProcessorManager.Instance.Current) return;
+        var processor = tab.Processor;
         using var _ = BeginInstanceLogScope(
             "SwitchInstance",
             processor.InstanceId,
             MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId));
-        // 切换前保存当前实例的任务状态。走统一提交：排除选项行、校验并剔除等于默认的值，
-        // 直接写 TaskItems 会把选项行写成 null，下次读取整队失败。
-        MaaProcessorManager.Instance.Current?.ViewModel?.TrySaveTaskItems();
+        RefreshInstancePresets();
+        Instances.ReloadConfigurationForSwitch(false);
+        MaaProcessorManager.Instance.PersistCurrentSelection();
+        SaveLastActive();
+        LoggerHelper.Info("实例切换完成");
 
-        if (MaaProcessorManager.Instance.SwitchCurrent(processor.InstanceId))
-        {
-            LoggerHelper.Info("实例切换完成");
-            // ReloadConfigurationForSwitch(false) 会刷新实例级配置（ConnectSettings 等），无需重复调用 SyncConnectSettingsForCurrentInstance
-            Instances.ReloadConfigurationForSwitch(false);
-            // Coalesce rapid selections and let the new page render before refreshing its resources.
-            if (_switchRefreshPending) return;
-            _switchRefreshPending = true;
-            DispatcherHelper.PostOnMainThread(() =>
-            {
-                _switchRefreshPending = false;
-                var tab = ActiveTab;
-                if (tab == null || tab.Processor != MaaProcessorManager.Instance.Current) return;
-                var taskViewModel = tab.TaskQueueViewModel;
-                if (taskViewModel == null || taskViewModel.IsRunning) return;
-
-                taskViewModel.InitializeControllerOptions();
-                taskViewModel.UpdateResourcesForController(taskViewModel.CurrentResource);
-            }, Avalonia.Threading.DispatcherPriority.Background);
-        }
-    }
-
-    /// <summary>
-    /// 同步更新连接设置 ViewModel，使其反映当前实例的配置。
-    /// 使用 IsSyncing 标志跳过所有副作用（SetTasker、写回配置），仅做纯内存属性赋值。
-    /// </summary>
-    private static void SyncConnectSettingsForCurrentInstance()
-    {
-        if (!Instances.IsResolved<ConnectSettingsUserControlModel>())
-            return;
-
-        var connect = Instances.ConnectSettingsUserControlModel;
-        var config = ConfigurationManager.CurrentInstance;
-
-        connect.IsSyncing = true;
-        try
-        {
-            connect.CurrentControllerType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.CurrentController,
-                MaaControllerTypes.Adb, MaaControllerTypes.None,
-                new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaControllerTypes>());
-            connect.RememberAdb = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.RememberAdb, true);
-            connect.UseFingerprintMatching = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.UseFingerprintMatching, true);
-            connect.AdbControlScreenCapType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.AdbControlScreenCapType,
-                MaaFramework.Binding.AdbScreencapMethods.None,
-                new System.Collections.Generic.List<MaaFramework.Binding.AdbScreencapMethods>
-                {
-                    MaaFramework.Binding.AdbScreencapMethods.All,
-                    MaaFramework.Binding.AdbScreencapMethods.Default
-                }, new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.AdbScreencapMethods>());
-            connect.AdbControlInputType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.AdbControlInputType,
-                MaaFramework.Binding.AdbInputMethods.None,
-                new System.Collections.Generic.List<MaaFramework.Binding.AdbInputMethods>
-                {
-                    MaaFramework.Binding.AdbInputMethods.All,
-                    MaaFramework.Binding.AdbInputMethods.Default
-                }, new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.AdbInputMethods>());
-            connect.Win32ControlScreenCapType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.Win32ControlScreenCapType,
-                MaaFramework.Binding.Win32ScreencapMethods.FramePool, MaaFramework.Binding.Win32ScreencapMethods.None,
-                new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.Win32ScreencapMethods>());
-            connect.Win32ControlMouseType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.Win32ControlMouseType,
-                MaaFramework.Binding.Win32InputMethod.SendMessage, MaaFramework.Binding.Win32InputMethod.None,
-                new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.Win32InputMethod>());
-            connect.Win32ControlKeyboardType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.Win32ControlKeyboardType,
-                MaaFramework.Binding.Win32InputMethod.SendMessage, MaaFramework.Binding.Win32InputMethod.None,
-                new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.Win32InputMethod>());
-            connect.MacOSControlScreenCapType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.MacOSControlScreenCapType,
-                MaaFramework.Binding.MacOSScreencapMethod.ScreenCaptureKit,
-                default(MaaFramework.Binding.MacOSScreencapMethod), new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.MacOSScreencapMethod>());
-            connect.MacOSControlInputType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.MacOSControlInputType,
-                MaaFramework.Binding.MacOSInputMethod.GlobalEvent,
-                default(MaaFramework.Binding.MacOSInputMethod), new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.MacOSInputMethod>());
-            connect.GamepadControlScreenCapType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.GamepadControlScreenCapType,
-                MaaFramework.Binding.Win32ScreencapMethods.FramePool, MaaFramework.Binding.Win32ScreencapMethods.None,
-                new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.Win32ScreencapMethods>());
-            connect.GamepadType = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.GamepadType,
-                MaaFramework.Binding.GamepadType.Xbox360, default(MaaFramework.Binding.GamepadType),
-                new MFAAvalonia.Helper.Converters.UniversalEnumConverter<MaaFramework.Binding.GamepadType>());
-            connect.RetryOnDisconnected = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.RetryOnDisconnected, false);
-            connect.RetryOnDisconnectedWin32 = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.RetryOnDisconnectedWin32, false);
-            connect.AllowAdbRestart = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.AllowAdbRestart, true);
-            connect.AllowAdbHardRestart = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.AllowAdbHardRestart, true);
-            connect.AutoDetectOnConnectionFailed = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.AutoDetectOnConnectionFailed, true);
-            connect.AutoConnectAfterRefresh = config.GetValue(MFAAvalonia.Configuration.ConfigurationKeys.AutoConnectAfterRefresh, true);
-        }
-        finally
-        {
-            connect.IsSyncing = false;
-        }
+        var taskViewModel = tab.TaskQueueViewModel;
+        if (taskViewModel == null || taskViewModel.IsRunning || tab != ActiveTab) return;
+        taskViewModel.InitializeControllerOptions();
+        taskViewModel.UpdateResourcesForController(taskViewModel.CurrentResource);
     }
 
     /// <summary>

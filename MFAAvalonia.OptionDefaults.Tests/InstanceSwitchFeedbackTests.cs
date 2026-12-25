@@ -2,6 +2,7 @@
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Threading;
+using MFAAvalonia.ViewModels.Other;
 using MFAAvalonia.Views.UserControls;
 using System.Threading.Tasks;
 using Xunit;
@@ -10,6 +11,30 @@ namespace MFAAvalonia.OptionDefaults.Tests;
 
 public partial class OptionControlsTests
 {
+    [Fact]
+    public Task RapidSelectionsRefreshOnlyTheLatestTabAfterRender() => Run(() =>
+    {
+        var queue = new InstanceTabBarViewModel.SwitchRefreshQueue();
+        var selected = 0;
+        var refreshed = new System.Collections.Generic.List<int>();
+        void Select(int index)
+        {
+            selected = index;
+            queue.Request(() => refreshed.Add(selected));
+        }
+
+        Select(1);
+        Select(2);
+        Select(0);
+        Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+        Assert.Empty(refreshed);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { 0 }, refreshed);
+        Select(2);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { 0, 2 }, refreshed);
+    });
+
     [Theory]
     [InlineData(1000, 0, 1, 65)]
     [InlineData(1000, 1, 0, -65)]

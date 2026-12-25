@@ -114,7 +114,9 @@ public sealed class MaaProcessorManager
         }
     }
 
-    public bool SwitchCurrent(string instanceId)
+    public bool SwitchCurrent(string instanceId) => SwitchCurrent(instanceId, persist: true);
+
+    internal bool SwitchCurrent(string instanceId, bool persist)
     {
         lock (_lock)
         {
@@ -122,8 +124,7 @@ public sealed class MaaProcessorManager
                 return false;
 
             Current = processor;
-
-            SaveInstanceConfig();
+            if (persist) SaveInstanceConfig();
         }
 
         return true;
