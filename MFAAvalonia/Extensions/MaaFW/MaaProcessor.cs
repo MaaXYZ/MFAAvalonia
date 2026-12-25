@@ -3036,6 +3036,18 @@ public class MaaProcessor
         return OptionParameterMerger.BuildPreTaskOptionJson(Interface, selected, optionNames, controllerName, resourceName);
     }
 
+    private volatile bool _hasInitializedData;
+    private bool _initializingData;
+
+    // Called under the manager lock. Explicit reloads still use InitializeData directly.
+    internal void EnsureDataInitialized()
+    {
+        if (_hasInitializedData || _initializingData) return;
+        _initializingData = true;
+        try { InitializeData(); }
+        finally { _initializingData = false; }
+    }
+
     public bool InitializeData(Collection<DragItemViewModel>? dragItem = null)
     {
         // 如果 Interface 已加载（静态缓存），直接提取元数据，避免重复读取和解析 interface.json
@@ -3085,7 +3097,9 @@ public class MaaProcessor
 
         if (Interface != null) AppendVersionLog(Interface.Version);
         if (!LoadTasks(Interface?.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem)) return false;
-        return LoadTask();
+        if (!LoadTask()) return false;
+        _hasInitializedData = true;
+        return true;
     }
 
     private bool LoadTask()
