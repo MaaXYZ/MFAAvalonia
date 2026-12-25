@@ -3102,93 +3102,51 @@ public class MaaProcessor
         return true;
     }
 
+    internal static bool HasPipelineFiles(string resourcePath)
+    {
+        var pipeline = Path.Combine(resourcePath, "pipeline");
+        if (!Directory.Exists(pipeline)) return false;
+        return Directory.EnumerateFiles(pipeline, "*", SearchOption.AllDirectories).Any(path =>
+            path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase));
+    }
+
     private bool LoadTask()
     {
         try
         {
-            var fileCount = 0;
-            if (ViewModel?.CurrentResources.Count > 0)
-            {
-                if (string.IsNullOrWhiteSpace(ViewModel?.CurrentResource) && !string.IsNullOrWhiteSpace(ViewModel?.CurrentResources[0].Name))
-                    ViewModel!.CurrentResource = ViewModel.CurrentResources[0].Name;
-            }
-            if (ViewModel?.CurrentResources.Any(r => r.Name == ViewModel.CurrentResource) == true)
-            {
-                var resources = ViewModel.CurrentResources.FirstOrDefault(r => r.Name == ViewModel.CurrentResource);
-                // 优先使用 ResolvedPath（运行时路径），如果没有则使用 Path
-                var resourcePaths = resources?.ResolvedPath ?? resources?.Path;
-                if (resourcePaths != null)
-                {
-                    foreach (var resourcePath in resourcePaths)
-                    {
-                        var pipeline = Path.Combine(resourcePath, "pipeline");
-                        if (!Path.Exists(pipeline))
-                            break;
-                        var jsonFiles = Directory.GetFiles(Path.GetFullPath(pipeline), "*.json", SearchOption.AllDirectories);
-                        var jsoncFiles = Directory.GetFiles(Path.GetFullPath(pipeline), "*.jsonc", SearchOption.AllDirectories);
-                        var allFiles = jsonFiles.Concat(jsoncFiles).ToArray();
-                        fileCount = allFiles.Length;
-                        // var taskDictionaryA = new Dictionary<string, MaaNode>();
-                        // foreach (var file in allFiles)
-                        // {
-                        //     if (file.Contains("default_pipeline.json", StringComparison.OrdinalIgnoreCase))
-                        //         continue;
-                        //     var content = File.ReadAllText(file);
-                        //     LoggerHelper.Info($"Loading Pipeline: {file}");
-                        //     try
-                        //     {
-                        //         var taskData = JsonConvert.DeserializeObject<Dictionary<string, MaaNode>>(content);
-                        //         if (taskData == null || taskData.Count == 0)
-                        //             continue;
-                        //         foreach (var task in taskData)
-                        //         {
-                        //             if (!taskDictionaryA.TryAdd(task.Key, task.Value))
-                        //             {
-                        //                 ToastHelper.Error(LangKeys.DuplicateTaskError.ToLocalizationFormatted(false, task.Key));
-                        //                 return false;
-                        //             }
-                        //         }
-                        //     }
-                        //     catch (Exception e)
-                        //     {
-                        //         LoggerHelper.Warning(e);
-                        //     }
-                        // }
+            var vm = ViewModel;
+            if (vm?.CurrentResources.Count > 0 && string.IsNullOrWhiteSpace(vm.CurrentResource)
+                && !string.IsNullOrWhiteSpace(vm.CurrentResources[0].Name))
+                vm.CurrentResource = vm.CurrentResources[0].Name;
 
-                        // taskDictionary = taskDictionary.MergeMaaNodes(taskDictionaryA);
-                    }
-                }
-            }
-            // 优先使用 ResolvedPath（运行时路径），如果没有则使用 Path
-            var currentRes = ViewModel?.CurrentResources.FirstOrDefault(c => c.Name == ViewModel?.CurrentResource);
-            var resourceP = string.IsNullOrWhiteSpace(ViewModel?.CurrentResource)
-                ? ResourceBase
-                : (currentRes?.ResolvedPath?[0] ?? currentRes?.Path?[0]) ?? ResourceBase;
-            var resourcePs = string.IsNullOrWhiteSpace(ViewModel?.CurrentResource)
+            var currentRes = vm?.CurrentResources.FirstOrDefault(c => c.Name == vm.CurrentResource);
+            var resourcePs = string.IsNullOrWhiteSpace(vm?.CurrentResource)
                 ? [ResourceBase]
                 : (currentRes?.ResolvedPath ?? currentRes?.Path);
+            if (resourcePs is not { Count: > 0 }) resourcePs = [ResourceBase];
+            var resourceP = resourcePs[0];
 
-            if (resourcePs is { Count: > 0 })
+            foreach (var rp in resourcePs)
             {
-                foreach (var rp in resourcePs)
-                {
-                    if (string.IsNullOrWhiteSpace(rp))
-                        continue;
+                if (string.IsNullOrWhiteSpace(rp))
+                    continue;
 
-                    try
-                    {
-                        // 验证路径是否有效
-                        var fullPath = Path.GetFullPath(rp);
-                        if (!Directory.Exists(fullPath))
-                            Directory.CreateDirectory(fullPath);
-                    }
-                    catch (Exception ex)
-                    {
-                        LoggerHelper.Warning($"创建资源目录失败：{rp}，原因：{ex.Message}");
-                    }
+                try
+                {
+                    // 验证路径是否有效
+                    var fullPath = Path.GetFullPath(rp);
+                    if (!Directory.Exists(fullPath))
+                        Directory.CreateDirectory(fullPath);
+                }
+                catch (Exception ex)
+                {
+                    LoggerHelper.Warning($"创建资源目录失败：{rp}，原因：{ex.Message}");
                 }
             }
-            if (fileCount == 0)
+
+            // An existing pipeline in any resource root makes a sample unnecessary.
+            if (!resourcePs.Any(path => !string.IsNullOrWhiteSpace(path) && HasPipelineFiles(path)))
             {
                 var pipeline = Path.Combine(resourceP, "pipeline");
                 if (!string.IsNullOrWhiteSpace(pipeline) && !Directory.Exists(pipeline))
@@ -3229,8 +3187,6 @@ public class MaaProcessor
                     }
                 }
             }
-
-            // PopulateTasks(taskDictionary);
 
             return true;
         }
