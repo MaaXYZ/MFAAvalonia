@@ -1297,7 +1297,7 @@ public sealed class MaaProcessorManager
     /// <summary>
     /// 懒加载第二阶段：加载当天有定时任务的实例
     /// </summary>
-    public void LoadScheduledInstances()
+    private void PrioritizeScheduledInstances()
     {
         var timerModel = MFAAvalonia.ViewModels.Other.TimerModel.Instance;
         var scheduledInstanceIds = new HashSet<string>();
@@ -1313,73 +1313,38 @@ public sealed class MaaProcessorManager
             }
         }
 
+        if (scheduledInstanceIds.Count == 0) return;
         lock (_lock)
         {
-            var loaded = new List<string>();
-            foreach (var id in _pendingInstanceIds)
-            {
-                if (scheduledInstanceIds.Contains(id))
-                {
-                    WarmupConnectionSelection(LoadSingleInstance(id));
-                    loaded.Add(id);
-                }
-            }
-
-            foreach (var id in loaded)
-                _pendingInstanceIds.Remove(id);
+            var ordered = _pendingInstanceIds.OrderByDescending(scheduledInstanceIds.Contains).ToList();
+            _pendingInstanceIds.Clear();
+            _pendingInstanceIds.AddRange(ordered);
         }
     }
 
-    /// 懒加载第三阶段：逐个加载剩余实例
-    /// </summary>
-    public async Task LoadRemainingInstancesAsync()
+    private void LoadNextInstance()
     {
-        // 获取 preset 列表用于自动应用（如果是基于 preset 创建的初始实例）
-        var presets = MaaProcessor.Interface?.Preset;
-
-        while (true)
+        MaaProcessor processor;
+        int presetIndex;
+        lock (_lock)
         {
-            string? nextId = null;
-            int presetIndex = -1;
-            MaaProcessor? processor = null;
-
-            lock (_lock)
-            {
-                if (_pendingInstanceIds.Count == 0)
-                {
-                    return;
-                }
-
-                nextId = _pendingInstanceIds[0];
-                _pendingInstanceIds.RemoveAt(0);
-
-                processor = LoadSingleInstance(nextId);
-
-                // 检查是否有对应的 preset 索引
-                if (_instancePresetIndexes.TryGetValue(nextId, out var idx))
-                {
-                    presetIndex = idx;
-                }
-            }
-
-            // 如果实例有对应的 preset，应用它
-            if (presetIndex >= 0 && presets is { Count: > 0 } && presetIndex < presets.Count && processor?.ViewModel != null)
-            {
-                var preset = presets[presetIndex];
-                DispatcherHelper.PostOnMainThread(() =>
-                {
-                    processor.ViewModel.ApplyPresetCommand.Execute(preset);
-                    ApplyPresetSettings(processor, preset, presetIndex);
-                });
-            }
-
-            WarmupConnectionSelection(processor);
-
-            // 每加载一个实例后等待0.5秒，缓慢加载避免卡UI
-            await Task.Delay(500);
+            // A user action may already have loaded the next instance while we yielded.
+            if (_pendingInstanceIds.Count == 0) return;
+            var id = _pendingInstanceIds[0];
+            _pendingInstanceIds.RemoveAt(0);
+            processor = LoadSingleInstance(id);
+            presetIndex = _instancePresetIndexes.GetValueOrDefault(id, -1);
         }
-    }
 
+        var presets = MaaProcessor.Interface?.Preset;
+        if (presetIndex >= 0 && presets != null && presetIndex < presets.Count && processor.ViewModel is { } vm)
+        {
+            var preset = presets[presetIndex];
+            vm.ApplyPresetCommand.Execute(preset);
+            ApplyPresetSettings(processor, preset, presetIndex);
+        }
+        WarmupConnectionSelection(processor);
+    }
 
     /// <summary>
     /// 检查实例是否已加载
@@ -1443,15 +1408,17 @@ public sealed class MaaProcessorManager
     {
         try
         {
-            // 阶段2：加载当天有定时任务的实例
-            LoadScheduledInstances();
-            LoggerHelper.Info("[懒加载] 已加载当天有定时任务的实例");
-
-            // 让UI有时间响应
-            await System.Threading.Tasks.Task.Delay(100);
-
-            // 阶段3：逐个加载剩余实例
-            await LoadRemainingInstancesAsync();
+            PrioritizeScheduledInstances();
+            while (true)
+            {
+                lock (_lock)
+                {
+                    if (_pendingInstanceIds.Count == 0) break;
+                }
+                // Keep UI-bound initialization on the dispatcher, below input and rendering.
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(LoadNextInstance,
+                    Avalonia.Threading.DispatcherPriority.Background);
+            }
             LoggerHelper.Info("[懒加载] 所有实例加载完成");
         }
         catch (Exception ex)

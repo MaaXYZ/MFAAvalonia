@@ -86,12 +86,6 @@ public partial class RootView : SukiWindow
             LoggerHelper.Info("界面初始化开始");
             _ = InitializeAfterLoadedAsync();
         };
-        if (AppRuntime.IsNewInstance)
-        {
-            MaaProcessorManager.Instance.LoadInstanceConfig();
-            // 启动懒加载（LoadInstanceConfig 已加载 ActiveTab 实例）
-            _ = MaaProcessorManager.Instance.StartLazyLoadingAsync();
-        }
     }
 
 
@@ -243,11 +237,19 @@ public partial class RootView : SukiWindow
         {
             if (AppRuntime.IsNewInstance)
             {
-                var autoRun = AppRuntime.IsAutoStart
-                    || (!Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))
-                        && (GlobalConfiguration.GetValue(ConfigurationKeys.GlobalStartEnabled, bool.FalseString) == bool.TrueString
-                            || ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None")
-                                .Contains("Startup", StringComparison.OrdinalIgnoreCase)));
+                var settings = GlobalConfiguration.ReadSnapshot();
+                var allowStartup = !Convert.ToBoolean(settings[ConfigurationKeys.NoAutoStart]);
+                var globalStart = allowStartup && settings[ConfigurationKeys.GlobalStartEnabled] == bool.TrueString;
+                var autoRun = AppRuntime.IsAutoStart || globalStart
+                    || (allowStartup
+                        && ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None")
+                            .Contains("Startup", StringComparison.OrdinalIgnoreCase));
+
+                // Restore the initial panel independently of the network update check.
+                if (!AppRuntime.IsAutoStart && !globalStart && Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel is { } vm
+                    && !vm.Processor.IsV3)
+                    DispatcherHelper.PostOnMainThread(() => ShowInitialOptions(vm), DispatcherPriority.Loaded);
+
                 await VersionChecker.CheckOnStartupAsync(autoRun);
             }
         }
@@ -394,9 +396,24 @@ public partial class RootView : SukiWindow
 
 
 #pragma warning  disable CS4014 // 由于此调用不会等待，因此在此调用完成之前将会继续执行当前方法。请考虑将 "await" 运算符应用于调用结果。
-    public void LoadUI()
+    private static void ShowInitialOptions(TaskQueueViewModel vm)
     {
-        if (AppRuntime.IsNewInstance)
+        if (vm != Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel || vm.IsRunning
+            || vm.TaskItemViewModels.Any(task => task.EnableSetting)) return;
+
+        var first = vm.TaskItemViewModels.FirstOrDefault(task =>
+            (task.IsResourceOptionItem && task.ResourceItem?.SelectOptions is { Count: > 0 })
+            || task.InterfaceItem?.Advanced is { Count: > 0 }
+            || task.InterfaceItem?.Option is { Count: > 0 }
+            || !string.IsNullOrWhiteSpace(task.InterfaceItem?.Description)
+            || task.InterfaceItem?.Document != null
+            || task.InterfaceItem?.Repeatable == true);
+        if (first != null) first.EnableSetting = true;
+    }
+
+    private static void CleanupExpiredBackups()
+    {
+        try
         {
             foreach (var rfile in Directory.EnumerateFiles(AppPaths.DataRoot, "*.backupMFA", SearchOption.AllDirectories))
             {
@@ -417,6 +434,18 @@ public partial class RootView : SukiWindow
                     LoggerHelper.Error($"文件删除失败：{rfile}", ex);
                 }
             }
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"Backup cleanup skipped: {ex.Message}");
+        }
+    }
+
+    public void LoadUI()
+    {
+        if (AppRuntime.IsNewInstance)
+        {
+            _ = Task.Run(CleanupExpiredBackups);
 
             var vm = Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel;
             if (vm == null) return;
@@ -441,120 +470,86 @@ public partial class RootView : SukiWindow
 
             if (!vm.Processor.IsV3)
             {
-                DispatcherHelper.RunOnMainThread(
-                    (Action)(async () =>
+                DispatcherHelper.PostOnMainThread(async () =>
+                {
+                    if ((MaaProcessor.Interface?.Controller?.Count ?? 0) == 1 || !ConfigurationManager.CurrentInstance.ContainsKey(ConfigurationKeys.CurrentController))
+                        vm.CurrentController = vm.SelectedController?.ControllerType ?? vm.CurrentController;
+                    var beforeTask = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None");
+                    var startupScriptOnly = beforeTask.Equals("StartupScriptOnly", StringComparison.OrdinalIgnoreCase);
+                    var delayFingerprintMatching = beforeTask.Contains("StartupSoftware", StringComparison.OrdinalIgnoreCase);
+                    if (!Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))
+                        && (beforeTask.Contains("Startup", StringComparison.OrdinalIgnoreCase) || startupScriptOnly))
                     {
-                        await Task.Delay(300);
-                        if ((MaaProcessor.Interface?.Controller?.Count ?? 0) == 1 || !ConfigurationManager.CurrentInstance.ContainsKey(ConfigurationKeys.CurrentController))
-                            vm.CurrentController = vm.SelectedController?.ControllerType ?? vm.CurrentController;
-                        var beforeTask = ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None");
-                        var startupScriptOnly = beforeTask.Equals("StartupScriptOnly", StringComparison.OrdinalIgnoreCase);
-                        var delayFingerprintMatching = beforeTask.Contains("StartupSoftware", StringComparison.OrdinalIgnoreCase);
-                        if (!Convert.ToBoolean(GlobalConfiguration.GetValue(ConfigurationKeys.NoAutoStart, bool.FalseString))
-                            && (beforeTask.Contains("Startup", StringComparison.OrdinalIgnoreCase) || startupScriptOnly))
+                        // 只有当不是 StartupScriptOnly 时才启动游戏
+                        if (!startupScriptOnly)
                         {
-                            // 只有当不是 StartupScriptOnly 时才启动游戏
-                            if (!startupScriptOnly)
-                            {
-                                vm.Processor.TaskQueue.Enqueue(new MFATask
-                                {
-                                    Name = "启动前",
-                                    Type = MFATask.MFATaskType.MFA,
-                                    Action = async () => await vm.Processor.WaitSoftware(),
-                                    OwnerViewModel = vm,
-                                });
-                            }
-                            // StartupScriptOnly 或 StartupSoftwareAndScript 时启动脚本 (onlyStart = false)
-                            // StartupSoftware 时只启动游戏不启动脚本 (onlyStart = true)
-                            var controllerType = vm.CurrentController;
-                            if (controllerType == MaaControllerTypes.PlayCover)
-                            {
-                                vm.TryReadPlayCoverConfig();
-                            }
-                            else if (ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.RememberAdb, true) && !delayFingerprintMatching)
-                            {
-                                await Task.Run(() => vm.TryReadAdbDeviceFromConfig(false, false));
-                            }
-                            var onlyStart = beforeTask.Equals("StartupSoftware", StringComparison.OrdinalIgnoreCase);
-                            vm.Processor.Start(onlyStart, checkUpdate: false);
-                        }
-                        else if (vm.CurrentController is not (MaaControllerTypes.Custom or MaaControllerTypes.None)
-                                 && vm.SelectedController?.DeferredBinding != true)
-                        {
-                            var controllerType = vm.CurrentController;
-                            var controllerKey = controllerType switch
-                            {
-                                MaaControllerTypes.Adb => "Emulator",
-                                MaaControllerTypes.Win32 => "Window",
-                                MaaControllerTypes.MacOS => "Window",
-                                MaaControllerTypes.PlayCover => "TabPlayCover",
-                                _ => "Window"
-                            };
-
-                            vm.AddLogByKey("ConnectingTo", (IBrush?)null, true, true, controllerKey);
-
-                            if (controllerType == MaaControllerTypes.PlayCover)
-                            {
-                                vm.TryReadPlayCoverConfig();
-                            }
-                            else
-                            {
-                                vm.TryReadAdbDeviceFromConfig();
-                            }
-
                             vm.Processor.TaskQueue.Enqueue(new MFATask
                             {
-                                Name = "连接检测",
+                                Name = "启动前",
                                 Type = MFATask.MFATaskType.MFA,
-                                Action = async () => await vm.Processor.TestConnecting(),
+                                Action = async () => await vm.Processor.WaitSoftware(),
                                 OwnerViewModel = vm,
                             });
-                            vm.Processor.Start(true, checkUpdate: false);
                         }
-
-                        GlobalConfiguration.SetValue(ConfigurationKeys.NoAutoStart, bool.FalseString);
-
-                        // 重新初始化控制器选项，确保 ControllerOptions 包含正确的控制器列表
-                        // 因为 TaskQueueViewModel.Initialize() 可能在 MaaProcessor.Interface初始化之前被调用
-                        vm.InitializeControllerOptions();
-
-                        // 只有当 SelectedController 不为 null 时才锁定控制器
-                        // Instances.RootViewModel.LockController = (MaaProcessor.Interface?.Controller?.Count ?? 0) == 1
-                        //     && Instances.TaskQueueViewModel.SelectedController != null;
-
-                        ConfigurationManager.Current.SetValue(ConfigurationKeys.EnableEdit, ConfigurationManager.Current.GetValue(ConfigurationKeys.EnableEdit, false));
-                        DragItemViewModel? tempTask = null;
-                        foreach (var task in vm.TaskItemViewModels)
+                        // StartupScriptOnly 或 StartupSoftwareAndScript 时启动脚本 (onlyStart = false)
+                        // StartupSoftware 时只启动游戏不启动脚本 (onlyStart = true)
+                        var controllerType = vm.CurrentController;
+                        if (controllerType == MaaControllerTypes.PlayCover)
                         {
-                            // 优先选择资源选项项
-                            if (task.IsResourceOptionItem && task.ResourceItem?.SelectOptions is { Count: > 0 })
-                            {
-                                tempTask ??= task;
-                            }
-                            else if (task.InterfaceItem?.Advanced is { Count: > 0 }
-                                     || task.InterfaceItem?.Option is { Count: > 0 }
-                                     || !string.IsNullOrWhiteSpace(task.InterfaceItem?.Description)
-                                     || task.InterfaceItem?.Document != null
-                                     || task.InterfaceItem?.Repeatable == true)
-                            {
-                                // 如果还没有找到资源选项项，则选择第一个有配置的普通任务
-                                tempTask ??= task;
-                            }
+                            vm.TryReadPlayCoverConfig();
                         }
-
-                        // 只对最终选中的任务设置 EnableSetting = true，这会触发面板显示
-                        if (tempTask != null)
-                            tempTask.EnableSetting = true;
-
-                        if (!string.IsNullOrWhiteSpace(MaaProcessor.Interface?.Message))
+                        else if (ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.RememberAdb, true) && !delayFingerprintMatching)
                         {
-                            ToastHelper.Info(MaaProcessor.Interface.Message);
+                            await Task.Run(() => vm.TryReadAdbDeviceFromConfig(false, false));
+                        }
+                        var onlyStart = beforeTask.Equals("StartupSoftware", StringComparison.OrdinalIgnoreCase);
+                        vm.Processor.Start(onlyStart, checkUpdate: false);
+                    }
+                    else if (vm.CurrentController is not (MaaControllerTypes.Custom or MaaControllerTypes.None)
+                             && vm.SelectedController?.DeferredBinding != true)
+                    {
+                        var controllerType = vm.CurrentController;
+                        var controllerKey = controllerType switch
+                        {
+                            MaaControllerTypes.Adb => "Emulator",
+                            MaaControllerTypes.Win32 => "Window",
+                            MaaControllerTypes.MacOS => "Window",
+                            MaaControllerTypes.PlayCover => "TabPlayCover",
+                            _ => "Window"
+                        };
+
+                        vm.AddLogByKey("ConnectingTo", (IBrush?)null, true, true, controllerKey);
+
+                        if (controllerType == MaaControllerTypes.PlayCover)
+                        {
+                            vm.TryReadPlayCoverConfig();
+                        }
+                        else
+                        {
+                            vm.TryReadAdbDeviceFromConfig();
                         }
 
-                        await AnnouncementViewModel.SetWelcomeAnnouncementsAsync(
-                            MaaProcessor.Interface?.Welcome,
-                            AppPaths.DataRoot);
-                    }));
+                        vm.Processor.TaskQueue.Enqueue(new MFATask
+                        {
+                            Name = "连接检测",
+                            Type = MFATask.MFATaskType.MFA,
+                            Action = async () => await vm.Processor.TestConnecting(),
+                            OwnerViewModel = vm,
+                        });
+                        vm.Processor.Start(true, checkUpdate: false);
+                    }
+
+                    GlobalConfiguration.SetValue(ConfigurationKeys.NoAutoStart, bool.FalseString);
+
+                    if (!string.IsNullOrWhiteSpace(MaaProcessor.Interface?.Message))
+                    {
+                        ToastHelper.Info(MaaProcessor.Interface.Message);
+                    }
+
+                    await AnnouncementViewModel.SetWelcomeAnnouncementsAsync(
+                        MaaProcessor.Interface?.Welcome,
+                        AppPaths.DataRoot);
+                }, DispatcherPriority.Background);
 
 
                 TaskManager.RunTaskAsync(async () =>

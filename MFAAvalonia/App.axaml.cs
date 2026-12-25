@@ -221,7 +221,6 @@ public partial class App : Application
                     TelemetryService.InitializeFromInterface();
 
                     // 启动懒加载：先加载 ActiveTab，再加载有定时任务的，最后加载其余
-                    _ = MaaProcessorManager.Instance.StartLazyLoadingAsync();
                 }
 
                 DataTemplates.Add(new ViewLocator(views));
@@ -230,7 +229,15 @@ public partial class App : Application
                 var window = views.CreateView<RootViewModel>(Services) as Window;
 
                 desktop.MainWindow = window;
-                if (desktop.MainWindow is { } desktopWindow) desktopWindow.Opened += (_, _) => StartupDiagnostics.WindowOpened();
+                if (window != null) window.Opened += OnMainWindowOpened;
+
+                static void OnMainWindowOpened(object? sender, EventArgs args)
+                {
+                    if (sender is Window opened) opened.Opened -= OnMainWindowOpened;
+                    StartupDiagnostics.WindowOpened();
+                    Dispatcher.UIThread.Post(() => _ = MaaProcessorManager.Instance.StartLazyLoadingAsync(),
+                        DispatcherPriority.Background);
+                }
                 StartupDiagnostics.Stage("等待主窗口显示");
 
                 TrayIconManager.InitializeTrayIcon(this, Instances.RootView, Instances.RootViewModel);
