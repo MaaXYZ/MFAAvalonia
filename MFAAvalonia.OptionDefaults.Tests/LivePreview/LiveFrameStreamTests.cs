@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using MFAAvalonia.Helper;
+using MFAAvalonia.LivePreview;
 using MFAAvalonia.Views.UserControls;
 using System;
 using System.Runtime.InteropServices;
@@ -13,6 +13,29 @@ namespace MFAAvalonia.OptionDefaults.Tests;
 
 public partial class OptionControlsTests
 {
+    [Fact]
+    public Task PreviewDemandFollowsFirstAndLastSurfaceAcrossReattachment() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var stream = new LiveFrameStream();
+        var transitions = new System.Collections.Generic.List<bool>();
+        stream.ConsumersChanged += transitions.Add;
+        var card = new LiveFrameSurface { Stream = stream, IsVisible = false };
+        var fullScreen = new LiveFrameSurface { Stream = stream };
+        context.Show(new Avalonia.Controls.Grid { Children = { card, fullScreen } });
+        card.Stream = null;
+        Assert.True(stream.HasConsumers);
+        Assert.Equal(new[] { true }, transitions);
+        fullScreen.Stream = null;
+        Assert.False(stream.HasConsumers);
+        Assert.Equal(new[] { true, false }, transitions);
+        card.Stream = stream;
+        Assert.Equal(new[] { true, false, true }, transitions);
+        context.Window.Content = null;
+        Assert.False(stream.HasConsumers);
+        Assert.Equal(new[] { true, false, true, false }, transitions);
+    });
+
     [Fact]
     public Task LiveFramesKeepNewestPixelsAndReuseSurfaceUntilResize() => Run(() =>
     {

@@ -6,7 +6,7 @@ using System;
 using System.Buffers;
 using System.Diagnostics;
 
-namespace MFAAvalonia.Helper;
+namespace MFAAvalonia.LivePreview;
 
 /// <summary>
 /// One capture producer, one pending frame and a UI-owned presentation surface.
@@ -23,9 +23,30 @@ public sealed class LiveFrameStream : IDisposable
     private long _fpsStart;
     private int _frames;
 
-    internal event Action? FrameAvailable;
+    internal event Action<bool>? ConsumersChanged;
+    private volatile Action? _frameAvailable;
+
+    // Subscriptions change on the UI thread. Count actual listeners, not visibility:
+    // a surface waiting for its first frame is still hidden.
+    internal event Action? FrameAvailable
+    {
+        add
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            var hadConsumers = HasConsumers;
+            _frameAvailable += value;
+            if (hadConsumers != HasConsumers) ConsumersChanged?.Invoke(HasConsumers);
+        }
+        remove
+        {
+            Dispatcher.UIThread.VerifyAccess();
+            var hadConsumers = HasConsumers;
+            _frameAvailable -= value;
+            if (hadConsumers != HasConsumers) ConsumersChanged?.Invoke(HasConsumers);
+        }
+    }
     internal event Action? Presented;
-    internal bool HasConsumers => FrameAvailable != null;
+    internal bool HasConsumers => _frameAvailable != null;
     internal bool HasPending { get { lock (_gate) return _pending != null; } }
     internal int Generation { get { lock (_gate) return _generation; } }
     internal WriteableBitmap? Bitmap { get; private set; }
@@ -84,7 +105,7 @@ public sealed class LiveFrameStream : IDisposable
 
     private void NotifyFrameAvailable()
     {
-        if (HasPending) FrameAvailable?.Invoke();
+        if (HasPending) _frameAvailable?.Invoke();
     }
 
     // Called from the window frame clock. Multiple views can share the same stream.

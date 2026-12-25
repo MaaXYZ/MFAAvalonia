@@ -808,10 +808,6 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         if (_batchingVisibleTabs > 0)
             return;
 
-        var monitorLiveViewOverrideActive =
-            Instances.TryGetResolved<MonitorViewModel>(out var monitorViewModel)
-            && monitorViewModel.IsLiveViewOverrideActive;
-
         if (newValue is not null && !_isReloading && Tabs.Contains(newValue))
         {
             _lastActiveByGroup[GroupOf(newValue)] = newValue.InstanceId;
@@ -824,12 +820,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             }
         }
 
-        if (oldValue != null)
-        {
-            oldValue.IsActive = false;
-            if (!monitorLiveViewOverrideActive)
-                oldValue.TaskQueueViewModel?.PauseLiveView();
-        }
+        if (oldValue != null) oldValue.IsActive = false;
 
         if (newValue == null)
         {
@@ -848,7 +839,6 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         if (newValue != null)
         {
             newValue.IsActive = true;
-            newValue.TaskQueueViewModel?.ResumeLiveView();
             // 排序期间 Tabs.Move 可能导致 SelectedItem 变化触发此回调，跳过副作用
             if (_isReloading) return;
             RefreshInstancePresets();

@@ -13,9 +13,10 @@ public partial class MonitorView : UserControl
         InitializeComponent();
         if (!Design.IsDesignMode)
         {
-            DataContext = Instances.MonitorViewModel;
-            AttachedToVisualTree += (_, _) => Instances.MonitorViewModel.EnterLiveViewOverride();
-            DetachedFromVisualTree += (_, _) => Instances.MonitorViewModel.LeaveLiveViewOverride();
+            var monitor = Instances.MonitorViewModel;
+            DataContext = monitor;
+            AttachedToVisualTree += (_, _) => monitor.AttachMonitor();
+            DetachedFromVisualTree += (_, _) => monitor.DetachMonitor();
         }
     }
 

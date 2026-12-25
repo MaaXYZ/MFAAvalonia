@@ -5,6 +5,7 @@ using MFAAvalonia.Helper;
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading;
 using Avalonia.Threading;
 
 namespace MFAAvalonia.ViewModels.Pages;
@@ -19,9 +20,9 @@ public partial class MonitorViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<MonitorItemViewModel> Items { get; } = new();
     private readonly DispatcherTimer _timer;
-    private int _liveViewOverrideCount;
-
-    public bool IsLiveViewOverrideActive => _liveViewOverrideCount > 0;
+    private int _attachedViews;
+    private int _refreshPending;
+    private bool _disposed;
 
     [ObservableProperty]
     private int _sortIndex;
@@ -33,7 +34,7 @@ public partial class MonitorViewModel : ViewModelBase, IDisposable
     public double CardHeight => BaseCardHeight * CardScale;
     public string CardScaleText => $"{(int)Math.Round(CardScale * 100)}%";
 
-    partial void OnSortIndexChanged(int value) => ApplySort();
+    partial void OnSortIndexChanged(int value) => SortItems();
     partial void OnCardScaleChanged(double value)
     {
         OnPropertyChanged(nameof(CardWidth));
@@ -43,71 +44,72 @@ public partial class MonitorViewModel : ViewModelBase, IDisposable
 
     public MonitorViewModel()
     {
-        RefreshItems();
-        
         _timer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromSeconds(1.5) 
+            Interval = TimeSpan.FromSeconds(1.5)
         };
         _timer.Tick += (s, e) => UpdateAll();
-        _timer.Start();
-        
+
         MaaProcessor.Processors.CollectionChanged += Processors_CollectionChanged;
+        RefreshItems();
     }
 
     private void Processors_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     {
-       RefreshItems();
+        RefreshItems();
     }
 
     private void RefreshItems()
     {
+        // Multiple collection events can share one snapshot on the UI thread.
+        if (Interlocked.Exchange(ref _refreshPending, 1) != 0)
+            return;
+
         DispatcherHelper.PostOnMainThread(() =>
         {
+            Interlocked.Exchange(ref _refreshPending, 0);
+            if (_disposed) return;
+
             var processors = MaaProcessor.Processors.ToList();
-            
-            var toRemove = Items.Where(i => !processors.Contains(i.Processor)).ToList();
-            foreach(var item in toRemove)
+            var missing = processors.ToHashSet();
+            for (var i = Items.Count - 1; i >= 0; i--)
             {
+                var item = Items[i];
+                if (missing.Remove(item.Processor)) continue;
                 item.Dispose();
-                Items.Remove(item);
+                Items.RemoveAt(i);
             }
 
-            foreach(var p in processors)
+            // Preserve processor order when adding new cards.
+            foreach (var processor in processors)
             {
-                if (!Items.Any(i => i.Processor == p))
-                {
-                    Items.Add(new MonitorItemViewModel(p, this));
-                }
+                if (missing.Remove(processor))
+                    Items.Add(new MonitorItemViewModel(processor, this));
             }
 
-            if (SortIndex != 0)
-                ApplySort();
+            SortItems();
         });
     }
 
-    private void ApplySort()
+    private void SortItems()
     {
-        DispatcherHelper.PostOnMainThread(() =>
+        var sorted = SortIndex switch
         {
-            var sorted = SortIndex switch
-            {
-                1 => Items.OrderByDescending(i => i.IsRunning)
-                    .ThenByDescending(i => i.IsConnected).ToList(),
-                2 => Items.OrderBy(i => i.Name, StringComparer.CurrentCulture).ToList(),
-                3 => Items.OrderBy(i => i.CreatedAt).ToList(),
-                _ => null
-            };
+            1 => Items.OrderByDescending(i => i.IsRunning)
+                .ThenByDescending(i => i.IsConnected).ToList(),
+            2 => Items.OrderBy(i => i.Name, StringComparer.CurrentCulture).ToList(),
+            3 => Items.OrderBy(i => i.CreatedAt).ToList(),
+            _ => null
+        };
 
-            if (sorted == null) return;
+        if (sorted == null) return;
 
-            for (int i = 0; i < sorted.Count; i++)
-            {
-                var oldIndex = Items.IndexOf(sorted[i]);
-                if (oldIndex != i)
-                    Items.Move(oldIndex, i);
-            }
-        });
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            if (ReferenceEquals(Items[i], sorted[i])) continue;
+            var oldIndex = Items.IndexOf(sorted[i]);
+            Items.Move(oldIndex, i);
+        }
     }
 
     private void UpdateAll()
@@ -116,50 +118,18 @@ public partial class MonitorViewModel : ViewModelBase, IDisposable
             item.UpdateInfo();
     }
 
-    public void EnterLiveViewOverride()
+    internal void AttachMonitor()
     {
-        _liveViewOverrideCount++;
-        if (_liveViewOverrideCount != 1)
-            return;
-
-        ResumeAllLiveViews();
-        OnPropertyChanged(nameof(IsLiveViewOverrideActive));
+        if (_disposed || ++_attachedViews != 1) return;
+        UpdateAll();
+        SortItems();
+        _timer.Start();
     }
 
-    public void LeaveLiveViewOverride()
+    internal void DetachMonitor()
     {
-        if (_liveViewOverrideCount <= 0)
-            return;
-
-        _liveViewOverrideCount--;
-        if (_liveViewOverrideCount != 0)
-            return;
-
-        RestoreActiveTabLiveViewOnly();
-        OnPropertyChanged(nameof(IsLiveViewOverrideActive));
-    }
-
-    private static void ResumeAllLiveViews()
-    {
-        foreach (var processor in MaaProcessor.Processors.ToList())
-            processor.ViewModel?.ResumeLiveView();
-    }
-
-    public static void RestoreActiveTabLiveViewOnly()
-    {
-        var activeViewModel = Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel;
-
-        foreach (var processor in MaaProcessor.Processors.ToList())
-        {
-            var viewModel = processor.ViewModel;
-            if (viewModel == null)
-                continue;
-
-            if (ReferenceEquals(viewModel, activeViewModel))
-                viewModel.ResumeLiveView();
-            else
-                viewModel.PauseLiveView();
-        }
+        if (_attachedViews > 0 && --_attachedViews == 0)
+            _timer.Stop();
     }
 
     [RelayCommand]
@@ -178,7 +148,9 @@ public partial class MonitorViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
-        LeaveLiveViewOverride();
+        if (_disposed) return;
+        _disposed = true;
+        _attachedViews = 0;
         _timer.Stop();
         MaaProcessor.Processors.CollectionChanged -= Processors_CollectionChanged;
         foreach(var item in Items) item.Dispose();

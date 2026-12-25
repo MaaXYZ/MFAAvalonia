@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
+using MFAAvalonia.LivePreview;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.Views.UserControls;
 using SukiUI.Controls;
@@ -59,18 +60,13 @@ public partial class MonitorItemViewModel : ViewModelBase
         if (_owner != null)
             _owner.PropertyChanged += OnOwnerPropertyChanged;
         UpdateInfo();
-        TrySubscribeViewModel();
     }
 
     private void OnOwnerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(MonitorViewModel.CardWidth)
-            or nameof(MonitorViewModel.CardHeight)
-            or nameof(MonitorViewModel.CardScale))
-        {
-            OnPropertyChanged(nameof(CardWidth));
-            OnPropertyChanged(nameof(CardHeight));
-        }
+            or nameof(MonitorViewModel.CardHeight))
+            OnPropertyChanged(e.PropertyName);
     }
 
     private void TrySubscribeViewModel()

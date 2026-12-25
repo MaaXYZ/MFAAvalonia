@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using System.Diagnostics;
 using System.Globalization;
 using MFAAvalonia.Helper;
+using MFAAvalonia.LivePreview;
 using System;
 
 namespace MFAAvalonia.Views.UserControls;

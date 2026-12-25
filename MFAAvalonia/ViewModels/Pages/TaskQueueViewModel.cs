@@ -6,11 +6,11 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MaaFramework.Binding;
-using MaaFramework.Binding.Buffers;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
+using MFAAvalonia.LivePreview;
 using MFAAvalonia.Helper.Converters;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.ViewModels.Other;
@@ -68,14 +68,19 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         // 走 else 分支将第一个资源写入配置，覆盖用户已保存的资源选择
         _currentResource = _processorField.InstanceConfiguration.GetValue(ConfigurationKeys.Resource, string.Empty);
         _enableLiveView = _processorField.InstanceConfiguration.GetValue(ConfigurationKeys.EnableLiveView, true);
-        _liveViewRefreshRate = _processorField.InstanceConfiguration.GetValue(ConfigurationKeys.LiveViewRefreshRate, 30.0);
+        _liveViewRefreshRate = LiveViewScheduler.NormalizeRate(
+            _processorField.InstanceConfiguration.GetValue(ConfigurationKeys.LiveViewRefreshRate, 30.0));
 
-        // Initialize LiveView Timer
         LiveFrames.Presented += OnLiveFramePresented;
-        _liveViewTimer = new System.Timers.Timer();
-        _liveViewTimer.Elapsed += OnLiveViewTimerElapsed;
-        UpdateLiveViewTimerInterval();
-        _liveViewTimer.Start();
+        // Android receives frames from the virtual display; never poll its native controller.
+        if (!OperatingSystem.IsAndroid())
+        {
+            var capture = new LiveViewCaptureSession(new MaaLiveViewSource(Processor), LiveFrames,
+                () => IsLiveViewExpanded && EnableLiveView && IsConnected && Volatile.Read(ref _isDisposed) == 0,
+                OnLiveViewNotice);
+            _liveViewScheduler = new LiveViewScheduler(LiveViewRefreshRate, capture.Poll);
+            LiveFrames.ConsumersChanged += _liveViewScheduler.SetEnabled;
+        }
 
         _taskRunElapsedTimer = new DispatcherTimer
         {
@@ -453,7 +458,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (MaaProcessor.Interface != null)
         {
             _savedControllerName = value.Name;
-            Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentControllerName, value.Name ?? string.Empty);
+            if (_isSyncing || (!nameChanged && value.ControllerType == CurrentController))
+                Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentControllerName, value.Name ?? string.Empty);
         }
 
         if (value.ControllerType != CurrentController)
@@ -1314,47 +1320,10 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     #region 日志
 
     /// <summary>
-    /// 日志最大数量限制，超出后自动清理旧日志
-    /// </summary>
-    private const int MaxLogCount = 150;
-
-    /// <summary>
-    /// 每次清理时移除的日志数量
-    /// </summary>
-    private const int LogCleanupBatchSize = 30;
-
-    /// <summary>
     /// 使用 DisposableObservableCollection 自动管理 LogItemViewModel 的生命周期
     /// 当元素被移除或集合被清空时，会自动调用 Dispose() 释放事件订阅
     /// </summary>
     public DisposableObservableCollection<LogItemViewModel> LogItemViewModels => Processor.LogItemViewModels;
-
-    /// <summary>
-    /// 清理超出限制的旧日志，防止内存泄漏
-    /// DisposableObservableCollection 会自动调用被移除元素的 Dispose()
-    /// </summary>
-    private void TrimExcessLogs()
-    {
-        if (LogItemViewModels.Count <= MaxLogCount) return;
-
-        // 计算需要移除的数量
-        var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
-
-        // 使用 RemoveRange 批量移除，DisposableObservableCollection 会自动 Dispose
-        LogItemViewModels.RemoveRange(0, removeCount);
-
-        // 清理字体缓存，释放未使用的字体资源
-        // 这可以防止因渲染特殊Unicode字符而加载的大量字体占用内存
-        try
-        {
-            FontService.Instance.ClearFontCache();
-            LoggerHelper.Info("[内存优化] 已清理字体缓存");
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Warning($"清理字体缓存失败: {ex.Message}");
-        }
-    }
 
     public static string FormatFileSize(long size)
     {
@@ -1776,8 +1745,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             Processor.Config.DesktopWindow.Name = window.Name;
             Processor.Config.DesktopWindow.HWnd = window.Handle;
             // 记录 ClassName 和 WindowName，下次启动时优先匹配
-            Processor.InstanceConfiguration.SetValue(ConfigurationKeys.DesktopWindowClassName, window.ClassName);
-            Processor.InstanceConfiguration.SetValue(ConfigurationKeys.DesktopWindowName, window.Name);
+            Processor.InstanceConfiguration.SetValues(new()
+            {
+                [ConfigurationKeys.DesktopWindowClassName] = window.ClassName,
+                [ConfigurationKeys.DesktopWindowName] = window.Name
+            });
             // 正在连接或设备未变更时跳过 SetTasker，避免打断进行中的连接
             if (!Processor.IsConnecting && !isSameWindow)
                 ResetTaskerInBackground();
@@ -1897,8 +1869,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             operation: "ChangeController",
             instanceId: Processor.InstanceId,
             instanceName: InstanceName);
-        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentController, value.ToString());
-        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.CurrentControllerName, _savedControllerName ?? string.Empty);
+        Processor.InstanceConfiguration.SetValues(new()
+        {
+            [ConfigurationKeys.CurrentController] = value.ToString(),
+            [ConfigurationKeys.CurrentControllerName] = _savedControllerName ?? string.Empty
+        });
         if (Instances.IsResolved<ConnectSettingsUserControlModel>())
             Instances.ConnectSettingsUserControlModel.CurrentControllerType = value;
         UpdateResourcesForController(CurrentResource, controllerChanged: true);
@@ -3178,14 +3153,13 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     {
         var instanceConfig = Processor.InstanceConfiguration;
 
-        instanceConfig.SetValue(ConfigurationKeys.CurrentController, CurrentController);
-        instanceConfig.SetValue(ConfigurationKeys.CurrentControllerName, GetCurrentControllerName() ?? string.Empty);
-
-        if (!string.IsNullOrWhiteSpace(CurrentResource))
+        var settings = new Dictionary<string, object>
         {
-            instanceConfig.SetValue(ConfigurationKeys.Resource, CurrentResource);
-        }
-
+            [ConfigurationKeys.CurrentController] = CurrentController,
+            [ConfigurationKeys.CurrentControllerName] = GetCurrentControllerName() ?? string.Empty
+        };
+        if (!string.IsNullOrWhiteSpace(CurrentResource)) settings[ConfigurationKeys.Resource] = CurrentResource;
+        instanceConfig.SetValues(settings);
         TrySaveTaskItems();
     }
 
@@ -3560,145 +3534,34 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     #region 实时画面
 
-    /// <summary>
-    /// Live View 刷新率变化事件，参数为计算后的间隔（秒）
-    /// </summary>
-    public event Action<double>? LiveViewRefreshRateChanged;
-
-    private readonly System.Timers.Timer _liveViewTimer;
-    private int _liveViewTickInProgress;
+    private readonly LiveViewScheduler? _liveViewScheduler;
     private int _isDisposed;
-    private const int LiveViewNoImageFailureThreshold = 5;
-    private int _liveViewNoImageFailureCount;
-    private bool _liveViewNoImageLogged;
 
-    private void UpdateLiveViewTimerInterval(bool stillCapturing = false)
+    private void OnLiveViewNotice(LiveViewNotice notice)
     {
-        var period = 1000 / Math.Clamp(double.IsFinite(LiveViewRefreshRate) ? LiveViewRefreshRate : 30, 1, 120);
-        // Missing a deadline by a few ms should not cost an entire frame. Poll only
-        // the in-flight job, with a bounded retry rate; never start a second capture.
-        var interval = stillCapturing ? Math.Clamp(period / 4, 5, 25) : period;
-        if (Math.Abs(_liveViewTimer.Interval - interval) > 0.01)
-            _liveViewTimer.Interval = interval;
-    }
-
-    private void OnLiveViewTimerElapsed(object? sender, System.Timers.ElapsedEventArgs e)
-    {
-        // Android renders the Shizuku virtual display through
-        // IMobileVirtualDisplayBackend.FrameReady.  Running the desktop live-view
-        // poller as well submits synchronous Screencap jobs to the same native
-        // controller while MaaFramework is executing actions.  Besides producing
-        // a false "screenshot timed out" message during connection, that can block
-        // both the action and UI paths on the controller's native lock.
-        if (OperatingSystem.IsAndroid())
-            return;
-
-        if (Volatile.Read(ref _isDisposed) != 0)
-            return;
-
-        if (Interlocked.Exchange(ref _liveViewTickInProgress, 1) == 1)
+        if (Volatile.Read(ref _isDisposed) != 0) return;
+        switch (notice)
         {
-            return;
-        }
-
-        var stillCapturing = false;
-        try
-        {
-            if (Processor.IsClosed)
-                return;
-
-            if (Processor.TryConsumeScreencapFailureLog(out var shouldAbort, out var shouldDisconnected))
-            {
-                // UI updates must be dispatched
+            case LiveViewNotice.ResetCapture:
+                LoggerHelper.Warning("实时画面截图链路失效，但主控制器仍在线，准备重建截图任务执行器。");
+                break;
+            case LiveViewNotice.EmptyFrames:
+                var screencapType = Processor.ScreenshotType();
+                var controllerType = CurrentController;
+                var reason = controllerType == MaaControllerTypes.Adb
+                    ? LangKeys.LiveViewNoImageReasonAdb.ToLocalization()
+                    : LangKeys.LiveViewNoImageReasonWindow.ToLocalization();
+                LoggerHelper.Warning($"实时画面为空或帧数据无效：截图方式={screencapType}，控制器={controllerType}，原因={reason}");
+                AddLog($"warn: {LangKeys.LiveViewNoImageWarning.ToLocalizationFormatted(false, screencapType, reason)}", (IBrush?)null);
+                break;
+            case LiveViewNotice.LostConnection:
+                SetConnected(false);
                 DispatcherHelper.PostOnMainThread(() =>
                 {
-                    if (shouldAbort)
-                    {
-                        AddLogByKey(LangKeys.ScreencapTimeoutAbort, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
-                    }
-                    if (shouldDisconnected)
-                    {
-                        AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
-                    }
+                    if (Volatile.Read(ref _isDisposed) != 0) return;
+                    AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
                 });
-            }
-            if (!IsLiveViewExpanded)
-            {
-                _liveViewNoImageFailureCount = 0;
-                _liveViewNoImageLogged = false;
-                return;
-            }
-            if (EnableLiveView && IsConnected)
-            {
-                if (!LiveFrames.HasConsumers) return;
-                var generation = LiveFrames.Generation;
-                var status = Processor.PostScreencapPipelined(out var frameReady, out stillCapturing);
-                if (status is MaaJobStatus.Failed or MaaJobStatus.Invalid)
-                {
-                    if (Processor.HandleScreencapStatus(status.Value))
-                    {
-                        if (Processor.IsMainControllerConnected())
-                        {
-                            LoggerHelper.Warning("实时画面截图链路失效，但主控制器仍在线，准备重建截图任务执行器。");
-                            Processor.ResetLiveViewTasker();
-                        }
-                        else
-                        {
-                            SetConnected(false);
-                            DispatcherHelper.PostOnMainThread(() =>
-                            {
-                                AddLogByKey(LangKeys.ScreencapTimeoutDisconnected, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
-                            });
-                        }
-
-                        return;
-                    }
-                    return;
-                }
-
-                if (!frameReady || status != MaaJobStatus.Succeeded) return;
-                using var buffer = Processor.GetLiveViewBuffer(false);
-                var submitted = buffer != null && SubmitLiveFrame(buffer, generation);
-                if (generation != LiveFrames.Generation || !LiveFrames.HasConsumers) return;
-                if (!submitted)
-                {
-                    if (!_liveViewNoImageLogged
-                        && ++_liveViewNoImageFailureCount >= LiveViewNoImageFailureThreshold)
-                    {
-                        _liveViewNoImageLogged = true;
-                        var screencapType = Processor.ScreenshotType();
-                        var controllerType = CurrentController;
-                        var reason = controllerType == MaaControllerTypes.Adb
-                            ? LangKeys.LiveViewNoImageReasonAdb.ToLocalization()
-                            : LangKeys.LiveViewNoImageReasonWindow.ToLocalization();
-                        LoggerHelper.Warning($"实时画面为空或帧数据无效：截图方式={screencapType}，控制器={controllerType}，原因={reason}");
-                        AddLog($"warn: {LangKeys.LiveViewNoImageWarning.ToLocalizationFormatted(false, screencapType, reason)}", (IBrush?)null);
-                    }
-                }
-                else
-                {
-                    _liveViewNoImageFailureCount = 0;
-                    _liveViewNoImageLogged = false;
-                }
-            }
-            else
-            {
-                _liveViewNoImageFailureCount = 0;
-                _liveViewNoImageLogged = false;
-            }
-        }
-        catch
-        {
-            // ignored
-        }
-        finally
-        {
-            try
-            {
-                if (Volatile.Read(ref _isDisposed) == 0) UpdateLiveViewTimerInterval(stillCapturing);
-            }
-            catch (ObjectDisposedException) { /* timer stopped during capture */ }
-            finally { Interlocked.Exchange(ref _liveViewTickInProgress, 0); }
+                break;
         }
     }
 
@@ -3708,7 +3571,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _enableLiveView = true;
 
     /// <summary>
-    /// Live View 刷新率（FPS），范围 1-60，默认 10
+    /// Live View 刷新率（FPS），范围 1-120，默认 30
     /// </summary>
     [ObservableProperty] private double _liveViewRefreshRate = 30.0;
 
@@ -3721,29 +3584,16 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     partial void OnLiveViewRefreshRateChanged(double value)
     {
-        // 限制范围在 1 到 60 FPS 之间，不允许 0 以防止除零错误
-        if (value < 1)
+        var fps = LiveViewScheduler.NormalizeRate(value);
+        if (fps != value)
         {
-            LiveViewRefreshRate = 1;
-            return;
-        }
-        if (value > 120)
-        {
-            LiveViewRefreshRate = 120;
+            LiveViewRefreshRate = fps;
             return;
         }
 
-        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.LiveViewRefreshRate, value);
-        // 将 FPS 转换为间隔（秒）并触发事件
-        UpdateLiveViewTimerInterval();
-        var interval = 1.0 / value;
-        LiveViewRefreshRateChanged?.Invoke(interval);
+        Processor.InstanceConfiguration.SetValue(ConfigurationKeys.LiveViewRefreshRate, fps);
+        _liveViewScheduler?.SetRate(fps);
     }
-
-    /// <summary>
-    /// 获取当前刷新间隔（秒），用于定时器
-    /// </summary>
-    public double GetLiveViewRefreshInterval() => 1.0 / LiveViewRefreshRate;
 
     [ObservableProperty] private Bitmap? _liveViewImage;
     [ObservableProperty] private bool _isLiveViewExpanded = true;
@@ -3760,8 +3610,6 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     {
         if (!value) LiveFrames?.Clear();
         OnPropertyChanged(nameof(IsLiveViewVisible));
-        _liveViewNoImageFailureCount = 0;
-        _liveViewNoImageLogged = false;
         LoggerHelper.Info(value ? "连接状态变更：已连接。" : "连接状态变更：未连接。");
     }
 
@@ -3787,38 +3635,12 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         IsLiveViewExpanded = !IsLiveViewExpanded;
     }
 
-    public void PauseLiveView()
-    {
-        _liveViewTimer.Stop();
-    }
-
-    public void ResumeLiveView()
-    {
-        if (Processor.IsClosed || OperatingSystem.IsAndroid())
-            return;
-
-        UpdateLiveViewTimerInterval();
-        _liveViewTimer.Start();
-    }
-
     /// <summary>
     /// 更新当前任务名称
     /// </summary>
     public void SetCurrentTaskName(string taskName)
     {
         DispatcherHelper.PostOnMainThread(() => CurrentTaskName = taskName);
-    }
-
-    private unsafe bool SubmitLiveFrame(MaaImageBuffer buffer, int generation)
-    {
-        if (!buffer.TryGetRawData(out var data, out var width, out var height, out _)
-            || data == IntPtr.Zero || !LiveFrameStream.IsValidSize(width, height))
-            return false;
-
-        var channels = buffer.Channels;
-        if (channels is not (3 or 4) || !IsConnected || !EnableLiveView || !LiveFrames.HasConsumers) return false;
-        var length = checked(width * height * channels);
-        return LiveFrames.Submit(new ReadOnlySpan<byte>((void*)data, length), width, height, channels, generation);
     }
 
     private void OnLiveFramePresented()
@@ -3849,9 +3671,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (Interlocked.Exchange(ref _isDisposed, 1) != 0)
             return;
 
-        _liveViewTimer.Stop();
-        _liveViewTimer.Elapsed -= OnLiveViewTimerElapsed;
-        _liveViewTimer.Dispose();
+        if (_liveViewScheduler != null)
+        {
+            LiveFrames.ConsumersChanged -= _liveViewScheduler.SetEnabled;
+            _liveViewScheduler.Dispose();
+        }
 
         _taskRunElapsedTimer.Stop();
         _taskRunElapsedTimer.Tick -= OnTaskRunElapsedTimerTick;
@@ -3866,7 +3690,6 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         _refreshCancellationTokenSource = null;
 
         LiveFrames.Dispose();
-        LiveViewRefreshRateChanged = null;
         SetOptionRequested = null;
 
         GC.SuppressFinalize(this);
