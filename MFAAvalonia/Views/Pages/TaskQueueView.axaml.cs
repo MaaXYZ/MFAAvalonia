@@ -61,10 +61,13 @@ public partial class TaskQueueView : UserControl
         DataContextChanged += OnDataContextChanged;
     }
 
+    private bool _pageActive = true;
     private bool _resumeOptions;
 
     internal void SetPageActive(bool active)
     {
+        if (_pageActive == active) return;
+        _pageActive = active;
         PreviewSurface.SetPageActive(active);
         foreach (var panel in CommonPanelCache.Values.Concat(AdvancedPanelCache.Values).OfType<IncrementalOptionPanel>())
             panel.SetPageActive(active);
@@ -75,7 +78,7 @@ public partial class TaskQueueView : UserControl
 
     private void ResumeOptionsIfNeeded()
     {
-        if (!_resumeOptions || !IsVisible) return;
+        if (!_resumeOptions || !_pageActive) return;
         Dispatcher.UIThread.Post(() =>
         {
             if (_resumeOptions) ReopenActiveTaskPanel();
@@ -204,7 +207,7 @@ public partial class TaskQueueView : UserControl
         Dispatcher.UIThread.Post(() =>
         {
             _selectionRefreshPending = false;
-            if (IsLoaded && IsVisible) ClearUnsupportedSelection();
+            if (IsLoaded && _pageActive) ClearUnsupportedSelection();
         }, DispatcherPriority.Background);
     }
 
@@ -2462,7 +2465,7 @@ public partial class TaskQueueView : UserControl
 
     private void ReopenActiveTaskPanel()
     {
-        if (!IsLoaded || !IsVisible)
+        if (!IsLoaded || !_pageActive)
         {
             _resumeOptions = true;
             return;
@@ -2520,7 +2523,7 @@ public partial class TaskQueueView : UserControl
 
     private void OnSetOptionRequested(DragItemViewModel item, bool value)
     {
-        if (!IsVisible)
+        if (!_pageActive)
         {
             _resumeOptions = true;
             return;

@@ -64,10 +64,16 @@ public partial class OptionControlsTests
         Assert.Equal(2, created);
         Assert.Equal(0, detached);
         host.Show(third);
-        Assert.Equal(1, detached);
-        Assert.Equal(2, grid.Children.Count);
+        Assert.Equal(0, detached);
+        Assert.Equal(3, grid.Children.Count);
         Assert.False(first.HasConsumers);
         Assert.True(third.HasConsumers);
+        host.Show(second);
+        host.Show(first);
+        host.Show(third);
+        Assert.Equal(3, created);
+        Assert.Equal(0, detached);
+        Assert.Single(grid.Children, slot => slot.IsVisible);
         host.Prune(key => key == third);
         Assert.True(Assert.Single(grid.Children).IsVisible);
         host.Prune(_ => false);
@@ -75,11 +81,49 @@ public partial class OptionControlsTests
         Assert.False(third.HasConsumers);
     });
 
+    [Fact]
+    public Task PageCacheEvictsLeastRecentAndPreservesWarmLayout() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var grid = new Grid();
+        context.Show(grid);
+        var keys = new[] { new object(), new object(), new object(), new object(), new object() };
+        var views = new System.Collections.Generic.Dictionary<object, LayoutProbe>();
+        var host = new InstancePageHost<object>(grid, key => views[key] = new LayoutProbe(), (_, _) => { });
+        foreach (var key in keys[..4]) host.Show(key);
+        grid.UpdateLayout();
+        host.Show(keys[0]);
+        grid.UpdateLayout();
+        var first = views[keys[0]];
+        var measured = first.Measures;
+        Assert.True(measured > 0);
+        host.Show(keys[4]);
+        grid.UpdateLayout();
+        Assert.Equal(4, grid.Children.Count);
+        Assert.Null(TopLevel.GetTopLevel(views[keys[1]]));
+        Assert.False(first.IsEffectivelyVisible);
+        host.Show(keys[0]);
+        grid.UpdateLayout();
+        Assert.Same(first, views[keys[0]]);
+        Assert.True(first.IsEffectivelyVisible);
+        Assert.Equal(measured, first.Measures);
+    });
+
+    private sealed class LayoutProbe : Control
+    {
+        public int Measures { get; private set; }
+        protected override Avalonia.Size MeasureOverride(Avalonia.Size availableSize)
+        {
+            Measures++;
+            return new Avalonia.Size(100, 100);
+        }
+    }
+
     [Theory]
-    [InlineData(1000, 0, 1, 65)]
-    [InlineData(1000, 1, 0, -65)]
-    [InlineData(300, 1, 2, 36)]
-    [InlineData(2400, 1, 0, -80)]
+    [InlineData(1000, 0, 1, 14)]
+    [InlineData(1000, 1, 0, -14)]
+    [InlineData(300, 1, 2, 8)]
+    [InlineData(2400, 1, 0, -18)]
     [InlineData(1000, 1, 1, 0)]
     [InlineData(0, 0, 1, 0)]
     public void InstanceSwitchTravelFollowsTabOrderAndViewport(int width, int from, int to, int pixels)
@@ -104,6 +148,7 @@ public partial class OptionControlsTests
         AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
         using var forward = context.Window.CaptureRenderedFrame();
         Assert.NotNull(forward);
+        Assert.Equal(255, ReadPixel(forward, 300, 100)[0]);
         Assert.True(ReadPixel(forward, 1, 100)[0] < ReadPixel(forward, 300, 100)[0]);
 
         InstanceSwitchFeedback.Play(host, 1, 0);

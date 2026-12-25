@@ -1,46 +1,54 @@
 using Avalonia.Controls;
 using System;
+using System.Collections.Generic;
 
 namespace MFAAvalonia.Views.UserControls;
 
-// Keep only the most recent pair attached. Switching back does not reparent either page.
 internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, Action<Control, bool> activate)
     where T : class
 {
-    private sealed record Page(T Key, Control View);
+    // Most recently used first. A page slot owns visibility, leaving the child layout intact.
+    internal const int Capacity = 4;
+    private sealed record Page(T Key, Decorator Slot);
+    private readonly List<Page> _recent = new(Capacity);
     private Page? _current;
-    private Page? _previous;
     public T? Current => _current?.Key;
 
     public void Show(T key)
     {
         if (ReferenceEquals(Current, key)) return;
-        var reuse = ReferenceEquals(_previous?.Key, key);
-        var next = reuse ? _previous! : new Page(key, create(key));
-        if (!reuse && _previous != null) panel.Children.Remove(_previous.View);
-        _previous = _current;
-        _current = next;
-        if (_previous != null)
+        var index = _recent.FindIndex(page => ReferenceEquals(page.Key, key));
+        var next = index >= 0 ? _recent[index] : new Page(key, new Decorator { Child = create(key) });
+        if (index >= 0) _recent.RemoveAt(index);
+        else if (_recent.Count == Capacity) RemoveAt(_recent.Count - 1);
+
+        if (_current != null)
         {
-            _previous.View.IsVisible = false;
-            activate(_previous.View, false);
+            _current.Slot.IsVisible = false;
+            activate(_current.Slot.Child!, false);
         }
-        next.View.IsVisible = true;
-        activate(next.View, true);
-        if (!reuse) panel.Children.Add(next.View);
+        _recent.Insert(0, next);
+        _current = next;
+        next.Slot.IsVisible = true;
+        activate(next.Slot.Child!, true);
+        if (index < 0) panel.Children.Add(next.Slot);
     }
 
     public void Prune(Predicate<T> keep)
     {
-        if (_previous != null && !keep(_previous.Key))
+        for (var i = _recent.Count - 1; i >= 0; --i)
+            if (!keep(_recent[i].Key)) RemoveAt(i);
+    }
+
+    private void RemoveAt(int index)
+    {
+        var page = _recent[index];
+        _recent.RemoveAt(index);
+        if (_current == page)
         {
-            panel.Children.Remove(_previous.View);
-            _previous = null;
-        }
-        if (_current != null && !keep(_current.Key))
-        {
-            panel.Children.Remove(_current.View);
             _current = null;
+            activate(page.Slot.Child!, false);
         }
+        panel.Children.Remove(page.Slot);
     }
 }
