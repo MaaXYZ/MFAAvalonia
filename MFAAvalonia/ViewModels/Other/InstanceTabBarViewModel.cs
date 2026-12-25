@@ -47,6 +47,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     public bool ShowRecentClosedSection => HasRecentClosedItems && IsRecentClosedExpanded;
 
     private bool _isReloading;
+    private bool _switchRefreshPending;
     private readonly HashSet<string> _closingInstanceIds = new(StringComparer.Ordinal);
     /// <summary>正在增删可见标签（>0 时 <see cref="OnActiveTabChanged"/> 先不处理，等增删完按净变化处理一次）。</summary>
     private int _batchingVisibleTabs;
@@ -853,21 +854,20 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             LoggerHelper.Info("实例切换完成");
             // ReloadConfigurationForSwitch(false) 会刷新实例级配置（ConnectSettings 等），无需重复调用 SyncConnectSettingsForCurrentInstance
             Instances.ReloadConfigurationForSwitch(false);
+            // Coalesce rapid selections and let the new page render before refreshing its resources.
+            if (_switchRefreshPending) return;
+            _switchRefreshPending = true;
             DispatcherHelper.PostOnMainThread(() =>
             {
-                var taskViewModel = ActiveTab?.TaskQueueViewModel;
-                if (taskViewModel == null) return;
-
-                // 运行中的实例切回前台时，不要重建控制器/资源状态。
-                // 这些初始化链路可能触发 SetTasker，进而打断正在执行的任务。
-                if (taskViewModel.IsRunning)
-                {
-                    return;
-                }
+                _switchRefreshPending = false;
+                var tab = ActiveTab;
+                if (tab == null || tab.Processor != MaaProcessorManager.Instance.Current) return;
+                var taskViewModel = tab.TaskQueueViewModel;
+                if (taskViewModel == null || taskViewModel.IsRunning) return;
 
                 taskViewModel.InitializeControllerOptions();
                 taskViewModel.UpdateResourcesForController(taskViewModel.CurrentResource);
-            });
+            }, Avalonia.Threading.DispatcherPriority.Background);
         }
     }
 
