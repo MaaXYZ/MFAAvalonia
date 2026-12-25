@@ -74,7 +74,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
     // The processor marks a run active before its queued UI notification updates Idle.
     private bool CanEditOptions => viewModel.Idle && Instances.RootViewModel.Idle
         && !_isTaskRunActive();
-    
+
     public void GeneratePanelContent(StackPanel panel, DragItemViewModel dragItem)
     {
         // 检测是否为特殊任务，如果是则生成特殊任务选项面板
@@ -135,7 +135,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             }
         }
     }
-    
+
     public void GenerateResourceOptionPanelContent(StackPanel panel, DragItemViewModel dragItem)
     {
         if (dragItem.ResourceItem?.SelectOptions == null)
@@ -184,7 +184,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
     private void AddRepeatOption(Panel panel, DragItemViewModel source)
     {
         if (source.InterfaceItem is not { Repeatable: true }) return;
-        
+
         var grid = CreateBaseGrid();
 
         var textBlock = CreateLabelText("RepeatOption");
@@ -201,18 +201,18 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Classes = { "TaskOptionLikeCombo" },
         };
-        
+
         BindIdleEnabled(numericUpDown);
-        
+
         numericUpDown.ValueChanged += (_, _) =>
         {
             source.InterfaceItem.RepeatCount = Convert.ToInt32(numericUpDown.Value);
             saveConfigurationAction();
         };
-        
+
         Grid.SetColumn(numericUpDown, 1);
         AddResponsiveBehavior(grid, textBlock, numericUpDown);
-        
+
         grid.Children.Add(numericUpDown);
         panel.Children.Add(grid);
     }
@@ -310,15 +310,15 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
                 Text = defaultValue,
                 IsTextCompletionEnabled = true,
                 FilterMode = AutoCompleteFilterMode.Custom,
-                ItemFilter = (search, item) => 
+                ItemFilter = (search, item) =>
                 {
                     if (string.IsNullOrEmpty(search)) return true;
                     return item?.ToString()?.Contains(search, StringComparison.InvariantCultureIgnoreCase) ?? false;
                 }
             };
-            
+
             BindIdleEnabled(autoCompleteBox);
-            
+
             // Completion Items
             if (interfaceOption.Default != null && interfaceOption.Default.Count > i)
             {
@@ -327,14 +327,14 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
                     autoCompleteBox.ItemsSource = arr.Select(item => item.ToString()).ToList();
                 else
                     autoCompleteBox.ItemsSource = new List<string> { defaultToken.ToString(), string.Empty };
-                
+
                 if (autoCompleteBox.ItemsSource is System.Collections.IEnumerable items && items.Cast<object>().Any())
                       Interaction.GetBehaviors(autoCompleteBox).Add(new AutoCompleteBehavior());
             }
 
             // Events
             autoCompleteBox.TextChanged += (_, _) => HandleAdvancedInputChange(autoCompleteBox, option, field, type, interfaceOption);
-            autoCompleteBox.SelectionChanged += (_, _) => 
+            autoCompleteBox.SelectionChanged += (_, _) =>
             {
                 if (autoCompleteBox.SelectedItem is string selectedText)
                 {
@@ -349,9 +349,9 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             var labelPanel = CreateLabelPanel(field, null, interfaceOption.Description, interfaceOption.Document, isResourceBinding: true);
             Grid.SetColumn(labelPanel, 0);
             Grid.SetColumn(autoCompleteBox, 1);
-            
+
             AddResponsiveBehavior(grid, labelPanel, autoCompleteBox);
-            
+
             grid.Children.Add(labelPanel);
             grid.Children.Add(autoCompleteBox);
             panel.Children.Add(grid);
@@ -361,7 +361,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
     private void AddSubOption(StackPanel container, MaaInterface.MaaInterfaceSelectOption subOption)
     {
          if (MaaProcessor.Interface?.Option?.TryGetValue(subOption.Name ?? string.Empty, out var subInterfaceOption) != true) return;
-         
+
          Control control;
          if (subInterfaceOption.IsHotkey)
             control = CreateHotkeyControl(subOption, subInterfaceOption);
@@ -439,7 +439,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             textBlock.Bind(TextBlock.TextProperty, new ResourceBindingWithFallback(displayName, name));
 
         label.Children.Add(textBlock);
-        
+
         var tooltipText = GetTooltipText(description, document);
         if (!string.IsNullOrWhiteSpace(tooltipText))
         {
@@ -454,7 +454,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             Grid.SetColumn(details.Help, 2);
             label.Children.Add(details.Help);
         }
-        
+
         return label;
     }
 
@@ -589,7 +589,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             textBox.BorderBrush = Brushes.Red;
 
     }
-    
+
     private void HandleAdvancedInputChange(AutoCompleteBox box, MaaInterface.MaaInterfaceSelectAdvanced option, string field, string type, MaaInterfaceAdvancedOption interfaceOption)
     {
         if (type.ToLower() == "int" && !IsValidIntegerInput(box.Text))
@@ -599,7 +599,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         option.PipelineOverride = interfaceOption.GenerateProcessedPipeline(option.Data);
         saveConfigurationAction();
     }
-    
+
     private void UpdatePipeline(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption)
     {
         if (interfaceOption.PipelineOverride != null)
@@ -627,7 +627,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
              }
              return result;
          }
-             
+
          if (document is { Count: > 0 })
          {
              try { return LanguageHelper.GetLocalizedString(Regex.Unescape(string.Join("\\n", document))); }
@@ -635,7 +635,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
          }
          return null;
     }
-    
+
     // Utils
     private bool IsValidIntegerInput(string text)
     {
@@ -649,20 +649,20 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
          if (filtered.Contains('-') && (filtered[0] != '-' || filtered.Count(c => c == '-') > 1))
              filtered = filtered.Replace("-", "");
          if (string.IsNullOrEmpty(filtered) || filtered == "-") return filtered;
-         return filtered.Length > 1 && filtered[0] == '0' ? filtered.TrimStart('0') : filtered; 
+         return filtered.Length > 1 && filtered[0] == '0' ? filtered.TrimStart('0') : filtered;
     }
-    
+
     private void SetupComboBoxTemplate(ComboBox comboBox)
     {
         // ... Copy ItemTemplate and SelectionBoxItemTemplate from original ...
         // Simplification for brevity in this step, but fully implemented in real code
-        
+
         // IMPORTANT: Copying the complex DataTemplates for ComboBox items (Icons + MarqueeText/TextBlock + Tooltip)
         // I will implement a helper to create the DataTemplate to avoid duplicating code between ItemTemplate and SelectionBoxItemTemplate
         comboBox.ItemTemplate = new FuncDataTemplate<MaaInterface.MaaInterfaceOptionCase>((caseOption, _) => CreateComboBoxItemContent(caseOption, true));
         comboBox.SelectionBoxItemTemplate = new FuncDataTemplate<MaaInterface.MaaInterfaceOptionCase>((caseOption, _) => CreateComboBoxItemContent(caseOption, false));
     }
-    
+
     private Control CreateComboBoxItemContent(MaaInterface.MaaInterfaceOptionCase? caseOption, bool isMarquee)
     {
          var grid = new Grid
@@ -675,7 +675,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
              },
              HorizontalAlignment = HorizontalAlignment.Stretch
          };
-         
+
          var iconDisplay = new DisplayIcon { IconSize = 20, Margin = new Thickness(0,0,6,0), VerticalAlignment = VerticalAlignment.Center };
          iconDisplay.Bind(DisplayIcon.IconSourceProperty, new Binding(nameof(MaaInterface.MaaInterfaceOptionCase.ResolvedIcon)) { Source = caseOption });
          iconDisplay.Bind(Visual.IsVisibleProperty, new Binding(nameof(MaaInterface.MaaInterfaceOptionCase.HasIcon)) { Source = caseOption });
@@ -700,17 +700,17 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
              textControl = tb;
          }
          Grid.SetColumn(textControl, 1);
-         
+
          // 始终创建 TooltipBlock，由绑定控制可见性，避免模板回收阶段 caseOption 为空时空引用
          var tooltipBlock = new TooltipBlock { Margin = new Thickness(4, 0, 0, 0) };
          tooltipBlock.Bind(TooltipBlock.TooltipTextProperty, new Binding(nameof(MaaInterface.MaaInterfaceOptionCase.DisplayDescription)) { Source = caseOption });
          tooltipBlock.Bind(Visual.IsVisibleProperty, new Binding(nameof(MaaInterface.MaaInterfaceOptionCase.HasDescription)) { Source = caseOption });
          Grid.SetColumn(tooltipBlock, 2);
          grid.Children.Add(tooltipBlock);
-         
+
          grid.Children.Add(iconDisplay);
          grid.Children.Add(textControl);
-         
+
          return grid;
     }
 

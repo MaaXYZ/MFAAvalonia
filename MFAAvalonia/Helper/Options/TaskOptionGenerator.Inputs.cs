@@ -69,9 +69,9 @@ public partial class TaskOptionGenerator
     }
 
     private Control CreateStringInputControl(
-        MaaInterface.MaaInterfaceOptionInput input, 
-        string currentValue, 
-        MaaInterface.MaaInterfaceSelectOption option, 
+        MaaInterface.MaaInterfaceOptionInput input,
+        string currentValue,
+        MaaInterface.MaaInterfaceSelectOption option,
         MaaInterface.MaaInterfaceOption interfaceOption,
         DefaultResetContext resetContext,
         bool allowReset,
@@ -92,10 +92,10 @@ public partial class TaskOptionGenerator
             VerticalAlignment = VerticalAlignment.Center
         };
         textBox.Bind(TextBox.BorderBrushProperty, new DynamicResourceExtension("SukiControlBorderBrush"));
-        
+
         if (!string.IsNullOrWhiteSpace(input.PatternMsg))
             textBox.Bind(TextBox.PlaceholderTextProperty, new ResourceBinding(input.PatternMsg));
-        
+
         BindIdleEnabled(textBox);
         OptionInputPicker.Attach(textBox, input, () => CanEditOptions);
 
@@ -117,7 +117,7 @@ public partial class TaskOptionGenerator
                 handlingInput = false;
             }
         };
-        
+
         // Initial setup
         UpdateInputValidation(textBox, input, interfaceOption);
         resetContext.RefreshControls.Add(() =>
@@ -130,9 +130,9 @@ public partial class TaskOptionGenerator
         Grid.SetColumn(labelPanel, 0);
         var inputControl = AddInputDefaultReset(textBox, input, option, interfaceOption, resetContext, allowReset);
         Grid.SetColumn(inputControl, 1);
-        
+
         AddResponsiveBehavior(grid, labelPanel, inputControl);
-        
+
         grid.Children.Add(labelPanel);
         grid.Children.Add(inputControl);
 
@@ -160,7 +160,7 @@ public partial class TaskOptionGenerator
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center
         };
-        
+
         BindIdleEnabled(toggleSwitch);
         toggleSwitch.Bind(ToolTip.TipProperty, new ResourceBindingWithFallback(input.DisplayName, input.Name));
 
@@ -184,7 +184,7 @@ public partial class TaskOptionGenerator
         var inputControl = AddInputDefaultReset(toggleSwitch, input, option, interfaceOption, resetContext, allowReset);
         Grid.SetColumn(inputControl, 1);
         AddResponsiveBehavior(grid, labelPanel, inputControl);
-        
+
         grid.Children.Add(labelPanel);
         grid.Children.Add(inputControl);
 

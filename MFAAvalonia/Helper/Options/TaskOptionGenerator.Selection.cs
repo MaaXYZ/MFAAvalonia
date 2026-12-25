@@ -271,10 +271,10 @@ public partial class TaskOptionGenerator
         var resetContext = new DefaultResetContext();
         var hasOptionDescription = !string.IsNullOrWhiteSpace(GetTooltipText(interfaceOption.Description, interfaceOption.Document));
         var isSingleInput = interfaceOption.Inputs?.Count == 1;
-        
+
         // 单输入且有 option description 时，需要显示 header，所以使用与多输入相同的 margin
         var needsHeader = !isSingleInput || hasOptionDescription;
-        
+
         var container = new StackPanel();
 
         if (interfaceOption.Inputs == null || interfaceOption.Inputs.Count == 0) return container;
@@ -340,7 +340,7 @@ public partial class TaskOptionGenerator
             ColumnDefinitions = new ColumnDefinitions("*,0,Auto"),
             Margin = OptionRowMargin
         };
-        
+
         interfaceOption.InitializeIcon();
 
         var toggleSwitch = new ToggleSwitch
@@ -356,7 +356,7 @@ public partial class TaskOptionGenerator
 
         BindIdleEnabled(toggleSwitch);
         toggleSwitch.Bind(ToolTip.TipProperty, new ResourceBindingWithFallback(interfaceOption.DisplayName, option.Name));
-        
+
         // Sub-options container
         var subOptionsContainer = new StackPanel();
 
@@ -436,7 +436,7 @@ public partial class TaskOptionGenerator
     }
 
     private Control CreateComboBoxControl(
-        MaaInterface.MaaInterfaceSelectOption option, 
+        MaaInterface.MaaInterfaceSelectOption option,
         MaaInterface.MaaInterfaceOption interfaceOption,
         DragItemViewModel? source = null)
     {
@@ -458,7 +458,7 @@ public partial class TaskOptionGenerator
             SelectedIndex = selectionValid ? selectedIndex : -1,
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        
+
         BindIdleEnabled(comboBox);
         SetupComboBoxTemplate(comboBox);
 
@@ -501,7 +501,7 @@ public partial class TaskOptionGenerator
             saveConfigurationAction();
             resetContext.RefreshResetStates();
         };
-        
+
         UpdateSubOptions(selectionValid ? selectedIndex : -1);
         ComboBoxExtensions.SetDisableNavigationOnLostFocus(comboBox, true);
         ComboBoxExtensions.SetCanSearch(comboBox, true);
@@ -534,7 +534,7 @@ public partial class TaskOptionGenerator
 
         wrapper.Children.Add(grid);
         wrapper.Children.Add(selectionStatus);
-        
+
         // Sub-options border
         wrapper.Children.Add(CreateNestedOptionsBorder(subOptionsContainer));
 
@@ -554,6 +554,6 @@ public partial class TaskOptionGenerator
             status.Bind(TextBlock.TextProperty, LanguageHelper.CreateI18nBinding(option.SelectionError));
         return status;
     }
-    
+
     // ... Methods for Advanced Options, Helper methods below ...
 }
