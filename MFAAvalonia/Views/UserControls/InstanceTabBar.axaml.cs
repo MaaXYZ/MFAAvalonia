@@ -607,7 +607,7 @@ public partial class InstanceTabBar : UserControl
                 ? MaaProcessorManager.Instance.GetInstanceName(newId)
                 : result.InstanceName;
             MaaProcessorManager.Instance.SetInstanceName(newId, instanceName);
-            if (!await Task.Run(() => processor.InitializeData()))
+            if (!await processor.InitializeDataAsync())
                 throw new InvalidOperationException("Failed to initialize the imported instance configuration.");
 
             LoggerHelper.UserAction(
@@ -694,7 +694,7 @@ public partial class InstanceTabBar : UserControl
         new InstanceConfiguration(newId).RemoveValue(Configuration.ConfigurationKeys.InstancePresetKey);
 
         var processor = MaaProcessorManager.Instance.CreateInstance(newId, false);
-        await Task.Run(() => processor.InitializeData());
+        await processor.InitializeDataAsync();
 
         vm.ReloadTabs();
         var tab = vm.Tabs.FirstOrDefault(t => t.Processor == processor);

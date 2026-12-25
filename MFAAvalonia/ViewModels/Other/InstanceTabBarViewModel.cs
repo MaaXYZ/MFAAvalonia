@@ -272,7 +272,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             MaaProcessorManager.Instance.SetInstanceName(targetInstanceId, item.Name);
         }
 
-        await Task.Run(() => processor.InitializeData());
+        await processor.InitializeDataAsync();
 
         ReloadTabs();
         var tab = Tabs.FirstOrDefault(t => t.Processor == processor);
@@ -983,7 +983,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             instanceId: processor.InstanceId,
             instanceName: MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId));
 
-        await Task.Run(() => processor.InitializeData());
+        await processor.InitializeDataAsync();
 
         // 如果指定了预设，应用到新实例的 ViewModel，并使用预设的显示名称
         if (preset != null)

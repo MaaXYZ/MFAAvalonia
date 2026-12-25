@@ -679,12 +679,14 @@ public class MaaProcessor
     private static readonly object InterfacePreloadLock = new();
     private static Task<MaaInterface>? _interfacePreloadTask;
 
-    public MaaProcessor(string instanceId)
+    public MaaProcessor(string instanceId) : this(instanceId, null) { }
+
+    internal MaaProcessor(string instanceId, InstanceConfiguration? configuration)
     {
         InstanceId = instanceId;
         _pendingLogs = new UiLogBatch<LogEntryRecord>(
             callback => DispatcherHelper.PostOnMainThread(callback, Avalonia.Threading.DispatcherPriority.Background), AppendLogBatch);
-        InstanceConfiguration = new InstanceConfiguration(instanceId);
+        InstanceConfiguration = configuration ?? new InstanceConfiguration(instanceId);
         DispatcherHelper.RunOnMainThread(() => Processors.Add(this));
 
         TaskQueue.CountChanged += (_, args) =>
@@ -1265,7 +1267,7 @@ public class MaaProcessor
         DetachScreenshotTasker(requireStopped: true);
     }
 
-    public ObservableCollection<DragItemViewModel> TasksSource { get; private set; } =
+    public ObservableCollection<DragItemViewModel> TasksSource { get; internal set; } =
         [];
     public AutoInitDictionary AutoInitDictionary { get; } = new();
     private FocusHandler? _focusHandler;
@@ -3040,21 +3042,29 @@ public class MaaProcessor
     private bool _initializingData;
 
     // Called under the manager lock. Explicit reloads still use InitializeData directly.
-    internal void EnsureDataInitialized()
+    internal void EnsureDataInitialized(TaskLoader.Prepared? prepared = null)
     {
         if (_hasInitializedData || _initializingData) return;
         _initializingData = true;
-        try { InitializeData(); }
+        try { InitializeDataCore(null, prepared); }
         finally { _initializingData = false; }
     }
 
-    public bool InitializeData(Collection<DragItemViewModel>? dragItem = null)
+    internal async Task<bool> InitializeDataAsync()
+    {
+        var prepared = await TaskLoader.PrepareInitialAsync(InstanceConfiguration, Interface);
+        return !InstanceConfiguration.IsDeleted && InitializeDataCore(null, prepared);
+    }
+
+    public bool InitializeData(Collection<DragItemViewModel>? dragItem = null) => InitializeDataCore(dragItem, null);
+
+    private bool InitializeDataCore(Collection<DragItemViewModel>? dragItem, TaskLoader.Prepared? prepared)
     {
         var metadata = ReadInterface();
         if (MaaProcessorManager.Instance.Current == this)
             PublishInterfaceMetadata(metadata.Key, metadata.Fallback, metadata.Version, metadata.CustomTitle, metadata.CustomFallback);
         if (Interface != null) AppendVersionLog(Interface.Version);
-        if (!LoadTasks(Interface?.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem)) return false;
+        if (!LoadTasks(Interface?.Task ?? new List<MaaInterface.MaaInterfaceTask>(), dragItem, prepared)) return false;
         if (!LoadTask()) return false;
         _hasInitializedData = true;
         return true;
@@ -3374,11 +3384,11 @@ public class MaaProcessor
     public const string NEW_SEPARATOR = "<|||>";
     public const string OLD_SEPARATOR = ":";
 
-    private bool LoadTasks(List<MaaInterface.MaaInterfaceTask> tasks, IList<DragItemViewModel>? oldDrags = null)
+    private bool LoadTasks(List<MaaInterface.MaaInterfaceTask> tasks, IList<DragItemViewModel>? oldDrags, TaskLoader.Prepared? prepared)
     {
         _taskLoader ??= new TaskLoader(Interface, ViewModel!);
         _taskLoader.UpdateInterface(Interface);
-        return _taskLoader.LoadTasks(tasks, TasksSource, ref FirstTask, oldDrags);
+        return _taskLoader.LoadTasks(tasks, prepared, ref FirstTask, oldDrags);
     }
 
     public bool HandleScreencapStatus(MaaJobStatus status) => status switch

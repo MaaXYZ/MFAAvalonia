@@ -30,6 +30,8 @@ public sealed class InstanceConfiguration
     private bool _savePending;
     private volatile bool _isDeleted;
     public bool IsDeleted => _isDeleted;
+    // Task writes and reloads replace the dictionary. Non-task preferences can change in place.
+    internal object TaskStateIdentity => _config;
 
     internal static string InstancesDir => AppPaths.InstancesDirectory;
 
@@ -227,8 +229,8 @@ public sealed class InstanceConfiguration
                 currentField = key;
                 if (!TryField(key, out var value)) return null;
                 if (value == null) return JValue.CreateNull();
-                // Serialize to detach mutable queues/options before synchronization edits them.
-                return JToken.FromObject(value);
+                // Tokens are only inspected here; ToObject below detaches the resulting models.
+                return value as JToken ?? JToken.FromObject(value);
             }
 
             var tasksToken = Field(ConfigurationKeys.TaskItems);
@@ -240,7 +242,7 @@ public sealed class InstanceConfiguration
                     || string.IsNullOrWhiteSpace(obj["name"]!.Value<string>())))
                 throw new JsonSerializationException("TaskItems 必须是包含有效任务名称的数组");
             state.SkippedNullTasks = tasksArray.Count - entries.Count;
-            state.Tasks = new JArray(entries).ToObject<List<MaaInterface.MaaInterfaceTask>>(
+            state.Tasks = (state.SkippedNullTasks == 0 ? tasksArray : new JArray(entries)).ToObject<List<MaaInterface.MaaInterfaceTask>>(
                 JsonSerializer.Create(DeserializeSettings))!;
             state.IsInitialized = true;
 

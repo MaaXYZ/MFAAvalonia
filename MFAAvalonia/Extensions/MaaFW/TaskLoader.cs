@@ -30,9 +30,39 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
 
     public void UpdateInterface(MaaInterface? value) => maaInterface = value;
 
-    public bool LoadTasks(
+    internal sealed record Prepared(object Identity, MaaInterface Catalogue, int SkippedNullTasks,
+        TaskQueueReconciler.Result Result, List<MaaInterface.MaaInterfaceTask> Templates)
+    {
+        internal bool Matches(InstanceConfiguration config, MaaInterface? catalogue) =>
+            !config.IsDeleted && Identity == config.TaskStateIdentity && Catalogue == catalogue;
+    }
+
+    internal static async System.Threading.Tasks.Task<Prepared?> PrepareInitialAsync(InstanceConfiguration config, MaaInterface? catalogue)
+    {
+        if (catalogue?.Task == null || config.IsDeleted) return null;
+        var identity = config.TaskStateIdentity;
+        // Resolve legacy fallbacks on the caller thread, then work only on detached task data.
+        if (!config.TryReadTaskState(out var saved, out _)) return null;
+        try
+        {
+            return await System.Threading.Tasks.Task.Run(() =>
+            {
+                var result = TaskQueueReconciler.ReconcileDetached(saved, catalogue, ClientLaunchId, true,
+                    AddTaskDialogViewModel.SpecialActionNames);
+                var templates = catalogue.Task.Select(t => t.Clone()).ToList();
+                return new Prepared(identity, catalogue, saved.SkippedNullTasks, result, templates);
+            });
+        }
+        catch (Exception)
+        {
+            // Let the regular load path classify failures and preserve the original queue.
+            return null;
+        }
+    }
+
+    internal bool LoadTasks(
         List<MaaInterface.MaaInterfaceTask> tasks,
-        ObservableCollection<DragItemViewModel> tasksSource,
+        Prepared? prepared,
         ref bool firstTask,
         IList<DragItemViewModel>? oldDrags = null)
     {
@@ -43,7 +73,9 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         var failureKey = LangKeys.TaskConfigurationReadFailed;
         try
         {
-            if (!config.TryReadTaskState(out var saved, out var readError))
+            if (!allowRemoval || oldDrags != null || prepared?.Matches(config, maaInterface) != true) prepared = null;
+            TaskQueueState saved = new();
+            if (prepared == null && !config.TryReadTaskState(out saved, out var readError))
                 throw new InvalidOperationException(readError);
             failureKey = LangKeys.TaskConfigurationDefinitionsNotLoaded;
             if (maaInterface?.Task == null)
@@ -53,7 +85,7 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
                     .Select(item => item.InterfaceItem!.Clone()).ToList();
 
             failureKey = LangKeys.TaskConfigurationDefinitionsInvalid;
-            var result = TaskQueueReconciler.Reconcile(saved, maaInterface, ClientLaunchId,
+            var result = prepared?.Result ?? TaskQueueReconciler.ReconcileDetached(saved, maaInterface, ClientLaunchId,
                 allowRemoval, AddTaskDialogViewModel.SpecialActionNames);
             failureKey = LangKeys.TaskConfigurationSaveFailed;
             if (!config.TryCommitTaskState(result.State, out var saveError))
@@ -65,8 +97,9 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
             taskQueueViewModel.IsTaskConfigurationValid = true;
             if (result.FollowingDefaultCount > 0)
                 LoggerHelper.Info($"选项值等于当前资源默认，已改为跟随默认：{result.FollowingDefaultCount} 项");
-            if (saved.SkippedNullTasks > 0)
-                LoggerHelper.Warning($"任务配置中有 {saved.SkippedNullTasks} 个空任务项（旧版本切换实例时误写），已忽略并清除");
+            var skipped = prepared?.SkippedNullTasks ?? saved.SkippedNullTasks;
+            if (skipped > 0)
+                LoggerHelper.Warning($"任务配置中有 {skipped} 个空任务项（旧版本切换实例时误写），已忽略并清除");
 
             if (firstTask)
             {
@@ -91,7 +124,7 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
                 if (isSpecial) task.Description = AddTaskDialogViewModel.GetSpecialTaskDescription(task.Entry!);
                 return item;
             }).ToList();
-            UpdateViewModels(drags, tasks, tasksSource);
+            UpdateViewModels(drags, prepared?.Templates ?? tasks.Select(t => t.Clone()).ToList());
             if (result.CircuitBroken)
                 ToastHelper.Warn(LangKeys.TaskConfigurationTitle.ToLocalization(), LangKeys.TaskCleanupPaused.ToLocalization());
             foreach (var group in result.RemovedNames.GroupBy(name => name))
@@ -437,10 +470,10 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         return OptionValues.Normalize(@interface.Option, option);
     }
 
-    private void UpdateViewModels(IList<DragItemViewModel> drags, List<MaaInterface.MaaInterfaceTask> tasks, ObservableCollection<DragItemViewModel> tasksSource)
+    private void UpdateViewModels(IList<DragItemViewModel> drags, List<MaaInterface.MaaInterfaceTask> tasks)
     {
         // 克隆任务对象，避免多实例共享同一个 MaaInterfaceTask 对象
-        var newItems = tasks.Select(t => new DragItemViewModel(t.Clone()) { OwnerViewModel = taskQueueViewModel }).ToList();
+        var newItems = tasks.Select(t => new DragItemViewModel(t) { OwnerViewModel = taskQueueViewModel }).ToList();
         foreach (var item in newItems)
         {
             if (item.InterfaceItem?.Option != null && !drags.Any())
@@ -481,14 +514,8 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         DispatcherHelper.RunOnMainThread(() =>
         {
             using var publication = taskQueueViewModel.SuppressTaskStateSaving();
-            tasksSource.Clear();
-            foreach (var item in newItems) tasksSource.Add(item);
-
-            taskQueueViewModel.TaskItemViewModels.Clear();
-            foreach (var item in finalItems)
-            {
-                taskQueueViewModel.TaskItemViewModels.Add(item);
-            }
+            taskQueueViewModel.Processor.TasksSource = new(newItems);
+            taskQueueViewModel.TaskItemViewModels = new(finalItems);
 
             // 根据当前资源更新任务的可见性
             taskQueueViewModel.UpdateTasksForResource(currentResourceName);

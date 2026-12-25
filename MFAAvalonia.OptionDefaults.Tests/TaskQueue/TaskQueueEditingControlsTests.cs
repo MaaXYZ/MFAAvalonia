@@ -254,6 +254,23 @@ public partial class OptionControlsTests
         Assert.Equal("keep", resources["R2"][0].SelectedCase);
     });
 
+    [Fact]
+    public async Task InitialPreparationIsDetachedAndInvalidatedByTaskEdits()
+    {
+        using var fixture = new TaskEditFixture();
+        fixture.Catalogue.Task = [new() { Name = "A", Entry = "EntryA" }];
+        var original = File.ReadAllText(fixture.Path);
+        var prepared = await TaskLoader.PrepareInitialAsync(fixture.Configuration, fixture.Catalogue);
+        Assert.NotNull(prepared);
+        Assert.True(prepared.Matches(fixture.Configuration, fixture.Catalogue));
+        Assert.False(prepared.Matches(fixture.Configuration, new MaaInterface()));
+        Assert.NotSame(fixture.Catalogue.Task[0], Assert.Single(prepared.Templates));
+        Assert.NotSame(prepared.Templates[0], Assert.Single(prepared.Result.State.Tasks));
+        Assert.Equal(original, File.ReadAllText(fixture.Path));
+        fixture.Configuration.SetValue(ConfigurationKeys.TaskItems, new List<MaaInterface.MaaInterfaceTask>());
+        Assert.False(prepared.Matches(fixture.Configuration, fixture.Catalogue));
+    }
+
     private sealed class TaskEditFixture : IDisposable
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(),

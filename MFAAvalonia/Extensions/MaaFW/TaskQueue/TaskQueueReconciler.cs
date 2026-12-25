@@ -28,6 +28,11 @@ public static class TaskQueueReconciler
 
     public static Result Reconcile(TaskQueueState saved, MaaInterface catalogue,
         string launchId, bool allowAutoRemoval, IReadOnlySet<string> specialEntries)
+        => ReconcileDetached(saved.Clone(), catalogue, launchId, allowAutoRemoval, specialEntries);
+
+    // TryReadTaskState already returns a private copy. Only consume it when the caller owns it.
+    internal static Result ReconcileDetached(TaskQueueState state, MaaInterface catalogue,
+        string launchId, bool allowAutoRemoval, IReadOnlySet<string> specialEntries)
     {
         if (catalogue.Task == null)
             throw new ArgumentException("The complete task catalogue has not loaded.", nameof(catalogue));
@@ -35,7 +40,6 @@ public static class TaskQueueReconciler
             || catalogue.Task.GroupBy(task => task.Name, StringComparer.Ordinal).Any(group => group.Count() != 1))
             throw new ArgumentException("The task catalogue contains missing entries, missing names or duplicate names.", nameof(catalogue));
 
-        var state = saved.Clone();
         var definitions = catalogue.Task.ToDictionary(task => task.Name!, StringComparer.Ordinal);
         bool IsSpecial(MaaInterface.MaaInterfaceTask task)
             => task.Entry != null && specialEntries.Contains(task.Entry);

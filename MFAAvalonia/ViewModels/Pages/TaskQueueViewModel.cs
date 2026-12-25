@@ -42,9 +42,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     {
     }
 
-    public TaskQueueViewModel(string instanceId)
+    public TaskQueueViewModel(string instanceId) : this(instanceId, null) { }
+
+    internal TaskQueueViewModel(string instanceId, InstanceConfiguration? configuration)
     {
-        _processorField = new MaaProcessor(instanceId);
+        _processorField = new MaaProcessor(instanceId, configuration);
         _currentController = _processorField.InstanceConfiguration.GetValue(ConfigurationKeys.CurrentController, MaaControllerTypes.Adb, MaaControllerTypes.None, new UniversalEnumConverter<MaaControllerTypes>());
         _savedControllerName = _processorField.InstanceConfiguration.GetValue(ConfigurationKeys.CurrentControllerName, string.Empty);
         // 初始化为当前控制器类型，避免首次 AutoDetectDevice 时用 interface.json 覆盖用户已保存的配置

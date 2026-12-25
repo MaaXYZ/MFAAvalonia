@@ -138,7 +138,7 @@ public sealed class MaaProcessorManager
         }
     }
 
-    private MaaProcessor CreateInstanceInternal(string instanceId, bool setCurrent)
+    private MaaProcessor CreateInstanceInternal(string instanceId, bool setCurrent, InstanceConfiguration? configuration = null)
     {
         lock (_lock)
         {
@@ -152,7 +152,7 @@ public sealed class MaaProcessorManager
                 return existing;
             }
 
-            var vm = new TaskQueueViewModel(instanceId);
+            var vm = new TaskQueueViewModel(instanceId, configuration);
             var processor = vm.Processor;
             _viewModels[instanceId] = vm;
             _instances[instanceId] = processor;
@@ -1297,17 +1297,16 @@ public sealed class MaaProcessorManager
         }
     }
 
-    private void LoadNextInstance()
+    private void LoadNextInstance(string id, InstanceConfiguration? configuration, TaskLoader.Prepared? prepared)
     {
         MaaProcessor processor;
         int presetIndex;
         lock (_lock)
         {
             // A user action may already have loaded the next instance while we yielded.
-            if (_pendingInstanceIds.Count == 0) return;
-            var id = _pendingInstanceIds[0];
-            _pendingInstanceIds.RemoveAt(0);
-            processor = LoadSingleInstance(id);
+            if (!_pendingInstanceIds.Remove(id)) return;
+            processor = CreateInstanceInternal(id, setCurrent: false, configuration);
+            processor.EnsureDataInitialized(prepared);
             presetIndex = _instancePresetIndexes.GetValueOrDefault(id, -1);
         }
 
@@ -1386,12 +1385,17 @@ public sealed class MaaProcessorManager
             PrioritizeScheduledInstances();
             while (true)
             {
+                string id;
+                bool loaded;
                 lock (_lock)
                 {
                     if (_pendingInstanceIds.Count == 0) break;
+                    id = _pendingInstanceIds[0];
+                    loaded = _instances.ContainsKey(id);
                 }
-                // Keep UI-bound initialization on the dispatcher, below input and rendering.
-                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(LoadNextInstance,
+                var configuration = loaded ? null : await Task.Run(() => new InstanceConfiguration(id));
+                var prepared = configuration == null ? null : await TaskLoader.PrepareInitialAsync(configuration, MaaProcessor.Interface);
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => LoadNextInstance(id, configuration, prepared),
                     Avalonia.Threading.DispatcherPriority.Background);
             }
             LoggerHelper.Info("[懒加载] 所有实例加载完成");
