@@ -1,6 +1,6 @@
 using System;
 using System.Threading.Tasks;
-using MFAAvalonia.Extensions.MaaFW;
+using MFAAvalonia.Extensions.MaaFW.Sessions;
 using Xunit;
 
 namespace MFAAvalonia.Core.Tests;
@@ -8,16 +8,18 @@ namespace MFAAvalonia.Core.Tests;
 public class AgentSessionTests
 {
     [Fact]
-    public void EmptyProcessListDoesNotMaskFailedPlatformShutdown()
+    public void OneSuccessfulRetryCannotHideAnotherAgentsFailure()
     {
-        var session = new AgentSession<object>(contexts =>
-        {
-            contexts.Clear();
-            return false;
-        });
-        session.Register(new());
+        var platform = new object();
+        var process = new object();
+        var attempts = 0;
+        var session = new AgentSession<object>(context => context == process && ++attempts > 1);
+        session.Register(platform);
+        session.Register(process);
         Assert.False(session.Stop());
         Assert.False(session.Stop());
+        Assert.False(session.Stop());
+        Assert.Equal(2, attempts);
     }
 
     [Fact]
@@ -40,21 +42,20 @@ public class AgentSessionTests
     [Fact]
     public void RetryOnlyTouchesProcessesThatDidNotExit()
     {
-        var calls = 0;
-        var session = new AgentSession<object>(contexts =>
-        {
-            calls++;
-            contexts.RemoveAt(0);
-            return contexts.Count == 0;
-        });
+        var slow = new object();
+        var attempts = 0;
+        var completed = 0;
+        var session = new AgentSession<object>(context =>
+            context == slow ? ++attempts > 1 : ++completed == 1);
         Assert.False(session.TryActivate(_ => true));
         session.Register(new());
-        session.Register(new());
+        session.Register(slow);
         Assert.False(session.TryActivate(_ => false));
         Assert.False(session.Stop());
         Assert.True(session.Stop());
         Assert.True(session.Stop());
-        Assert.Equal(2, calls);
+        Assert.Equal(2, attempts);
+        Assert.Equal(1, completed);
     }
 
     [Fact]
@@ -63,11 +64,10 @@ public class AgentSessionTests
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var context = new object();
-        var session = new AgentSession<object>(contexts =>
+        var session = new AgentSession<object>(_ =>
         {
             entered.SetResult();
             resume.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-            contexts.Clear();
             return true;
         });
         session.Register(context);

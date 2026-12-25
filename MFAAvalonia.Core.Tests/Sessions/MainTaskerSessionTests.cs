@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using MFAAvalonia.Extensions.MaaFW;
+using MFAAvalonia.Extensions.MaaFW.Sessions;
 using Xunit;
 
 namespace MFAAvalonia.Core.Tests;
@@ -89,21 +89,5 @@ public class MainTaskerSessionTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => retirement);
         Assert.Same(retirement, session.RetireAsync());
         Assert.Equal(1, releases);
-    }
-
-    [Fact]
-    public void RestartCallbackRunsOnceAfterOwnerHasLeft()
-    {
-        var gate = new TaskRunGate();
-        Assert.True(gate.TryBegin(out var first));
-        long next = 0;
-        Assert.True(gate.TryAfterRun(first, () => Assert.True(gate.TryBegin(out next))));
-        Assert.False(gate.TryEnd(first + 1));
-        Assert.Equal(0, next);
-        Assert.True(gate.TryEnd(first));
-        Assert.True(gate.IsCurrent(next));
-        Assert.False(gate.TryAfterRun(first, () => throw new Exception()));
-        Assert.False(gate.TryEnd(first));
-        Assert.True(gate.TryEnd(next));
     }
 }

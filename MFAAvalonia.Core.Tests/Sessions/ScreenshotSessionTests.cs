@@ -1,7 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using MFAAvalonia.Extensions.MaaFW;
+using MFAAvalonia.Extensions.MaaFW.Sessions;
 using Xunit;
 
 namespace MFAAvalonia.Core.Tests;
@@ -13,6 +13,26 @@ public class ScreenshotSessionTests
 
     private static ScreenshotSession<object> Create(Action<object> release, TimeSpan delay = default) =>
         new(value => { release(value); return Task.FromResult(true); }, e => throw e, delay);
+
+    [Fact]
+    public async Task FailuresAreConsecutiveAndScopedToTheSession()
+    {
+        var session = Create(_ => { });
+        void AlmostFailed()
+        {
+            for (var i = 0; i < 19; i++) Assert.False(session.RecordResult(false));
+        }
+        AlmostFailed();
+        Assert.False(session.RecordResult(true));
+        AlmostFailed();
+        session.ResetFailures();
+        AlmostFailed();
+        Assert.True(session.RecordResult(false));
+        Assert.True(await session.Detach());
+        AlmostFailed();
+        Assert.True(await session.Detach(close: true));
+        for (var i = 0; i < 25; i++) Assert.False(session.RecordResult(false));
+    }
 
     [Fact]
     public async Task PrewarmAndPollingShareOneCreationAndRetirement()

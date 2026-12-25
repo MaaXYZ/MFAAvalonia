@@ -6,6 +6,7 @@ using MaaFramework.Binding.Buffers;
 using MaaFramework.Binding.Notification;
 using MaaFramework.Binding.Custom;
 using MFAAvalonia.Configuration;
+using MFAAvalonia.Extensions.MaaFW.Sessions;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.Helper.Converters;
@@ -75,6 +76,8 @@ public class MaaProcessor
     private const int MaxLogCount = 150;
     private const int LogCleanupBatchSize = 30;
     public DisposableObservableCollection<LogItemViewModel> LogItemViewModels { get; } = new();
+    private readonly UiLogBatch<LogEntryRecord> _pendingLogs;
+    private int _logGeneration;
     private readonly List<LogEntryRecord> _logHistory = [];
     // LogItemViewModels 中的日志项与 _logHistory 中 ViewModel 不为空的记录一一对应且顺序一致
 
@@ -99,7 +102,8 @@ public class MaaProcessor
         bool UseKey,
         bool TransformKey,
         string[]? FormatArgsKeys,
-        long Timestamp)
+        long Timestamp,
+        int Generation)
     {
         /// <summary>
         /// 该记录当前在面板中显示的日志项；为 null 表示未显示。
@@ -118,6 +122,7 @@ public class MaaProcessor
 
     public void ClearLogs()
     {
+        Interlocked.Increment(ref _logGeneration);
         _logHistory.Clear();
         LogItemViewModels.Clear();
         PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
@@ -157,8 +162,7 @@ public class MaaProcessor
     {
         if (LogItemViewModels.Count > MaxLogCount)
         {
-            var removeCount = Math.Min(LogCleanupBatchSize, LogItemViewModels.Count - MaxLogCount + LogCleanupBatchSize);
-            RemoveOldestDisplayedLogs(removeCount);
+            RemoveOldestDisplayedLogs(LogCleanupBatchSize);
 
             try
             {
@@ -177,17 +181,7 @@ public class MaaProcessor
 
         // 超出的部分连同一批最旧的隐藏记录一起淘汰，避免每来一条就淘汰一次
         var historyRemoveCount = hiddenCount - MaxLogCount + LogCleanupBatchSize;
-        for (var i = 0; i < _logHistory.Count && historyRemoveCount > 0;)
-        {
-            if (_logHistory[i].ViewModel != null)
-            {
-                i++;
-                continue;
-            }
-
-            _logHistory.RemoveAt(i);
-            historyRemoveCount--;
-        }
+        _logHistory.RemoveAll(record => record.ViewModel == null && historyRemoveCount-- > 0);
     }
 
     /// <summary>
@@ -197,18 +191,8 @@ public class MaaProcessor
     private void RemoveOldestDisplayedLogs(int count)
     {
         // 面板中的日志项与历史中的已显示记录顺序一致，最旧的 count 条即历史中靠前的 count 条已显示记录
-        for (int i = 0, removed = 0; i < _logHistory.Count && removed < count;)
-        {
-            if (_logHistory[i].ViewModel == null)
-            {
-                i++;
-                continue;
-            }
-
-            _logHistory.RemoveAt(i);
-            removed++;
-        }
-
+        var remaining = count;
+        _logHistory.RemoveAll(record => record.ViewModel != null && remaining-- > 0);
         LogItemViewModels.RemoveRange(0, count);
     }
 
@@ -302,13 +286,33 @@ public class MaaProcessor
         return log;
     }
 
-    private void AppendLogRecord(LogEntryRecord record)
+    private void AppendLogBatch(IReadOnlyList<LogEntryRecord> batch)
     {
-        _logHistory.Add(record);
-        if (UiLogLevelHelper.ShouldDisplay(record.Level, GetEffectiveMinLogLevel()))
-            ShowLogRecord(record);
+        var minLevel = GetEffectiveMinLogLevel();
+        foreach (var record in batch)
+        {
+            try
+            {
+                // A queued record can outlive ClearLogs or the instance. Keep the file
+                // record, but never repopulate a cleared panel or attach new listeners.
+                if (!_isClosed && record.Generation == _logGeneration)
+                {
+                    _logHistory.Add(record);
+                    if (UiLogLevelHelper.ShouldDisplay(record.Level, minLevel)) ShowLogRecord(record);
+                    TrimExcessLogs();
+                }
 
-        TrimExcessLogs();
+                var markdown = record.UseKey && record.UseMarkdown;
+                using var scope = BeginInstanceLogScope(markdown ? "MonitorMarkdown" : "MonitorLog", "Monitor");
+                var text = !record.UseKey ? record.Content : record.ViewModel?.Content
+                    ?? LogItemViewModel.FormatContent(record.Content, record.TransformKey, record.FormatArgsKeys);
+                WriteRecordToFile(record.Level, text, markdown ? "MonitorMarkdown" : record.UseKey ? "MonitorKeyLog" : "MonitorLog");
+            }
+            catch (Exception ex)
+            {
+                LoggerHelper.Error("Failed to append monitor log", ex);
+            }
+        }
     }
 
     private static void WriteRecordToFile(UiLogLevel level, string content, string operation = "MonitorLog")
@@ -592,14 +596,9 @@ public class MaaProcessor
             UseKey: false,
             TransformKey: true,
             FormatArgsKeys: null,
-            Timestamp: recordTime.Ticks);
-
-        DispatcherHelper.PostOnMainThread(() =>
-        {
-            AppendLogRecord(record);
-            using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-            WriteRecordToFile(record.Level, parsed.CleanContent);
-        });
+            Timestamp: recordTime.Ticks,
+            Generation: Volatile.Read(ref _logGeneration));
+        _pendingLogs.Enqueue(record);
     }
 
     public void AddLog(string content,
@@ -623,34 +622,7 @@ public class MaaProcessor
     /// </summary>
     public void AddLogByKey(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
-        brush ??= Brushes.Black;
-        Task.Run(() =>
-        {
-            DispatcherHelper.PostOnMainThread(() =>
-            {
-                var recordTime = DateTime.Now;
-                var record = new LogEntryRecord(
-                    level,
-                    key,
-                    recordTime.ToString("HH':'mm':'ss"),
-                    brush,
-                    Brushes.Transparent,
-                    "Regular",
-                    changeColor,
-                    ShowTime: true,
-                    UseMarkdown: false,
-                    UseKey: true,
-                    TransformKey: transformKey,
-                    FormatArgsKeys: formatArgsKeys,
-                    Timestamp: recordTime.Ticks);
-
-                AppendLogRecord(record);
-                using var logScope = BeginInstanceLogScope("MonitorLog", "Monitor");
-                // 只为渲染写入文件的文本而创建，用完即释放，避免遗留事件订阅
-                using var fileLog = CreateLogItemViewModel(record);
-                WriteRecordToFile(level, fileLog.Content, "MonitorKeyLog");
-            });
-        });
+        EnqueueKeyLog(key, level, brush, changeColor, transformKey, formatArgsKeys, markdown: false);
     }
 
     public void AddLogByKey(string key, string color = "", bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
@@ -669,34 +641,17 @@ public class MaaProcessor
     /// </summary>
     public void AddMarkdown(string key, UiLogLevel level, IBrush? brush = null, bool changeColor = true, bool transformKey = true, params string[] formatArgsKeys)
     {
-        brush ??= Brushes.Black;
-        Task.Run(() =>
-        {
-            DispatcherHelper.PostOnMainThread(() =>
-            {
-                var recordTime = DateTime.Now;
-                var record = new LogEntryRecord(
-                    level,
-                    key,
-                    recordTime.ToString("HH':'mm':'ss"),
-                    brush,
-                    Brushes.Transparent,
-                    "Regular",
-                    changeColor,
-                    ShowTime: true,
-                    UseMarkdown: true,
-                    UseKey: true,
-                    TransformKey: transformKey,
-                    FormatArgsKeys: formatArgsKeys,
-                    Timestamp: recordTime.Ticks);
+        EnqueueKeyLog(key, level, brush, changeColor, transformKey, formatArgsKeys, markdown: true);
+    }
 
-                AppendLogRecord(record);
-                using var logScope = BeginInstanceLogScope("MonitorMarkdown", "Monitor");
-                // 只为渲染写入文件的文本而创建，用完即释放，避免遗留事件订阅
-                using var fileLog = CreateLogItemViewModel(record);
-                WriteRecordToFile(level, fileLog.Content, "MonitorMarkdown");
-            });
-        });
+    private void EnqueueKeyLog(string key, UiLogLevel level, IBrush? brush, bool changeColor,
+        bool transformKey, string[] args, bool markdown)
+    {
+        var now = DateTime.Now;
+        _pendingLogs.Enqueue(new LogEntryRecord(level, key, now.ToString("HH':'mm':'ss"),
+            brush ?? Brushes.Black, Brushes.Transparent, "Regular", changeColor,
+            ShowTime: true, UseMarkdown: markdown, UseKey: true, TransformKey: transformKey,
+            FormatArgsKeys: args, Timestamp: now.Ticks, Generation: Volatile.Read(ref _logGeneration)));
     }
 
     /// <summary>
@@ -729,6 +684,8 @@ public class MaaProcessor
     public MaaProcessor(string instanceId)
     {
         InstanceId = instanceId;
+        _pendingLogs = new UiLogBatch<LogEntryRecord>(
+            callback => DispatcherHelper.PostOnMainThread(callback, Avalonia.Threading.DispatcherPriority.Background), AppendLogBatch);
         InstanceConfiguration = new InstanceConfiguration(instanceId);
         DispatcherHelper.RunOnMainThread(() => Processors.Add(this));
 
@@ -783,8 +740,11 @@ public class MaaProcessor
         SetTasker();
         DetachScreenshotTasker(requireStopped: true);
         // 实例不再使用，同时清除它在平台端（Android 悬浮面板）的日志，避免已删除实例的日志一直留着
-        PlatformRunProgress.ClearLogs?.Invoke(InstanceId);
-        DispatcherHelper.RunOnMainThread(() => Processors.Remove(this));
+        DispatcherHelper.RunOnMainThread(() =>
+        {
+            ClearLogs();
+            Processors.Remove(this);
+        });
         StopCommandThread();
     }
 
@@ -945,7 +905,6 @@ public class MaaProcessor
 
     private void SetTaskerCore(MaaTasker? maaTasker, bool requireAllStopped)
     {
-        ResetActionFailedCount();
         if (maaTasker == null)
         {
             _retiringSession ??= _mainSession;
@@ -975,7 +934,6 @@ public class MaaProcessor
                 _queueHold.ReleaseAll();
             }
             DetachScreenshotTasker();
-            ResetScreencapFailureLogFlags();
         }
     }
 
@@ -1315,10 +1273,9 @@ public class MaaProcessor
     private FocusHandler? _focusHandler;
     private TaskLoader? _taskLoader;
 
-    private volatile AgentSession<AgentContext> _agents = new(AgentHelper.KillAllAgents);
+    private volatile AgentSession<AgentContext> _agents = new(AgentHelper.StopAgent);
     private MFATask.MFATaskStatus Status = MFATask.MFATaskStatus.NOT_STARTED;
     private int _stopCompletionMessageHandled;
-    private const int ActionFailedLimit = 20;
 
     internal void OnAgentUnavailable(AgentContext context, Process? process = null)
     {
@@ -1335,11 +1292,6 @@ public class MaaProcessor
         run?.SafeCancel();
         emulator?.SafeCancel();
     }
-    private int _screencapFailedCount;
-    private readonly Lock _screencapLogLock = new();
-    private bool _screencapAbortLogPending;
-    private bool _screencapDisconnectedLogPending;
-    private bool _screencapFailureLogged;
     private int _isConnecting;
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
     private bool _suppressConnectionAttemptErrorToast;
@@ -1465,8 +1417,7 @@ public class MaaProcessor
     /// <summary>
     /// 实时视图在途截图任务（流水线复用，非阻塞）。
     /// </summary>
-    private MaaJob? _liveViewScreencapJob;
-    private ScreenshotSession<MaaTasker>.Lease? _frameLease;
+    private (MaaJob Job, ScreenshotSession<MaaTasker>.Lease Lease)? _pendingFrame;
 
     /// <summary>
     /// 流水线式提交实时视图截图：非阻塞，提交后立即返回，截图由控制器在后台执行。
@@ -1511,25 +1462,11 @@ public class MaaProcessor
                 return null;
             }
 
-            var job = _liveViewScreencapJob;
-            if (job != null)
+            if (_pendingFrame is { } frame)
             {
                 MaaJobStatus status;
-                try
-                {
-                    status = job.Status;
-                }
-                catch (ObjectDisposedException)
-                {
-                    // 任务器已重建，放弃旧的在途任务
-                    ClearFrame();
-                    return MaaJobStatus.Invalid;
-                }
-                catch
-                {
-                    ClearFrame();
-                    return MaaJobStatus.Invalid;
-                }
+                try { status = frame.Job.Status; }
+                catch { status = MaaJobStatus.Invalid; }
 
                 if (status.IsRunning() || status.IsPending())
                 {
@@ -1539,7 +1476,8 @@ public class MaaProcessor
                 }
 
                 // 上一帧已结束：若失败，先向调用方上报（仅一次），随后替换为新的在途任务
-                ClearFrame();
+                _pendingFrame = null;
+                frame.Lease.Dispose();
                 if (status is MaaJobStatus.Failed or MaaJobStatus.Invalid)
                 {
                     return status;
@@ -1547,17 +1485,17 @@ public class MaaProcessor
                 frameReady = status == MaaJobStatus.Succeeded;
             }
 
+            var frameLease = _screenshots.Acquire(lease.Value);
+            if (frameLease == null) return null;
             try
             {
-                _frameLease = _screenshots.Acquire(lease.Value);
-                if (_frameLease == null) return null;
-                _liveViewScreencapJob = controller.Screencap();
+                _pendingFrame = (controller.Screencap(), frameLease);
                 return MaaJobStatus.Succeeded;
             }
             catch (Exception ex)
             {
+                frameLease.Dispose();
                 LoggerHelper.Warning($"提交截图任务失败：{ex.Message}");
-                ClearFrame();
                 return MaaJobStatus.Invalid;
             }
         }
@@ -1570,25 +1508,16 @@ public class MaaProcessor
     {
         lock (_screenshots.Gate)
         {
-            var job = _liveViewScreencapJob;
-            var lease = _frameLease;
-            _liveViewScreencapJob = null;
-            _frameLease = null;
-            if (lease == null) return;
+            if (_pendingFrame is not { } frame) return;
+            _pendingFrame = null;
+            // Keep the controller leased until the native job actually returns.
             _ = Task.Run(() =>
             {
-                try { job?.Wait(); }
+                try { frame.Job.Wait(); }
                 catch (Exception ex) { LoggerHelper.Warning($"等待旧截图返回失败：{ex.Message}"); }
-                finally { lease.Dispose(); }
+                finally { frame.Lease.Dispose(); }
             });
         }
-    }
-
-    private void ClearFrame()
-    {
-        _liveViewScreencapJob = null;
-        _frameLease?.Dispose();
-        _frameLease = null;
     }
 
     public bool IsMainControllerConnected()
@@ -1610,7 +1539,6 @@ public class MaaProcessor
 
     public void ResetLiveViewTasker()
     {
-        ResetActionFailedCount();
         DisposeScreenshotTasker();
     }
 
@@ -1885,7 +1813,7 @@ public class MaaProcessor
             return (null, false, false);
         }
 
-        var agents = _agents = new AgentSession<AgentContext>(AgentHelper.KillAllAgents);
+        var agents = _agents = new AgentSession<AgentContext>(AgentHelper.StopAgent);
         try
         {
             var preTaskExecuted = await RunPreTasksAsync(token);
@@ -2148,7 +2076,6 @@ public class MaaProcessor
             // must not subscribe to this synchronous native callback stream.
             if (!OperatingSystem.IsAndroid())
                 tasker.Callback += HandleCallBack;
-            ResetScreencapFailureLogFlags();
             token.ThrowIfCancellationRequested();
             initialized = true;
             return (tasker, InvalidResource, ShouldRetry);
@@ -3494,48 +3421,12 @@ public class MaaProcessor
         return _taskLoader.LoadTasks(tasks, TasksSource, ref FirstTask, oldDrags);
     }
 
-    private void ResetActionFailedCount()
+    public bool HandleScreencapStatus(MaaJobStatus status) => status switch
     {
-        _screencapFailedCount = 0;
-    }
-
-    public void ResetScreencapFailureLogFlags()
-    {
-        lock (_screencapLogLock)
-        {
-            _screencapAbortLogPending = false;
-            _screencapDisconnectedLogPending = false;
-            _screencapFailureLogged = false;
-        }
-    }
-
-    public bool TryConsumeScreencapFailureLog(out bool shouldAbort, out bool shouldDisconnected)
-    {
-        lock (_screencapLogLock)
-        {
-            shouldAbort = _screencapAbortLogPending;
-            shouldDisconnected = _screencapDisconnectedLogPending;
-            _screencapAbortLogPending = false;
-            _screencapDisconnectedLogPending = false;
-            return shouldAbort || shouldDisconnected;
-        }
-    }
-
-    public bool HandleScreencapStatus(MaaJobStatus status)
-    {
-        if (status == MaaJobStatus.Invalid || status == MaaJobStatus.Failed)
-        {
-            ++_screencapFailedCount;
-        }
-
-        if (status == MaaJobStatus.Succeeded)
-        {
-            _screencapFailedCount = 0;
-        }
-
-        return _screencapFailedCount >= ActionFailedLimit;
-    }
-
+        MaaJobStatus.Failed or MaaJobStatus.Invalid => _screenshots.RecordResult(false),
+        MaaJobStatus.Succeeded => _screenshots.RecordResult(true),
+        _ => false
+    };
 
     private string? _tempResourceVersion;
 
@@ -3835,38 +3726,24 @@ public class MaaProcessor
             if (InitializeData(currentTasks))
             {
                 List<DragItemViewModel> tasks;
-                var retainCompletedStates = false;
-                IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks = [];
+                IReadOnlyList<DragItemViewModel> completed = [];
                 if (dragItemViewModels == null)
                 {
                     tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
-                    // 上一轮队列被中止且仍有未完成任务时，从首个未完成任务续跑，
-                    // 跳过的已完成任务在界面保留其完成徽标
-                    tasks = FilterResumableTasks(tasks, out retainCompletedStates, out retainedCompletedTasks);
+                    if (tasks.Count > 0 && InstanceConfiguration.GetValue(ConfigurationKeys.ResumeInterruptedQueue, true))
+                        (tasks, completed) = TaskRunSelection.Resume(tasks, DateTimeOffset.UtcNow);
                 }
                 else
                 {
-                    // Reloading may replace row objects and resource entries. Rebind each requested
-                    // occurrence, keeping intentionally duplicated tasks distinct without new IDs.
-                    var fresh = ViewModel?.TaskItemViewModels.Where(item => !item.IsResourceOptionItem).ToList() ?? [];
-                    var rebound = new List<DragItemViewModel>();
-                    foreach (var requested in dragItemViewModels)
-                    {
-                        var name = requested.InterfaceItem?.Name;
-                        var oldMatches = currentTasks.Where(item => !item.IsResourceOptionItem
-                            && item.InterfaceItem?.Name == name).ToList();
-                        var occurrence = oldMatches.IndexOf(requested);
-                        var replacement = occurrence >= 0
-                            ? fresh.Where(item => item.InterfaceItem?.Name == name).ElementAtOrDefault(occurrence) : null;
-                        if (replacement != null) rebound.Add(replacement);
-                    }
+                    var rebound = TaskRunSelection.Rebind(currentTasks, ViewModel?.TaskItemViewModels ?? [], dragItemViewModels);
                     tasks = FilterExecutableTasks(rebound, ignoreCheckedState);
                 }
 
+                if (completed.Count > 0) LogResumedQueue(completed, tasks[0]);
                 if (reconnect)
                     SetTasker();
 
-                _ = RunTaskChainAsync(runId, tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
+                _ = RunTaskChainAsync(runId, tasks, onlyStart, checkUpdate, completed);
                 return Task.CompletedTask;
             }
 
@@ -3911,11 +3788,11 @@ public class MaaProcessor
     private long _currentRunId;
 
     private async Task RunTaskChainAsync(long runId, List<DragItemViewModel> tasks, bool onlyStart, bool checkUpdate,
-        bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
+        IReadOnlyCollection<DragItemViewModel> completed)
     {
         try
         {
-            await StartTask(tasks, onlyStart, checkUpdate, retainCompletedStates, retainedCompletedTasks);
+            await StartTask(tasks, onlyStart, checkUpdate, completed.Count > 0, completed);
         }
         catch (OperationCanceledException)
         {
@@ -3952,21 +3829,32 @@ public class MaaProcessor
 
     private List<DragItemViewModel> FilterExecutableTasks(IEnumerable<DragItemViewModel>? source, bool ignoreCheckedState = false)
     {
-        var candidates = source?.ToList() ?? [];
         var currentResourceName = ViewModel?.CurrentResource;
         var currentControllerName = ViewModel?.GetCurrentControllerName();
 
         if (ViewModel?.IsTaskConfigurationValid != true || !InstanceConfiguration.IsTaskStateValid)
             return [];
+        var candidates = source as List<DragItemViewModel> ?? source?.ToList() ?? [];
+        if (candidates.Count == 0) return [];
+        bool Selected(DragItemViewModel task) => ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null;
         bool Applicable(MaaInterface.MaaInterfaceOption definition) =>
             MaaInterfaceActivationHelper.IsOptionApplicable(Interface, definition, currentControllerName, currentResourceName);
-        bool Available(DragItemViewModel task)
+        var names = Interface?.Task?.Select(definition => definition.Name).ToHashSet(StringComparer.Ordinal);
+        bool Available(DragItemViewModel task, bool updateRow)
         {
             var model = task.InterfaceItem;
             var exists = model?.Entry != null && MFAAvalonia.ViewModels.UsersControls.Settings.AddTaskDialogViewModel.SpecialActionNames.Contains(model.Entry)
-                || Interface?.Task?.Any(definition => definition.Name == model?.Name) == true;
-            return exists && task.IsDefinitionAvailable
-                && task.SupportsResource(currentResourceName) && task.SupportsController(currentControllerName);
+                || names?.Contains(model?.Name) == true;
+            var resource = task.SupportsResource(currentResourceName);
+            var controller = task.SupportsController(currentControllerName);
+            var supported = exists && task.IsDefinitionAvailable && resource && controller;
+            if (updateRow)
+            {
+                task.IsResourceSupported = resource;
+                task.IsControllerSupported = controller;
+                task.IsTaskSupported = supported;
+            }
+            return supported;
         }
         static string? InputError(MaaInterface.MaaInterfaceOption definition, MaaInterface.MaaInterfaceSelectOption value)
         {
@@ -3988,76 +3876,40 @@ public class MaaProcessor
         {
             LoggerHelper.Warning("全局或资源选项无效，已阻止任务执行，请在选项面板重新选择。");
             var blockedNames = candidates.Where(task => !task.IsResourceOptionItem
-                    && Available(task)
-                    && (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null))
+                    && Selected(task) && Available(task, updateRow: false))
                 .Select(task => task.Name).ToList();
             if (blockedNames.Count > 0)
                 AddLogByKey(LangKeys.TaskExecutionBlockedByOptions, BrushHelper.ConvertToBrush("DarkGoldenrod"),
                     false, false, string.Join(", ", blockedNames));
             return [];
         }
-        return candidates.Where(task =>
+        var executable = new List<DragItemViewModel>();
+        foreach (var task in candidates)
         {
-            if (task.IsResourceOptionItem) return false;
+            if (task.IsResourceOptionItem) continue;
             var model = task.InterfaceItem;
-            var isSupported = Available(task);
-            task.IsResourceSupported = task.SupportsResource(currentResourceName);
-            task.IsControllerSupported = task.SupportsController(currentControllerName);
-            task.IsTaskSupported = isSupported;
-            task.HasValidationError = false;
-            if (Interface?.Option != null && !OptionSelection.ValidateActive(Interface.Option, model?.Option, out _, Applicable, InputError))
+            var selected = Available(task, updateRow: true) && Selected(task);
+            task.HasValidationError = Interface?.Option != null
+                && !OptionSelection.ValidateActive(Interface.Option, model?.Option, out _, Applicable, InputError);
+            if (task.HasValidationError)
             {
-                task.HasValidationError = true;
                 LoggerHelper.Warning($"任务选项无效，已跳过：{model?.Name}");
-                if (isSupported && (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null))
+                if (selected)
                     AddLogByKey(LangKeys.TaskSkippedInvalidOptions, UiLogLevel.Warning, BrushHelper.ConvertToBrush("DarkGoldenrod"),
                         false, false, task.Name);
-                return false;
+                continue;
             }
-            return (ignoreCheckedState || task.IsChecked || task.IsCheckedWithNull == null) && isSupported;
-        }).ToList();
+            if (selected) executable.Add(task);
+        }
+        return executable;
     }
 
-    /// <summary>
-    /// 续跑过滤：勾选的任务中存在非成功项（上一轮失败/中止/未执行，或本轮新增勾选）时，
-    /// 跳过<b>近期</b>已成功的任务，使本轮从首个未成功的任务开始。
-    /// 仅统计 12 小时内完成的成功项：运行状态驻留在应用进程内存中，
-    /// 跨天/长期挂机后的旧成功态不代表「本周期已完成」，不得据此跳过。
-    /// 勾选与上一轮完全一致且全部成功（或尚无任何运行状态）时不介入，行为与原先一致。
-    /// </summary>
-    private List<DragItemViewModel> FilterResumableTasks(List<DragItemViewModel> tasks,
-        out bool retainCompletedStates, out IReadOnlyCollection<DragItemViewModel> retainedCompletedTasks)
+    private static void LogResumedQueue(IReadOnlyList<DragItemViewModel> completed, DragItemViewModel nextTask)
     {
-        retainCompletedStates = false;
-        retainedCompletedTasks = [];
-        if (tasks.Count == 0)
-            return tasks;
-
-        // 用户可在 游戏设置 中关闭「重新启动队列时从上次未完成的任务继续」
-        if (!InstanceConfiguration.GetValue(ConfigurationKeys.ResumeInterruptedQueue, true))
-            return tasks;
-
-        static bool RecentlySucceeded(DragItemViewModel task) =>
-            task.RunState == TaskRunState.Succeeded
-            && task.RunCompletedAt is { } t
-            && DateTimeOffset.UtcNow - t <= TimeSpan.FromHours(12);
-
-        var hasUnfinished = tasks.Any(task => !RecentlySucceeded(task));
-        if (!hasUnfinished)
-            return tasks;
-
-        var completed = tasks.Where(RecentlySucceeded).ToList();
-        if (completed.Count == 0)
-            return tasks;
-
-        retainCompletedStates = true;
-        retainedCompletedTasks = completed;
         var completedNames = string.Join("、", completed.Select(task => task.InterfaceItem?.Name ?? task.Name));
-        var nextTask = tasks.First(task => !RecentlySucceeded(task));
         var nextName = nextTask.InterfaceItem?.Name ?? nextTask.Name;
         LoggerHelper.Info(
             $"续跑：勾选中存在未成功任务，跳过近期已成功的 {completed.Count} 个任务（{completedNames}），本轮从「{nextName}」开始");
-        return tasks.Where(task => !RecentlySucceeded(task)).ToList();
     }
 
     public CancellationTokenSource? CancellationTokenSource
@@ -4072,7 +3924,7 @@ public class MaaProcessor
         bool retainCompletedStates = false, IReadOnlyCollection<DragItemViewModel>? retainedCompletedTasks = null)
     {
         using var logScope = BeginInstanceLogScope("ExecuteTaskQueue", "Worker");
-        ResetActionFailedCount();
+        _screenshots.ResetFailures();
         ResetQueueHoldRunState();
         Interlocked.Exchange(ref _stopCompletionMessageHandled, 0);
         Status = MFATask.MFATaskStatus.NOT_STARTED;
@@ -4895,7 +4747,7 @@ public class MaaProcessor
 
         using var logScope = BeginInstanceLogScope("StopTask", "Worker");
         LoggerHelper.Info("停止前状态：" + Status);
-        ResetActionFailedCount();
+        _screenshots.ResetFailures();
         ClearTaskbarProgress();
         _taskQueueTotal = 0;
 

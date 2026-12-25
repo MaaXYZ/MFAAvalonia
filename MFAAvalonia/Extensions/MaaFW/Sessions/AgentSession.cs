@@ -1,24 +1,24 @@
 using System;
 using System.Collections.Generic;
 
-namespace MFAAvalonia.Extensions.MaaFW;
+namespace MFAAvalonia.Extensions.MaaFW.Sessions;
 
 /// <summary>One handshake and its processes. A retired session is never reused.</summary>
-internal sealed class AgentSession<T>(Func<List<T>, bool> stop) where T : class
+internal sealed class AgentSession<T>(Predicate<T> stop) where T : class
 {
-    private readonly object _state = new();
-    private readonly List<T> _contexts = [];
-    private volatile bool _ready;
-    private bool _retired;
-    private bool _stopConfirmed = true;
+    private enum Phase { Registering, Ready, Retired }
 
-    public bool IsReady => _ready;
+    private readonly object _gate = new();
+    private readonly List<T> _contexts = [];
+    private volatile Phase _phase;
+
+    public bool IsReady => _phase == Phase.Ready;
 
     public void Register(T context)
     {
-        lock (_state)
+        lock (_gate)
         {
-            if (_retired || _ready)
+            if (_phase != Phase.Registering)
                 throw new InvalidOperationException("Agent registration is closed.");
             _contexts.Add(context);
         }
@@ -26,48 +26,39 @@ internal sealed class AgentSession<T>(Func<List<T>, bool> stop) where T : class
 
     public bool TryActivate(Predicate<T> healthy)
     {
-        lock (_state)
+        lock (_gate)
         {
-            if (_retired || _contexts.Count == 0 || !_contexts.TrueForAll(healthy))
+            if (_phase == Phase.Retired || _contexts.Count == 0 || !_contexts.TrueForAll(healthy))
                 return false;
-            _ready = true;
+            _phase = Phase.Ready;
             return true;
         }
     }
 
     public bool TryInvalidate(T context, Predicate<T> current)
     {
-        lock (_state)
+        lock (_gate)
         {
-            if (!_ready || !_contexts.Exists(item => ReferenceEquals(item, context)) || !current(context))
+            if (!IsReady || !_contexts.Exists(item => ReferenceEquals(item, context)) || !current(context))
                 return false;
-            _ready = false;
-            _retired = true;
+            _phase = Phase.Retired;
             return true;
         }
     }
 
     public void Detach()
     {
-        lock (_state)
-        {
-            _ready = false;
-            _retired = true;
-        }
+        lock (_gate) _phase = Phase.Retired;
     }
 
     public bool Stop()
     {
         Detach();
-        // The stop delegate removes exited processes and retains failed ones for retry.
-        // No state lock during process waits: exit callbacks can run on a different thread.
+        // Exit callbacks only need the phase lock. Never hold it during a process wait.
         lock (_contexts)
         {
-            // A platform session can fail to dispose without leaving a retryable process.
-            // An empty list alone is not proof of a successful shutdown.
-            if (_contexts.Count != 0)
-                _stopConfirmed = stop(_contexts);
-            return _stopConfirmed;
+            _contexts.RemoveAll(stop);
+            return _contexts.Count == 0;
         }
     }
 }

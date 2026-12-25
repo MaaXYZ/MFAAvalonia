@@ -1,7 +1,7 @@
 using System;
 using System.Threading.Tasks;
 
-namespace MFAAvalonia.Extensions.MaaFW;
+namespace MFAAvalonia.Extensions.MaaFW.Sessions;
 
 /// <summary>
 /// One native connection. Stop is reusable across runs; retirement permanently closes

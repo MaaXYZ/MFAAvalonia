@@ -2,7 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace MFAAvalonia.Extensions.MaaFW;
+namespace MFAAvalonia.Extensions.MaaFW.Sessions;
 
 /// <summary>Owns at most one dedicated preview, including an unpublished or retiring one.</summary>
 internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Exception> report,
@@ -17,6 +17,25 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
     private int _readers;
     private TaskCompletionSource? _idle;
     private bool _closed;
+    private const int FailureLimit = 20;
+    private int _consecutiveFailures;
+
+    // Only terminal capture results count. Submission and in-flight polls are neutral.
+    public bool RecordResult(bool succeeded)
+    {
+        lock (Gate)
+        {
+            if (!Available) return false;
+            _consecutiveFailures = succeeded ? 0 : Math.Min(_consecutiveFailures + 1, FailureLimit);
+            return _consecutiveFailures == FailureLimit;
+        }
+    }
+
+    public void ResetFailures()
+    {
+        lock (Gate) _consecutiveFailures = 0;
+    }
+
     private T? _current;
     public T? Current
     {
@@ -101,6 +120,7 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
         lock (Gate)
         {
             _closed |= close;
+            _consecutiveFailures = 0;
             if (_retirement is not { IsCompletedSuccessfully: true, Result: true }) return _retirement;
             var pending = _initialization;
             var cancel = _cancel;

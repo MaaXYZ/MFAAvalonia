@@ -1,5 +1,6 @@
 using MaaFramework.Binding;
 using MFAAvalonia.Configuration;
+using MFAAvalonia.Extensions.MaaFW.Sessions;
 using MFAAvalonia.Extensions;
 using MFAAvalonia.Helper;
 using MFAAvalonia.ViewModels.Pages;
@@ -33,6 +34,7 @@ public class AgentContext
     // Only AgentContext owns the Process. The native client borrows it during startup.
     internal volatile Process? Process;
     internal volatile bool Stopping;
+    internal bool PlatformStopFailed;
     public IPlatformAgentSession? PlatformSession { get; set; }
     public CancellationTokenSource? ReadCancellationTokenSource { get; set; }
     public readonly Lock ReadLock = new();
@@ -600,24 +602,18 @@ public static class AgentHelper
         }
     }
 
-    /// <summary>
-    /// 终止所有 Agent 进程并释放资源
-    /// </summary>
     public static bool KillAllAgents(List<AgentContext> contexts)
     {
-        var allProcessesExited = true;
         lock (contexts)
         {
-            contexts.RemoveAll(ctx =>
-            {
-                allProcessesExited &= KillSingleAgent(ctx);
-                return ctx.Process == null;
-            });
+            contexts.RemoveAll(StopAgent);
+            return contexts.Count == 0;
         }
-        return allProcessesExited;
     }
 
-    private static bool KillSingleAgent(AgentContext ctx, bool disposeClient = true)
+    internal static bool StopAgent(AgentContext context) => KillSingleAgent(context, disposeClient: true);
+
+    private static bool KillSingleAgent(AgentContext ctx, bool disposeClient)
     {
         ctx.Stopping = true;
         var client = ctx.Client;
@@ -639,7 +635,6 @@ public static class AgentHelper
         }
 
         var stoppedProcess = StopProcess(ctx);
-        var stoppedSession = true;
         if (ctx.PlatformSession is { } session)
         {
             ctx.PlatformSession = null;
@@ -651,21 +646,22 @@ public static class AgentHelper
             catch (Exception ex)
             {
                 LoggerHelper.Warning($"Failed to stop the platform Agent service: {ex.Message}");
-                stoppedSession = false;
+                // The handle has already been consumed. A later process retry cannot
+                // confirm this platform service stopped, nor may we dispose it twice.
+                ctx.PlatformStopFailed = true;
             }
         }
 
-        if (disposeClient)
+        if (disposeClient || ctx.PlatformStopFailed)
         {
             ctx.Client = null;
             TryDispose(client, "AgentClient");
         }
-        return stoppedProcess && stoppedSession;
+        return stoppedProcess && !ctx.PlatformStopFailed;
     }
 
     private static bool StopProcess(AgentContext ctx)
     {
-        ctx.Stopping = true;
         try { StopReadStreams(ctx); }
         catch (Exception ex) { LoggerHelper.Warning($"停止读取 Agent 输出失败：{ex.Message}"); }
 

@@ -275,20 +275,12 @@ internal sealed class QueueHoldTicket
 internal sealed class QueueHoldCoordinator
 {
     private readonly QueueHoldRegistry _registry = new();
-    private readonly Lock _lock = new();
     private QueueHoldTicket? _outstanding;
     private long _nextSeq;
 
     public QueueHoldRegistry Registry => _registry;
 
-    public QueueHoldTicket? Outstanding
-    {
-        get
-        {
-            lock (_lock)
-                return _outstanding;
-        }
-    }
+    public QueueHoldTicket? Outstanding => Volatile.Read(ref _outstanding);
 
     /// <summary>
     /// 登记后投递占位；先登记保证占位 action 开始时一定查得到自己。投递失败（返回无效 id 或抛异常）时撤销登记并返回 null。
@@ -326,44 +318,25 @@ internal sealed class QueueHoldCoordinator
     }
 
     /// <summary>新占位接班并放行旧占位。旧占位不必等待：下一个真任务已经排在它后面。</summary>
-    public void Replace(QueueHoldTicket? next)
+    public QueueHoldTicket? Replace(QueueHoldTicket? next)
     {
-        QueueHoldTicket? previous;
-        lock (_lock)
-        {
-            previous = _outstanding;
-            _outstanding = next;
-        }
-        if (previous != null)
-            _registry.Release(previous.Seq);
-    }
-
-    /// <summary>取下并放行当前占位，返回它以便调用方等待内核收尾。</summary>
-    public QueueHoldTicket? ReleaseOutstanding()
-    {
-        QueueHoldTicket? previous;
-        lock (_lock)
-        {
-            previous = _outstanding;
-            _outstanding = null;
-        }
-        if (previous != null)
-            _registry.Release(previous.Seq);
+        var previous = Interlocked.Exchange(ref _outstanding, next);
+        if (previous != null) _registry.Release(previous.Seq);
         return previous;
     }
+
+    public QueueHoldTicket? ReleaseOutstanding() => Replace(null);
 
     /// <summary>放行全部登记（Tasker 被替换时用，登记可能属于旧 Tasker）。</summary>
     public void ReleaseAll()
     {
-        lock (_lock)
-            _outstanding = null;
+        Interlocked.Exchange(ref _outstanding, null);
         _registry.ReleaseAll();
     }
 
     public void Close()
     {
-        lock (_lock)
-            _outstanding = null;
+        Interlocked.Exchange(ref _outstanding, null);
         _registry.Close();
     }
 
