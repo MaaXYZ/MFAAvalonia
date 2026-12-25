@@ -1,83 +1,37 @@
-﻿using Avalonia.Animation;
-using Avalonia.Animation.Easings;
+﻿using Avalonia.Animation.Easings;
 using Avalonia.Controls;
-using Avalonia.Media;
-using Avalonia.Styling;
-using MFAAvalonia.Helper;
+using Avalonia.Rendering.Composition;
 using System;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Numerics;
 
 namespace MFAAvalonia.Views.UserControls;
 
-// Animate only the incoming host. Never keep two task pages (or live previews) attached.
-internal sealed class InstanceSwitchFeedback(ContentControl content, Border badge, TextBlock number)
+internal static class InstanceSwitchFeedback
 {
-    private string? _currentId;
-    private int _index;
-    private CancellationTokenSource? _playing;
-
-    internal void Reset()
+    internal static float Travel(double width, int from, int to)
     {
-        _currentId = null;
-        _playing?.Cancel();
-        badge.IsVisible = false;
+        if (width <= 0 || to < 0 || from == to) return 0;
+        // Closing the selected tab removes it before the new selection is published.
+        var direction = from < 0 ? -1 : Math.Sign(to - from);
+        return direction * (float)Math.Clamp(width * 0.065, 36, 80);
     }
 
-    internal void Select(string id, int index)
+    internal static void Play(ContentControl host, int from, int to)
     {
-        if (index < 0) return;
-        var previous = _currentId;
-        var direction = Math.Sign(index - _index);
-        _currentId = id;
-        _index = index;
-        if (previous == null || previous == id) return;
+        var travel = Travel(host.Bounds.Width, from, to);
+        if (travel == 0 || ElementComposition.GetElementVisual(host) is not { } visual) return;
 
-        _playing?.Cancel();
-        number.Text = $"#{index + 1}";
-        _ = PlayAsync(direction);
-    }
-
-    private async Task PlayAsync(int direction)
-    {
-        using var playback = new CancellationTokenSource();
-        _playing = playback;
-        badge.IsVisible = true;
-        try
-        {
-            var enter = new Animation
-            {
-                Duration = TimeSpan.FromMilliseconds(180),
-                Easing = new CubicEaseOut(),
-                Children =
-                {
-                    Frame(0, 0.65, 12d * direction),
-                    Frame(1, 1, 0)
-                }
-            };
-            var confirm = new Animation
-            {
-                Duration = TimeSpan.FromMilliseconds(1050),
-                Children = { Frame(0, 0), Frame(0.12, 1), Frame(0.75, 1), Frame(1, 0) }
-            };
-            await Task.WhenAll(enter.RunAsync(content, playback.Token), confirm.RunAsync(badge, playback.Token));
-        }
-        catch (OperationCanceledException) when (playback.IsCancellationRequested) { }
-        catch (Exception ex) { LoggerHelper.Error("Instance switch animation failed", ex); }
-        finally
-        {
-            if (ReferenceEquals(_playing, playback))
-            {
-                badge.IsVisible = false;
-                _playing = null;
-            }
-        }
-    }
-
-    private static KeyFrame Frame(double cue, double opacity, double? offset = null)
-    {
-        var frame = new KeyFrame { Cue = new Cue(cue), Setters = { new Setter(Control.OpacityProperty, opacity) } };
-        if (offset.HasValue) frame.Setters.Add(new Setter(TranslateTransform.XProperty, offset.Value));
-        return frame;
+        // The host fills a clipped grid. Only its composition visual moves; no layout or
+        // second task view is needed. A new animation replaces the one on the same property.
+        var slide = visual.Compositor.CreateVector3KeyFrameAnimation();
+        slide.Duration = TimeSpan.FromMilliseconds(270);
+        slide.InsertKeyFrame(0f, new Vector3(travel, 0, 0));
+        slide.InsertKeyFrame(1f, Vector3.Zero, new CubicEaseOut());
+        var fade = visual.Compositor.CreateScalarKeyFrameAnimation();
+        fade.Duration = TimeSpan.FromMilliseconds(175);
+        fade.InsertKeyFrame(0f, 0.32f);
+        fade.InsertKeyFrame(1f, 1f, new QuadraticEaseOut());
+        visual.StartAnimation(nameof(visual.Offset), slide);
+        visual.StartAnimation(nameof(visual.Opacity), fade);
     }
 }
