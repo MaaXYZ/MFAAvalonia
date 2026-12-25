@@ -16,6 +16,22 @@ internal static class InstanceSwitchFeedback
         return direction * (float)Math.Clamp(width * 0.014, 8, 18);
     }
 
+    internal static void PlayWhenArranged(Control slot, int from, int to)
+    {
+        if (slot.IsArrangeValid && slot.Bounds.Width > 0)
+        {
+            Play(slot, from, to);
+            return;
+        }
+
+        slot.LayoutUpdated += Start;
+        void Start(object? sender, EventArgs args)
+        {
+            slot.LayoutUpdated -= Start;
+            if (slot.IsEffectivelyVisible && slot.IsArrangeValid) Play(slot, from, to);
+        }
+    }
+
     internal static void Play(Control host, int from, int to)
     {
         var travel = Travel(host.Bounds.Width, from, to);

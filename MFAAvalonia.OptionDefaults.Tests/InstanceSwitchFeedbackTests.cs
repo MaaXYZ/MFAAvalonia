@@ -109,6 +109,40 @@ public partial class OptionControlsTests
         Assert.Equal(measured, first.Measures);
     });
 
+    [Fact]
+    public Task PreparedPageIsMeasuredBeforeSelectionWithoutActivatingOrEvicting() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var grid = new Grid();
+        context.Show(grid);
+        var views = new System.Collections.Generic.Dictionary<object, LayoutProbe>();
+        var active = new System.Collections.Generic.HashSet<Control>();
+        var host = new InstancePageHost<object>(grid, key => views[key] = new LayoutProbe(),
+            (view, enabled) => { if (enabled) active.Add(view); else active.Remove(view); });
+        var a = new object();
+        var b = new object();
+        host.Show(a);
+        grid.UpdateLayout();
+        Assert.True(host.TryPrepare(b));
+        Dispatcher.UIThread.RunJobs();
+        var prepared = views[b];
+        Assert.False(prepared.IsEffectivelyVisible);
+        Assert.Same(views[a], Assert.Single(active));
+        Assert.Same(a, host.Current);
+        Assert.False(host.TryPrepare(b));
+        var measures = prepared.Measures;
+        Assert.True(measures > 0);
+        host.Show(b);
+        grid.UpdateLayout();
+        Assert.Same(prepared, Assert.Single(active));
+        Assert.Equal(measures, prepared.Measures);
+        Assert.True(host.TryPrepare(new object()));
+        Assert.True(host.TryPrepare(new object()));
+        Assert.False(host.TryPrepare(new object()));
+        Assert.Equal(4, views.Count);
+        Assert.NotNull(TopLevel.GetTopLevel(views[a]));
+    });
+
     private sealed class LayoutProbe : Control
     {
         public int Measures { get; private set; }
@@ -128,6 +162,26 @@ public partial class OptionControlsTests
     [InlineData(0, 0, 1, 0)]
     public void InstanceSwitchTravelFollowsTabOrderAndViewport(int width, int from, int to, int pixels)
         => Assert.Equal((float)pixels, InstanceSwitchFeedback.Travel(width, from, to));
+
+    [Fact]
+    public Task ColdSwitchStartsAnimationWithTheFirstArrangedFrame() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var grid = new Grid { Background = Brushes.Black, ClipToBounds = true };
+        context.Show(grid);
+        var pages = new InstancePageHost<object>(grid, _ => new Border { Background = Brushes.White }, (_, _) => { });
+        pages.Show(new object());
+        grid.UpdateLayout();
+        var cold = pages.Show(new object());
+        Assert.Equal(0, cold.Bounds.Width);
+        InstanceSwitchFeedback.PlayWhenArranged(cold, 0, 1);
+        grid.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
+        using var frame = context.Window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        Assert.Equal(255, ReadPixel(frame, 300, 100)[0]);
+        Assert.True(ReadPixel(frame, 1, 100)[0] < 255);
+    });
 
     [Fact]
     public Task InstanceSwitchMovesRenderedContentWithoutChangingLayout() => Run(() =>

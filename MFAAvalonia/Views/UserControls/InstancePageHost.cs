@@ -14,9 +14,37 @@ internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, 
     private Page? _current;
     public T? Current => _current?.Key;
 
-    public void Show(T key)
+    public bool HasRoom => _recent.Count < Capacity;
+
+    // Never evict a visited page for speculative work. Keep the slot collapsed so the
+    // preview and input stay inactive, but prime the child at the actual viewport size.
+    public bool TryPrepare(T key)
     {
-        if (ReferenceEquals(Current, key)) return;
+        var size = panel.Bounds.Size;
+        if (!HasRoom || size.Width <= 0 || size.Height <= 0 ||
+            _recent.Exists(page => ReferenceEquals(page.Key, key))) return false;
+
+        var view = create(key);
+        activate(view, false);
+        var slot = new Decorator { IsVisible = false, Child = view };
+        panel.Children.Add(slot);
+        try
+        {
+            view.Measure(size);
+            view.Arrange(new Avalonia.Rect(size));
+            _recent.Add(new Page(key, slot));
+            return true;
+        }
+        catch
+        {
+            panel.Children.Remove(slot);
+            throw;
+        }
+    }
+
+    public Control Show(T key)
+    {
+        if (ReferenceEquals(Current, key)) return _current!.Slot;
         var index = _recent.FindIndex(page => ReferenceEquals(page.Key, key));
         var next = index >= 0 ? _recent[index] : new Page(key, new Decorator { Child = create(key) });
         if (index >= 0) _recent.RemoveAt(index);
@@ -32,6 +60,7 @@ internal sealed class InstancePageHost<T>(Panel panel, Func<T, Control> create, 
         next.Slot.IsVisible = true;
         activate(next.Slot.Child!, true);
         if (index < 0) panel.Children.Add(next.Slot);
+        return next.Slot;
     }
 
     public void Prune(Predicate<T> keep)

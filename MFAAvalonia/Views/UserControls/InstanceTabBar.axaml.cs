@@ -41,20 +41,59 @@ public partial class InstanceTabBar : UserControl
             (view, active) => ((MFAAvalonia.Views.Pages.TaskQueueView)view).SetPageActive(active));
         InstanceTabBarViewModel? source = null;
 
+        bool preparationPending = false;
+        void SchedulePreparation()
+        {
+            if (preparationPending || source == null || !pages.HasRoom
+                || TopLevel.GetTopLevel(content) is not { } window) return;
+            preparationPending = true;
+            // One neighbour per frame, below rendering and input. Resolve the live selection
+            // here rather than retaining stale tabs across a close or a group change.
+            window.RequestAnimationFrame(_ => Dispatcher.UIThread.Post(() =>
+            {
+                preparationPending = false;
+                if (!content.IsEffectivelyVisible || !content.IsLoaded || !pages.HasRoom ||
+                    source is not { ActiveTab: { } active } vm || active != pages.Current) return;
+                var tabs = vm.VisibleTabs;
+                var index = tabs.IndexOf(active);
+                if (index < 0) return;
+                try
+                {
+                    for (var distance = 1; distance < tabs.Count; distance++)
+                    {
+                        if ((index + distance < tabs.Count && pages.TryPrepare(tabs[index + distance])) ||
+                            (index >= distance && pages.TryPrepare(tabs[index - distance])))
+                        {
+                            SchedulePreparation();
+                            break;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LoggerHelper.Warning($"Instance page preparation failed: {ex.Message}");
+                }
+            }, DispatcherPriority.ContextIdle));
+        }
+
         void ShowSelection(bool animate)
         {
             if (source is not { ActiveTab: { } tab } vm || !vm.Tabs.Contains(tab)) return;
             var from = pages.Current;
             if (from == tab) return;
-            pages.Show(tab);
+            var slot = pages.Show(tab);
+            SchedulePreparation();
             if (animate && from != null)
-                InstanceSwitchFeedback.Play(content, vm.Tabs.IndexOf(from), vm.Tabs.IndexOf(tab));
+                InstanceSwitchFeedback.PlayWhenArranged(slot, vm.Tabs.IndexOf(from), vm.Tabs.IndexOf(tab));
         }
 
         void SelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
             if (args.PropertyName == nameof(InstanceTabBarViewModel.ActiveTab)) ShowSelection(true);
         }
+
+        void VisibleTabsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
+            => SchedulePreparation();
 
         void TabsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
         {
@@ -70,12 +109,15 @@ public partial class InstanceTabBar : UserControl
             {
                 source.PropertyChanged -= SelectionChanged;
                 source.Tabs.CollectionChanged -= TabsChanged;
+                source.VisibleTabs.CollectionChanged -= VisibleTabsChanged;
             }
             source = vm;
             if (vm == null) return;
             vm.PropertyChanged += SelectionChanged;
             vm.Tabs.CollectionChanged += TabsChanged;
+            vm.VisibleTabs.CollectionChanged += VisibleTabsChanged;
             pages.Prune(vm.Tabs.Contains);
+            SchedulePreparation();
             ShowSelection(false);
         }
 
