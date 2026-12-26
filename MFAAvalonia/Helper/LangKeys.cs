@@ -481,6 +481,10 @@ public static class LangKeys
 	public static readonly string StopTaskBeforeUpdateResource = "StopTaskBeforeUpdateResource";
 	public static readonly string MirrorCdkEmpty = "MirrorCdkEmpty";
 	public static readonly string ContinueRunningWhenError = "ContinueRunningWhenError";
+	public static readonly string ChooseQueueRun = "ChooseQueueRun";
+	public static readonly string QueueResumeHint = "QueueResumeHint";
+	public static readonly string ResumePending = "ResumePending";
+	public static readonly string RunAllChecked = "RunAllChecked";
 	public static readonly string ResumeInterruptedQueue = "ResumeInterruptedQueue";
 	public static readonly string CurrentOtherUpdatingTask = "CurrentOtherUpdatingTask";
 	public static readonly string RedownloadResourceFullPackage = "RedownloadResourceFullPackage";

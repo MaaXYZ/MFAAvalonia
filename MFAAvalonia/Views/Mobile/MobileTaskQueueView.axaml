@@ -419,7 +419,7 @@
             <Grid>
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding !IsRunning}">
                     <fluent:FluentIcon Icon="Play" IconSize="Size20" />
-                    <TextBlock x:Name="StartTasksText" Text="Start tasks" FontSize="15" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding QueueStartLabel}" FontSize="15" FontWeight="SemiBold" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsRunning}">
                     <fluent:FluentIcon Icon="Stop" IconSize="Size20" />

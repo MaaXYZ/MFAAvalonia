@@ -176,6 +176,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     }
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Idle))]
+    [NotifyPropertyChangedFor(nameof(QueueStartLabel))]
     private bool _isRunning;
 
     public bool Idle => !IsRunning;
@@ -709,18 +710,44 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     [ObservableProperty] private bool _showSettings;
     [ObservableProperty] private bool _toggleEnable = true;
 
-    [ObservableProperty] private ObservableCollection<DragItemViewModel> _taskItemViewModels = [];
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(QueueStartLabel))]
+    private ObservableCollection<DragItemViewModel> _taskItemViewModels = [];
+
+    public string QueueStartLabel => (CanResumeQueue() ? LangKeys.ChooseQueueRun : LangKeys.StartTask).ToLocalization();
+
+    internal void RefreshQueueStartLabel() => OnPropertyChanged(nameof(QueueStartLabel));
+
+    private bool CanResumeQueue()
+    {
+        if (IsRunning || TaskItemViewModels.Count < 2 || !Processor.InstanceConfiguration.GetValue(ConfigurationKeys.ResumeInterruptedQueue, true))
+            return false;
+        var selected = TaskItemViewModels.Where(t => !t.IsResourceOptionItem && t.IsTaskSupported && t.IsChecked).ToList();
+        var (_, completed) = TaskRunSelection.Resume(selected, DateTimeOffset.UtcNow);
+        return completed.Count > 0;
+    }
 
     [RelayCommand]
     private void Toggle()
     {
         if (IsRunning)
             StopTask();
+        else if (CanResumeQueue())
+        {
+            Instances.DialogManager.CreateDialog()
+                .WithTitle(LangKeys.ChooseQueueRun.ToLocalization())
+                .WithContent(LangKeys.QueueResumeHint.ToLocalization())
+                .WithActionButton(LangKeys.ButtonCancel.ToLocalization(), _ => { }, true)
+                .WithActionButton(LangKeys.ResumePending.ToLocalization(), _ => StartTaskCore(true), true)
+                .WithActionButton(LangKeys.RunAllChecked.ToLocalization(), _ => StartTaskCore(false), true)
+                .TryShow();
+        }
         else
-            StartTask();
+            StartTaskCore(false);
     }
 
-    public void StartTask()
+    public void StartTask() => StartTaskCore(true);
+
+    private void StartTaskCore(bool resume)
     {
         using var _ = BeginUiLogScope("StartTask");
         LoggerHelper.UserAction("启动任务", $"{DescribeCurrentSelection()}, {Processor.DescribeAdbConnectionTarget()}, {DescribeSelectedTasks()}",
@@ -847,7 +874,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (PlatformControllerFactory.CanInitializeWithoutDevice && Processor.MaaTasker?.Controller == null)
             LoggerHelper.Info("平台控制器尚未初始化，将在任务启动时自动创建。");
 
-        Processor.Start();
+        Processor.StartFromQueue(resume);
     }
 
     private bool HasApplicablePreTask()

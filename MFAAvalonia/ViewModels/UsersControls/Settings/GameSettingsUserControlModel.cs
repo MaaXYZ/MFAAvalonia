@@ -70,7 +70,11 @@ public partial class GameSettingsUserControlModel : ViewModelBase
 
     partial void OnContinueRunningWhenErrorChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.ContinueRunningWhenError, value);
 
-    partial void OnResumeInterruptedQueueChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.ResumeInterruptedQueue, value);
+    partial void OnResumeInterruptedQueueChanged(bool value)
+    {
+        HandlePropertyChanged(ConfigurationKeys.ResumeInterruptedQueue, value);
+        Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel.RefreshQueueStartLabel();
+    }
 
     // [ObservableProperty] private ObservableCollection<MaaInterface.MaaCustomResource> _currentResources = [];
     //

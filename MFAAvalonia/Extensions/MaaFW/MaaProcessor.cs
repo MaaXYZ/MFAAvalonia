@@ -3667,7 +3667,10 @@ public class MaaProcessor
         TryStart(dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState, reconnect: false);
     }
 
-    private bool TryStart(List<DragItemViewModel>? tasks, bool onlyStart, bool checkUpdate, bool ignoreCheckedState, bool reconnect)
+    internal void StartFromQueue(bool resume) =>
+        TryStart(null, onlyStart: false, checkUpdate: false, ignoreCheckedState: false, reconnect: false, resume: resume);
+
+    private bool TryStart(List<DragItemViewModel>? tasks, bool onlyStart, bool checkUpdate, bool ignoreCheckedState, bool reconnect, bool resume = true)
     {
         lock (_commandThreadLock)
         {
@@ -3677,7 +3680,7 @@ public class MaaProcessor
                 return false;
             }
 
-            if (EnqueueCommand(() => StartInternal(runId, tasks, onlyStart, checkUpdate, ignoreCheckedState, reconnect)))
+            if (EnqueueCommand(() => StartInternal(runId, tasks, onlyStart, checkUpdate, ignoreCheckedState, reconnect, resume)))
                 return true;
 
             EndTaskRun(runId);
@@ -3685,7 +3688,7 @@ public class MaaProcessor
         }
     }
 
-    private Task StartInternal(long runId, List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, bool ignoreCheckedState = false, bool reconnect = false)
+    private Task StartInternal(long runId, List<DragItemViewModel>? dragItemViewModels, bool onlyStart, bool checkUpdate, bool ignoreCheckedState, bool reconnect, bool resume)
     {
         try
         {
@@ -3700,7 +3703,7 @@ public class MaaProcessor
                 if (dragItemViewModels == null)
                 {
                     tasks = FilterExecutableTasks(ViewModel?.TaskItemViewModels);
-                    if (tasks.Count > 0 && InstanceConfiguration.GetValue(ConfigurationKeys.ResumeInterruptedQueue, true))
+                    if (resume && tasks.Count > 0 && InstanceConfiguration.GetValue(ConfigurationKeys.ResumeInterruptedQueue, true))
                         (tasks, completed) = TaskRunSelection.Resume(tasks, DateTimeOffset.UtcNow);
                 }
                 else

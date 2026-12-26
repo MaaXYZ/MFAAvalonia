@@ -244,7 +244,6 @@ public partial class MobileTaskQueueView : UserControl
         UserLogsTitle.Text = MobileLocalization.Get("UserLogs");
         TaskQueueDescription.Text = MobileLocalization.Get("TaskQueueDescription");
         OptionIntroductionTitle.Text = MobileLocalization.Get("TaskDescription");
-        StartTasksText.Text = MobileLocalization.Get("StartTasks");
         StopTasksText.Text = MobileLocalization.Get("StopTasks");
         if (_activeOptionItem != null)
             UpdateOptionIntroduction(_activeOptionItem);

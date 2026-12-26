@@ -532,7 +532,7 @@
                                           VerticalAlignment="Center"
                                           HorizontalAlignment="Center" />
                                     <TextBlock Margin="6 0 0 0" FontSize="13" FontWeight="SemiBold"
-                                               Text="{markup:I18n {x:Static helper:LangKeys.StartTask}}" />
+                                               Text="{Binding QueueStartLabel}" />
                                 </WrapPanel>
                                 <WrapPanel
                                     IsVisible="{Binding IsRunning}">
@@ -680,7 +680,7 @@
                                 Cursor="Hand"
                                 Background="Transparent"
                                 BorderThickness="0"
-                                ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.StartTask}}">
+                                ToolTip.Tip="{Binding QueueStartLabel}">
                             <Button.IsVisible>
                                 <MultiBinding Converter="{x:Static converters:BooleanAndConverter.NegateSecond}">
                                     <Binding Path="IsCompactMode" />

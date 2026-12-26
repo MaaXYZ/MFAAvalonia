@@ -2356,7 +2356,11 @@ Update using this archive?</value>
   <data name="RestoreResourceDefaultsConfirmation" xml:space="preserve"><value>Restore {1} item(s) in “{0}” to their defaults; they will then follow the resource's defaults. These are not preset values. Sub-option settings are kept.</value></data>
   <data name="RestoreResourceDefaultsConfirm" xml:space="preserve"><value>Restore group</value></data>
   <data name="ResetTasksToPreset" xml:space="preserve"><value>Reset to preset “{0}”</value></data>
-  <data name="ResumeInterruptedQueue" xml:space="preserve"><value>When restarting the queue, resume from the first unfinished task (succeeded tasks are skipped)</value></data>
+  <data name="ChooseQueueRun" xml:space="preserve"><value>Run options</value></data>
+  <data name="QueueResumeHint" xml:space="preserve"><value>Resuming skips tasks that succeeded in the last 12 hours. Run all checked tasks if you need to launch the game or sign in again.</value></data>
+  <data name="ResumePending" xml:space="preserve"><value>Resume remaining</value></data>
+  <data name="RunAllChecked" xml:space="preserve"><value>Run all checked</value></data>
+  <data name="ResumeInterruptedQueue" xml:space="preserve"><value>Allow resuming interrupted queues (ask on manual start, skip successful tasks on automatic start)</value></data>
   <data name="TaskConfigurationTitle" xml:space="preserve"><value>Task configuration</value></data>
   <data name="TaskCleanupPaused" xml:space="preserve"><value>Many tasks were not found in the resource. Automatic cleanup is paused. Please check the resource package.</value></data>
   <data name="TaskMissingFromResource" xml:space="preserve"><value>This task is no longer in the resource. If it is still missing the next time the application starts, it will be removed automatically.</value></data>

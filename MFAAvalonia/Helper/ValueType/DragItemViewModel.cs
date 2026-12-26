@@ -146,6 +146,7 @@ public partial class DragItemViewModel : ObservableObject
                     SetProperty(ref _isCheckedWithNull, previousValue);
                     if (InterfaceItem != null) InterfaceItem.Check = previousValue;
                 }
+                if (previousValue != _isCheckedWithNull) OwnerViewModel?.RefreshQueueStartLabel();
             }
         }
     }
