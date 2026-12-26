@@ -269,7 +269,23 @@ public static class AgentHelper
             throw new FileNotFoundException(errorMsg, executablePath);
         }
 
-        var isPythonProcess = IsPythonProcess(program, executablePath, replacedArgs);
+        var isPythonProcess = AgentPython.IsPythonProcess(program, executablePath, replacedArgs);
+
+        // Enable CPython faulthandler for launched Python Agents. The primary channel is the
+        // PYTHONFAULTHANDLER environment variable (see AgentPython). When CPython is started with
+        // -E, or -I which implies -E, that variable is ignored, so for a directly launched
+        // interpreter fall back to the equivalent "-X faulthandler" option before the script
+        // token. An empty PYTHONFAULTHANDLER in the MFA environment is the documented off switch
+        // (CPython treats any other value, including "0", as enabled), so the fallback must not
+        // resurrect a crash handler the user deliberately disabled.
+        if (AgentPython.TryEnableFaulthandlerViaXOption(
+                replacedArgs, executablePath, isPythonProcess,
+                faulthandlerExplicitlyDisabled: Environment.GetEnvironmentVariable(
+                    AgentPython.FaulthandlerEnvironmentVariable) == string.Empty))
+        {
+            LoggerHelper.Info("Agent 启动参数抑制了 PYTHON* 环境变量，已改用 -X faulthandler 启用崩溃回溯。");
+        }
+
         var shouldAddUnbufferedFlag = isPythonProcess
             && replacedArgs.Any(arg => arg.EndsWith(".py", StringComparison.OrdinalIgnoreCase))
             && !replacedArgs.Any(arg => string.Equals(arg, "-u", StringComparison.OrdinalIgnoreCase));
@@ -291,7 +307,7 @@ public static class AgentHelper
         startInfo.Environment["MFA_INSTANCE_ID"] = processor.InstanceId;
         startInfo.Environment["MFA_INSTANCE_NAME"] =
             MaaProcessorManager.Instance.GetInstanceName(processor.InstanceId) ?? string.Empty;
-        ApplyChildProcessEncodingEnvironmentVariables(startInfo, isPythonProcess);
+        AgentPython.ApplyChildProcessEnvironmentVariables(startInfo, isPythonProcess, replacedArgs);
         ApplyPiEnvironmentVariables(startInfo, processor);
 
         const int maxRetries = 3;
@@ -498,35 +514,6 @@ public static class AgentHelper
             return;
 
         startInfo.Environment[key] = value;
-    }
-
-    private static void ApplyChildProcessEncodingEnvironmentVariables(ProcessStartInfo startInfo, bool isPythonProcess)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            SetEnvironmentVariable(startInfo, "LANG", "C.UTF-8");
-            SetEnvironmentVariable(startInfo, "LC_ALL", "C.UTF-8");
-        }
-
-        if (!isPythonProcess)
-            return;
-
-        // Force Python and pip to emit UTF-8 regardless of the host system locale.
-        SetEnvironmentVariable(startInfo, "PYTHONIOENCODING", "utf-8");
-        SetEnvironmentVariable(startInfo, "PYTHONUTF8", "1");
-    }
-
-    private static bool IsPythonProcess(string? program, string executablePath, IReadOnlyCollection<string> args)
-    {
-        if (!string.IsNullOrWhiteSpace(program)
-            && program.Contains("python", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        if (!string.IsNullOrWhiteSpace(executablePath)
-            && Path.GetFileName(executablePath).Contains("python", StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        return args.Any(arg => arg.EndsWith(".py", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string NormalizePiLanguageCode(string? language)
