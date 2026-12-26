@@ -17,6 +17,7 @@
     <Compile Include="../MFAAvalonia/Helper/Updates/GitHubAssetPriority.cs" Link="Updates/GitHubAssetPriority.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaProcessorConfig.cs" Link="MaaProcessorConfig.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AdbDeviceWire.cs" Link="AdbDeviceWire.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/AgentStreamReader.cs" Link="AgentStreamReader.cs" />
     <Compile Include="../MFAAvalonia/Helper/ContentResolver.cs" Link="ContentResolver.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaControllerScreenshotOptions.cs" Link="MaaControllerScreenshotOptions.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/TaskQueue/QueueHold.cs" Link="TaskQueue/QueueHold.cs" />
