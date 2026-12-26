@@ -732,6 +732,7 @@
                              extensions:DragDropExtensions.AnimationDuration="190"
                              extensions:ScrollViewerExtensions.EnableEdgeFade="True"
                              ItemsSource="{Binding Path=TaskItemViewModels}"
+                             AutoScrollToSelectedItem="False"
                              Margin="0,3,0,0"
                              HorizontalAlignment="Stretch"
                              ScrollViewer.VerticalScrollBarVisibility="Auto"
