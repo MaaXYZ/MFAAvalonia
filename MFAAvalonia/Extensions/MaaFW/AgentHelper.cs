@@ -324,6 +324,7 @@ public static class AgentHelper
         AgentPython.ApplyChildProcessEnvironmentVariables(startInfo, isPythonProcess, replacedArgs);
         ApplyPiEnvironmentVariables(startInfo, processor);
 
+
         const int maxRetries = 3;
         SEHException? lastException = null;
         for (var attempt = 1; attempt <= maxRetries; attempt++)

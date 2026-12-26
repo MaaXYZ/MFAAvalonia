@@ -18,6 +18,8 @@
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaProcessorConfig.cs" Link="MaaProcessorConfig.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AdbDeviceWire.cs" Link="AdbDeviceWire.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AgentPython.cs" Link="AgentPython.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/AgentNativeGuard.cs" Link="AgentNativeGuard.cs" />
+    <Compile Include="../MFAAvalonia/Extensions/MaaFW/ControllerMethodOptions.cs" Link="ControllerMethodOptions.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/AgentStreamReader.cs" Link="AgentStreamReader.cs" />
     <Compile Include="../MFAAvalonia/Helper/ContentResolver.cs" Link="ContentResolver.cs" />
     <Compile Include="../MFAAvalonia/Extensions/MaaFW/MaaControllerScreenshotOptions.cs" Link="MaaControllerScreenshotOptions.cs" />

@@ -674,6 +674,25 @@ public static partial class VersionChecker
 
         updateTransaction.Commit();
 
+        // 更新完成后一次性检测（按新版本号查记录，命中即跳过；原生扩展 + controller 方式）：
+        try
+        {
+            AgentNativeGuard.RunAfterUpdate(
+                MaaProcessor.Interface?.Agent?.FirstOrDefault()?.ChildExec ?? string.Empty,
+                AppPaths.AgentDirectory,
+                newInterfacePath,
+                Path.Combine(AppPaths.ConfigDirectory, AgentNativeGuard.RecordsFileName),
+                latestVersion,
+                OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" :
+                OperatingSystem.IsLinux() ? "linux" : "unknown",
+                LoggerHelper.Info);
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"更新后组件兼容性检测异常（不影响更新结果）：{ex.Message}");
+        }
+
+
         if (containsCoreApplicationFiles && HasExecutableFileNameChanged(exeName, restartExecutablePath))
             TryRenameExecutableToBackup(exeName, allowCurrentProcessExecutable: true);
 

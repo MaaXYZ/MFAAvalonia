@@ -115,84 +115,38 @@ public partial class ConnectSettingsUserControlModel : ViewModelBase
         ConfigurationManager.CurrentInstance.SetValue(ConfigurationKeys.UseFingerprintMatching, value);
     }
 
+    // 选项顺序与枚举值单一事实源见 ControllerMethodOptions（GUI label 为本地化 key，保留原映射）。
     public static ObservableCollection<LocalizationViewModel> AdbControlScreenCapTypes =>
     [
-        new("Default")
-        {
-            Other = AdbScreencapMethods.None
-        },
-        new("RawWithGzip")
-        {
-            Other = AdbScreencapMethods.RawWithGzip
-        },
-        new("RawByNetcat")
-        {
-            Other = AdbScreencapMethods.RawByNetcat
-        },
-        new("Encode")
-        {
-            Other = AdbScreencapMethods.Encode
-        },
-        new("EncodeToFileAndPull")
-        {
-            Other = AdbScreencapMethods.EncodeToFileAndPull
-        },
-        new("MinicapDirect")
-        {
-            Other = AdbScreencapMethods.MinicapDirect
-        },
-        new("MinicapStream")
-        {
-            Other = AdbScreencapMethods.MinicapStream
-        },
-        new("EmulatorExtras")
-        {
-            Other = AdbScreencapMethods.EmulatorExtras
-        }
+        new("Default") { Other = AdbScreencapMethods.None },
+        new("RawWithGzip") { Other = AdbScreencapMethods.RawWithGzip },
+        new("RawByNetcat") { Other = AdbScreencapMethods.RawByNetcat },
+        new("Encode") { Other = AdbScreencapMethods.Encode },
+        new("EncodeToFileAndPull") { Other = AdbScreencapMethods.EncodeToFileAndPull },
+        new("MinicapDirect") { Other = AdbScreencapMethods.MinicapDirect },
+        new("MinicapStream") { Other = AdbScreencapMethods.MinicapStream },
+        new("EmulatorExtras") { Other = AdbScreencapMethods.EmulatorExtras },
     ];
 
     public static ObservableCollection<LocalizationViewModel> AdbControlInputTypes =>
     [
-        new("AutoDetect")
-        {
-            Other = AdbInputMethods.None
-        },
-        new("MiniTouch")
-        {
-            Other = AdbInputMethods.MinitouchAndAdbKey
-        },
-        new("MaaTouch")
-        {
-            Other = AdbInputMethods.Maatouch
-        },
-        new("AdbInput")
-        {
-            Other = AdbInputMethods.AdbShell
-        },
-        new("EmulatorExtras")
-        {
-            Other = AdbInputMethods.EmulatorExtras
-        },
+        new("AutoDetect") { Other = AdbInputMethods.None },
+        new("MiniTouch") { Other = AdbInputMethods.MinitouchAndAdbKey },
+        new("MaaTouch") { Other = AdbInputMethods.Maatouch },
+        new("AdbInput") { Other = AdbInputMethods.AdbShell },
+        new("EmulatorExtras") { Other = AdbInputMethods.EmulatorExtras },
     ];
+
     public static ObservableCollection<Win32ScreencapMethods> Win32ControlScreenCapTypes =>
-    [
-        Win32ScreencapMethods.FramePool, Win32ScreencapMethods.DXGI_DesktopDup, Win32ScreencapMethods.DXGI_DesktopDup_Window, Win32ScreencapMethods.PrintWindow, Win32ScreencapMethods.ScreenDC, Win32ScreencapMethods.GDI
-    ];
+        [.. ControllerMethodOptions.Win32Screencap];
     public static ObservableCollection<Win32InputMethod> Win32ControlInputTypes =>
-    [
-        Win32InputMethod.SendMessage, Win32InputMethod.Seize, Win32InputMethod.PostMessage, Win32InputMethod.LegacyEvent, Win32InputMethod.PostThreadMessage, Win32InputMethod.SendMessageWithCursorPos,
-        Win32InputMethod.PostMessageWithCursorPos, Win32InputMethod.SendMessageWithWindowPos,
-        Win32InputMethod.PostMessageWithWindowPos
-    ];
+        [.. ControllerMethodOptions.Win32Input];
     public static ObservableCollection<MacOSScreencapMethod> MacOSControlScreenCapTypes =>
-    [
-        MacOSScreencapMethod.ScreenCaptureKit
-    ];
+        [.. ControllerMethodOptions.MacOSScreencap];
     public static ObservableCollection<MacOSInputMethod> MacOSControlInputTypes =>
-    [
-        MacOSInputMethod.GlobalEvent, MacOSInputMethod.PostToPid
-    ];
+        [.. ControllerMethodOptions.MacOSInput];
     public static ObservableCollection<Win32ScreencapMethods> GamepadControlScreenCapTypes => Win32ControlScreenCapTypes;
+
     public static ObservableCollection<MaaFramework.Binding.GamepadType> GamepadTypes =>
     [
         MaaFramework.Binding.GamepadType.Xbox360, MaaFramework.Binding.GamepadType.DualShock4
