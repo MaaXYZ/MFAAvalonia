@@ -34,10 +34,24 @@ public class AgentContext
     // Only AgentContext owns the Process. The native client borrows it during startup.
     internal volatile Process? Process;
     internal volatile bool Stopping;
+    /// <summary>
+    /// Set once the LinkStart handshake completed for the current process. Until then an exit is
+    /// a startup failure, not a crash of a running Agent; StartProcess resets it per launch.
+    /// </summary>
+    internal volatile bool Handshaked;
     internal bool PlatformStopFailed;
     public IPlatformAgentSession? PlatformSession { get; set; }
-    public CancellationTokenSource? ReadCancellationTokenSource { get; set; }
-    public readonly Lock ReadLock = new();
+    /// <summary>
+    /// Current launch's stdout/stderr readers with take-once ownership, so the Exited handler and
+    /// an explicit stop drain (and report) them exactly once, after the process is gone.
+    /// </summary>
+    internal AgentPipelineSlot Readers { get; } = new();
+    /// <summary>
+    /// One-shot exit-log gate for the process currently in <see cref="Process"/>. Replaced by
+    /// StartProcess for every launch, so a LinkStart retry that spawns a new process logs that
+    /// process's exit again while the two shutdown paths of one process can never log it twice.
+    /// </summary>
+    internal volatile AgentExitLogGate? ExitGate;
     public SafeJobHandle? JobHandle { get; set; }
     public readonly Lock JobLock = new();
     public MaaInterface.MaaInterfaceAgent? Config { get; set; }
@@ -345,10 +359,16 @@ public static class AgentHelper
                 var connected = await client.LinkStartUnlessProcessExit(process, token);
                 token.ThrowIfCancellationRequested();
                 if (connected && !process.HasExited)
+                {
+                    // From here on a later exit is a running-Agent crash (自然退出), not a startup
+                    // failure. The exit itself is still recorded by the Exited handler / stop path.
+                    ctx.Handshaked = true;
                     return;
+                }
 
-                if (process.HasExited)
-                    LoggerHelper.Warning($"Agent 进程退出码：{process.ExitCode}");
+                // The process died during the handshake. Its exit code and startup-failure label
+                // are recorded once by the gated LogProcessExit in the Exited handler, so nothing
+                // is logged here; the loop retries or falls through to the failure throw below.
             }
             catch (SEHException ex)
             {
@@ -376,22 +396,38 @@ public static class AgentHelper
 
         ctx.Process = process;
         ctx.Stopping = false;
+        ctx.Handshaked = false;
+        ctx.ExitGate = new AgentExitLogGate();
         BindProcessLifetime(ctx);
 
         var stdout = process.StandardOutput.BaseStream;
         var stderr = process.StandardError.BaseStream;
-        var readToken = ResetReadCancellation(ctx).Token;
-        _ = TaskManager.RunTaskAsync(() => ReadProcessStreamAsync(stdout,
-            line => HandleOutputLine(line, processor, "Stdout"), readToken), token: readToken, noMessage: true);
-        _ = TaskManager.RunTaskAsync(() => ReadProcessStreamAsync(stderr,
-            line => HandleOutputLine(line, processor, "StdErr"), readToken), token: readToken, noMessage: true);
+        // Readers live until the pipes close at process exit. The token is only a forced-stop
+        // backstop; it is never cancelled before the process is gone, so nothing truncates output
+        // that the child had already written.
+        var cts = new CancellationTokenSource();
+        var readToken = cts.Token;
+        var pipeline = new AgentReaderPipeline(cts, [
+            Task.Run(() => AgentStreamReader.ReadProcessStreamAsync(stdout,
+                line => HandleOutputLine(line, processor, "Stdout"), readToken)),
+            Task.Run(() => AgentStreamReader.ReadProcessStreamAsync(stderr,
+                line => HandleOutputLine(line, processor, "StdErr"), readToken)),
+        ]);
+        ctx.Readers.Attach(pipeline);
 
         process.Exited += (_, _) =>
         {
             if (ctx.Stopping || !ReferenceEquals(ctx.Process, process))
                 return;
 
-            LoggerHelper.Info("Agent 进程已退出。");
+            // Natural exit: an exit before the handshake finished is a startup failure, not a
+            // crash of a running Agent. The pipes are closing, so take the pipeline and drain it
+            // to EOF to deliver the final lines, then report the raw exit code with the identity.
+            LogProcessExit(ctx, process, AgentStreamReader.ClassifyNaturalExit(ctx.Handshaked));
+            var taken = ctx.Readers.Take();
+            if (taken != null)
+                DrainAndReport(ctx, taken);
+            taken?.Release();
             processor.OnAgentUnavailable(ctx, process);
         };
         process.EnableRaisingEvents = true;
@@ -649,17 +685,26 @@ public static class AgentHelper
 
     private static bool StopProcess(AgentContext ctx)
     {
-        try { StopReadStreams(ctx); }
-        catch (Exception ex) { LoggerHelper.Warning($"停止读取 Agent 输出失败：{ex.Message}"); }
+        // Take reader ownership up front: if the Exited handler already took the pipeline (the
+        // process died naturally as the stop started), Take returns null and only the handler
+        // drains — the two shutdown paths can never double-clean.
+        var pipeline = ctx.Readers.Take();
 
         var process = ctx.Process;
         var exited = process == null;
+        // Whether the stop path is the one that ends a live process. If the process had already
+        // exited on its own, the stop must not claim credit for it ("主动停止" would mislabel a
+        // crash as a host shutdown); the shared exit gate then decides who logs.
+        var killedLiveProcess = false;
         if (process != null)
         {
             try
             {
                 if (!process.HasExited)
+                {
                     process.Kill(entireProcessTree: true);
+                    killedLiveProcess = true;
+                }
                 exited = process.WaitForExit(5000);
             }
             catch (Exception ex)
@@ -672,7 +717,14 @@ public static class AgentHelper
         catch (Exception ex) { LoggerHelper.Warning($"关闭 Agent Job Object 失败：{ex.Message}"); }
 
         if (process == null)
+        {
+            if (pipeline != null)
+            {
+                DrainAndReport(ctx, pipeline);
+                pipeline.Release();
+            }
             return true;
+        }
 
         if (!exited)
         {
@@ -690,21 +742,29 @@ public static class AgentHelper
         if (!exited)
         {
             LoggerHelper.Warning("未能确认 Agent 进程退出，将保留进程以便再次清理。");
+            // The pipes can never reach EOF while the process lives; hand the pipeline back to
+            // the slot (readers keep running, nothing is cancelled) so a later stop attempt can
+            // still drain it instead of losing the tail output for good.
+            if (pipeline != null) ctx.Readers.Attach(pipeline);
             return false;
         }
 
+        // Exit-reason classification lives in the pure, unit-tested AgentStreamReader functions.
+        // A process torn down before finishing the handshake is always a startup failure; after a
+        // successful handshake, the stop either killed a live process (主动停止) or found one that
+        // had already exited on its own (which the exit gate may already have logged as natural).
+        LogProcessExit(ctx, process,
+            AgentStreamReader.ClassifyStopPathExit(ctx.Handshaked, killedLiveProcess));
+        if (pipeline != null)
+        {
+            // The process is gone and its write handles are closed: readers now hit EOF on their
+            // own, so drain delivers everything still buffered in the pipes before releasing.
+            DrainAndReport(ctx, pipeline);
+            pipeline.Release();
+        }
         ctx.Process = null;
         TryDispose(process, "Agent 进程对象");
         return true;
-    }
-
-    /// <summary>
-    /// 停止所有 Agent 的输出流读取
-    /// </summary>
-    public static void StopAllReadStreams(List<AgentContext> contexts)
-    {
-        foreach (var ctx in contexts)
-            StopReadStreams(ctx);
     }
 
     /// <summary>
@@ -717,25 +777,58 @@ public static class AgentHelper
 
     #region 内部辅助方法
 
-    private static CancellationTokenSource ResetReadCancellation(AgentContext ctx)
+    /// <summary>
+    /// Logs one process exit with its identity: Agent name, PID, raw exit code, the exit reason
+    /// (natural / startup failure / host stop / already gone at stop), and the moment it was seen.
+    /// Guarded by <see cref="AgentExitLogGate"/>: when the Exited handler and a stop race over the
+    /// same process, exactly the first caller logs. Exit-code values above 128 on POSIX get an
+    /// explicitly-marked signal inference (132 suggests SIGILL but does not prove it — only the
+    /// faulthandler traceback in stderr does).
+    /// </summary>
+    private static void LogProcessExit(AgentContext ctx, Process process, AgentExitReason reason)
     {
-        lock (ctx.ReadLock)
+        if (ctx.ExitGate is { } gate && !gate.TryBeginLog())
+            return;
+        try
         {
-            ctx.ReadCancellationTokenSource?.Cancel();
-            ctx.ReadCancellationTokenSource?.Dispose();
-            ctx.ReadCancellationTokenSource = new CancellationTokenSource();
-            return ctx.ReadCancellationTokenSource;
+            var agentName = ctx.Config?.ChildExec ?? "unknown";
+            var pid = "unknown";
+            try { pid = process.Id.ToString(); } catch (InvalidOperationException) { }
+            int? exitCode = null;
+            try { if (process.HasExited) exitCode = process.ExitCode; }
+            catch (Exception ex) { LoggerHelper.Warning($"读取 Agent 退出码失败：{ex.Message}"); }
+            LoggerHelper.Info(
+                $"Agent 进程已退出（{reason.ToLogLabel()}）："
+                + $"agent={agentName} pid={pid} {AgentStreamReader.FormatExitCode(exitCode, !OperatingSystem.IsWindows())} "
+                + $"time={DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}");
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"记录 Agent 退出信息失败：{ex.Message}");
         }
     }
 
-    private static void StopReadStreams(AgentContext ctx)
+    /// <summary>
+    /// Boundedly waits for the taken pipeline's readers (process is already gone, so pipes close)
+    /// and logs the outcome per stream: EOF / canceled / faulted / timed-out. Never holds a lock
+    /// the reader callbacks could need; HandleOutputLine only posts to the UI dispatcher, so this
+    /// wait cannot deadlock.
+    /// </summary>
+    private static void DrainAndReport(AgentContext ctx, AgentReaderPipeline pipeline)
     {
-        lock (ctx.ReadLock)
+        try
         {
-            if (ctx.ReadCancellationTokenSource == null) return;
-            ctx.ReadCancellationTokenSource.Cancel();
-            ctx.ReadCancellationTokenSource.Dispose();
-            ctx.ReadCancellationTokenSource = null;
+            var outcome = AgentStreamReader.Drain(pipeline, AgentStreamReader.DefaultDrain);
+            var summary = AgentStreamReader.DescribeDrain(outcome.Results);
+            if (summary != null)
+            {
+                var timedOut = outcome.TimedOut ? "（等待超时后强制取消）" : "";
+                LoggerHelper.Warning($"Agent 输出读取结束状态：{summary}{timedOut} agent={ctx.Config?.ChildExec ?? "unknown"}");
+            }
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Warning($"等待 Agent 输出读取结束失败：{ex.Message}");
         }
     }
 
@@ -898,39 +991,15 @@ public static class AgentHelper
 
     #region 流读取
 
-    private static readonly Encoding Utf8Strict = new UTF8Encoding(false, true);
+    // The byte-level pipe reader now lives in AgentStreamReader (so Core.Tests can compile it
+    // directly). The Unicode-escape decoding below stays with the log-line protocol.
+
     private static readonly Regex UnicodeSurrogatePairRegex = new(
         @"\\u([dD][89abAB][0-9a-fA-F]{2})\\u([dD][cdefCDEF][0-9a-fA-F]{2})",
         RegexOptions.Compiled);
     private static readonly Regex UnicodeEscapeRegex = new(
         @"\\u([0-9a-fA-F]{4})",
         RegexOptions.Compiled);
-    private static readonly Lazy<Encoding> GbkEncoding = new(() =>
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(936);
-    });
-    private static readonly Lazy<Encoding> Gb18030Encoding = new(() =>
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(54936);
-    });
-    private static readonly Lazy<Encoding> Big5Encoding = new(() =>
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(950);
-    });
-
-    private static string DecodeProcessLine(byte[] buffer)
-    {
-        try { return Utf8Strict.GetString(buffer); }
-        catch (DecoderFallbackException) { }
-        try { return Gb18030Encoding.Value.GetString(buffer); }
-        catch (DecoderFallbackException) { }
-        try { return GbkEncoding.Value.GetString(buffer); }
-        catch (DecoderFallbackException) { }
-        return Big5Encoding.Value.GetString(buffer);
-    }
 
     private static string DecodeUnicodeEscapes(string text)
     {
@@ -957,40 +1026,6 @@ public static class AgentHelper
             LoggerHelper.Warning($"解码 Agent Unicode 转义失败：{ex.Message}");
             return text;
         }
-    }
-
-    internal static async Task ReadProcessStreamAsync(Stream stream, Action<string> onLine, CancellationToken token)
-    {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        var readBuffer = new byte[4096];
-        var lineBuffer = new List<byte>();
-
-        while (!token.IsCancellationRequested)
-        {
-            int bytesRead;
-            try { bytesRead = await stream.ReadAsync(readBuffer.AsMemory(0, readBuffer.Length), token); }
-            catch (OperationCanceledException) { break; }
-            if (bytesRead <= 0) break;
-
-            for (int i = 0; i < bytesRead; i++)
-            {
-                var value = readBuffer[i];
-                if (value == (byte)'\n')
-                {
-                    if (lineBuffer.Count > 0 && lineBuffer[^1] == (byte)'\r')
-                        lineBuffer.RemoveAt(lineBuffer.Count - 1);
-                    onLine(lineBuffer.Count > 0 ? DecodeProcessLine(lineBuffer.ToArray()) : string.Empty);
-                    lineBuffer.Clear();
-                }
-                else
-                {
-                    lineBuffer.Add(value);
-                }
-            }
-        }
-
-        if (lineBuffer.Count > 0)
-            onLine(DecodeProcessLine(lineBuffer.ToArray()));
     }
 
     #endregion
