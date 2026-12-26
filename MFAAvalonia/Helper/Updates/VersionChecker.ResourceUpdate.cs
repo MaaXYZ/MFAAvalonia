@@ -674,17 +674,49 @@ public static partial class VersionChecker
 
         updateTransaction.Commit();
 
-        // 更新完成后一次性检测（按新版本号查记录，命中即跳过；原生扩展 + controller 方式）：
+        // 更新完成后一次性检测（按项目+版本查完整记录，命中即跳过；原生扩展 + controller 方式）。
+        // 解释器取自**新落盘的** interface.json（而非内存中的旧 Interface），与 AgentHelper 启动
+        // Agent 时的 ChildExec 解析路径一致（ReplacePlaceholder + 相对路径）；PI V2 支持多 Agent
+        // （object[]），协议未声明 agent/libs 原生扩展归属哪个 Agent，故按保守策略取首个解释器
+        // 探测全部原生扩展（多探不误判），并在日志中注明（详见 AgentNativeGuard 头注释）。
+        // 检测在 updateTransaction.Commit() 之后执行：任何异常只记日志，绝不回滚/影响已提交的更新。
         try
         {
+            var guardHost = OperatingSystem.IsAndroid() ? "android"
+                : OperatingSystem.IsWindows() ? "windows"
+                : OperatingSystem.IsMacOS() ? "macos"
+                : OperatingSystem.IsLinux() ? "linux" : "unknown";
+            var guardInterpreter = string.Empty;
+            var guardAgentCount = 0;
+            if (File.Exists(newInterfacePath))
+            {
+                var updatedInterface = JObject.Parse(await File.ReadAllTextAsync(newInterfacePath));
+                var agentToken = updatedInterface["agent"];
+                var agentConfigs = agentToken switch
+                {
+                    JArray arr => arr.OfType<JObject>().ToList(),
+                    JObject obj => [obj],
+                    _ => [],
+                };
+                guardAgentCount = agentConfigs.Count;
+                var rawExec = agentConfigs.FirstOrDefault()?["child_exec"]?.ToString() ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(rawExec))
+                {
+                    guardInterpreter = MaaInterface.ReplacePlaceholder(rawExec, AppPaths.DataRoot, true) ?? string.Empty;
+                    if (guardInterpreter.Contains('/') || guardInterpreter.Contains('\\'))
+                        guardInterpreter = Path.GetFullPath(guardInterpreter, AppPaths.DataRoot);
+                }
+            }
+            if (guardAgentCount > 1)
+                LoggerHelper.Info($"检测到 {guardAgentCount} 个 PI Agent（多 Agent 场景）：原生扩展按首个解释器统一探测（保守超集）");
+
             AgentNativeGuard.RunAfterUpdate(
-                MaaProcessor.Interface?.Agent?.FirstOrDefault()?.ChildExec ?? string.Empty,
+                guardInterpreter,
                 AppPaths.AgentDirectory,
                 newInterfacePath,
                 Path.Combine(AppPaths.ConfigDirectory, AgentNativeGuard.RecordsFileName),
                 latestVersion,
-                OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" :
-                OperatingSystem.IsLinux() ? "linux" : "unknown",
+                guardHost,
                 LoggerHelper.Info);
         }
         catch (Exception ex)
