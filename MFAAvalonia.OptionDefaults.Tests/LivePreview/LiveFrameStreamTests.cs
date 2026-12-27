@@ -115,7 +115,7 @@ public partial class OptionControlsTests
     {
         using var context = new OptionControlsTestContext();
         using var stream = new LiveFrameStream();
-        var surface = new LiveFrameSurface { Stream = stream, Width = 160, Height = 160 };
+        var surface = new LiveFrameSurface { Stream = stream, Width = 160, Height = 160, CornerRadius = new CornerRadius(12) };
         context.Show(new Avalonia.Controls.Border { Background = Avalonia.Media.Brushes.Black, Child = surface });
         foreach (var landscape in new[] { true, false, true, false, true })
         {
@@ -137,6 +137,11 @@ public partial class OptionControlsTests
             Assert.Equal(200, ReadPixel(result, x, yMid + 24)[0]);
             Assert.Equal(landscape ? 0 : 100, ReadPixel(result, x, yMid - 64)[0]);
             Assert.Equal(landscape ? 200 : 0, ReadPixel(result, x - 64, yMid + 16)[0]);
+            // The clip follows the fitted image when letterboxing changes axis.
+            var left = x - (landscape ? 80 : 45);
+            var top = yMid - (landscape ? 45 : 80);
+            Assert.Equal(0, ReadPixel(result, left + 1, top + 1)[0]);
+            Assert.Equal(100, ReadPixel(result, left + 12, top + 2)[0]);
             var good = stream.Bitmap;
             Assert.False(stream.Submit(data.AsSpan(1), h, w, 3, stream.Generation));
             stream.Present();

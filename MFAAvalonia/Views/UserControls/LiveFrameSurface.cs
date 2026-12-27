@@ -13,6 +13,17 @@ namespace MFAAvalonia.Views.UserControls;
 /// <summary>Draws the latest frame on the window clock without replacing an Image.Source.</summary>
 public sealed class LiveFrameSurface : Control
 {
+    public static readonly StyledProperty<CornerRadius> CornerRadiusProperty =
+        Border.CornerRadiusProperty.AddOwner<LiveFrameSurface>();
+
+    static LiveFrameSurface() => AffectsRender<LiveFrameSurface>(CornerRadiusProperty);
+
+    public CornerRadius CornerRadius
+    {
+        get => GetValue(CornerRadiusProperty);
+        set => SetValue(CornerRadiusProperty, value);
+    }
+
     public static readonly StyledProperty<LiveFrameStream?> StreamProperty =
         AvaloniaProperty.Register<LiveFrameSurface, LiveFrameStream?>(nameof(Stream));
 
@@ -117,20 +128,22 @@ public sealed class LiveFrameSurface : Control
         var scale = Math.Min(Bounds.Width / image.Size.Width, Bounds.Height / image.Size.Height);
         var width = image.Size.Width * scale;
         var height = image.Size.Height * scale;
-        context.DrawImage(image, new Rect((Bounds.Width - width) / 2, (Bounds.Height - height) / 2, width, height));
+        var frame = new Rect((Bounds.Width - width) / 2, (Bounds.Height - height) / 2, width, height);
+        using var clip = CornerRadius == default ? default : context.PushClip(new RoundedRect(frame, CornerRadius));
+        context.DrawImage(image, frame);
 
         // The last good frame stays visible during capture interruptions.
-        if (_shownSeconds == 0 || Bounds.Height < 40) return;
+        if (_shownSeconds == 0 || height < 40) return;
         var age = TimeSpan.FromSeconds(_shownSeconds);
         var label = age.TotalHours >= 1 ? $"{(int)age.TotalHours}:{age.Minutes:00}:{age.Seconds:00}" : $"{age.Minutes:00}:{age.Seconds:00}";
         var text = new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
             Typeface.Default, 12, Brushes.White);
         var badgeWidth = Math.Ceiling(text.Width) + 32;
-        if (Bounds.Width < badgeWidth + 16) return;
-        var left = Bounds.Width - badgeWidth - 8;
-        context.DrawRectangle(BadgeBackground, null, new Rect(left, 8, badgeWidth, 24), 6, 6);
-        context.FillRectangle(PauseColor, new Rect(left + 8, 15, 3, 10));
-        context.FillRectangle(PauseColor, new Rect(left + 14, 15, 3, 10));
-        context.DrawText(text, new Point(left + 23, 20 - text.Height / 2));
+        if (width < badgeWidth + 16) return;
+        var left = frame.Right - badgeWidth - 8;
+        context.DrawRectangle(BadgeBackground, null, new Rect(left, frame.Y + 8, badgeWidth, 24), 6, 6);
+        context.FillRectangle(PauseColor, new Rect(left + 8, frame.Y + 15, 3, 10));
+        context.FillRectangle(PauseColor, new Rect(left + 14, frame.Y + 15, 3, 10));
+        context.DrawText(text, new Point(left + 23, frame.Y + 20 - text.Height / 2));
     }
 }

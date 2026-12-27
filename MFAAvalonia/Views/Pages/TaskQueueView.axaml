@@ -990,23 +990,19 @@
                     </Button>
                 </dashboard:DashboardCard.HeaderActions>
                 <Grid IsVisible="{Binding IsLiveViewExpanded}" Margin="0,8,0,0" RowDefinitions="*,Auto">
-                    <Border x:Name="LiveViewFrame" CornerRadius="{DynamicResource DashboardControlRadius}" ClipToBounds="True"
-                            Background="{DynamicResource SukiCardBackground}" BorderBrush="{DynamicResource SukiControlBorderBrush}" BorderThickness="1">
-                        <Grid>
-                            <controls:LiveFrameSurface x:Name="PreviewSurface" Stream="{Binding LiveFrames}" IsVisible="{Binding IsLiveViewVisible}"
-                                                       DoubleTapped="LiveFrame_OnDoubleTapped" />
-                            <StackPanel Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveViewVisible}">
-                                <avalonia1:FluentIcon Icon="Desktop" IconSize="Size24" HorizontalAlignment="Center" Foreground="{DynamicResource SukiLowText}" />
-                                <TextBlock Classes="ToolbarLabel" HorizontalAlignment="Center" IsVisible="{Binding !IsConnected}"
-                                           Text="{markup:I18n {x:Static helper:LangKeys.Unconnected}}" />
-                                <TextBlock Classes="ToolbarLabel" HorizontalAlignment="Center" IsVisible="{Binding IsConnected}"
-                                           Text="{markup:I18n {x:Static helper:LangKeys.ScreenshotPlaceholder}}" />
-                                <Button Command="{Binding ReconnectCommand}" HorizontalAlignment="Center" Padding="12,4"
-                                        IsVisible="{Binding !IsConnected}" IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                                        Content="{markup:I18n {x:Static helper:LangKeys.Reconnect}}" />
-                            </StackPanel>
-                        </Grid>
-                    </Border>
+                    <controls:LiveFrameSurface x:Name="PreviewSurface" CornerRadius="{DynamicResource DashboardControlRadius}"
+                                               Stream="{Binding LiveFrames}" IsVisible="{Binding IsLiveViewVisible}"
+                                               DoubleTapped="LiveFrame_OnDoubleTapped" />
+                    <StackPanel Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveViewVisible}">
+                        <avalonia1:FluentIcon Icon="Desktop" IconSize="Size24" HorizontalAlignment="Center" Foreground="{DynamicResource SukiLowText}" />
+                        <TextBlock Classes="ToolbarLabel" HorizontalAlignment="Center" IsVisible="{Binding !IsConnected}"
+                                   Text="{markup:I18n {x:Static helper:LangKeys.Unconnected}}" />
+                        <TextBlock Classes="ToolbarLabel" HorizontalAlignment="Center" IsVisible="{Binding IsConnected}"
+                                   Text="{markup:I18n {x:Static helper:LangKeys.ScreenshotPlaceholder}}" />
+                        <Button Command="{Binding ReconnectCommand}" HorizontalAlignment="Center" Padding="12,4"
+                                IsVisible="{Binding !IsConnected}" IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
+                                Content="{markup:I18n {x:Static helper:LangKeys.Reconnect}}" />
+                    </StackPanel>
                     <Grid Grid.Row="1" Margin="2,7,2,0" ColumnDefinitions="Auto,*,Auto,Auto" IsVisible="{Binding IsLiveViewVisible}">
                         <Ellipse Width="7" Height="7" Fill="{DynamicResource SukiSuccessColor}" Margin="0,0,6,0" VerticalAlignment="Center" />
                         <Grid Grid.Column="1" Margin="0,0,6,0">
