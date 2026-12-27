@@ -13,47 +13,39 @@
     xmlns:suki="https://github.com/kikipoulet/SukiUI"
     xmlns:userControls="clr-namespace:MFAAvalonia.Views.UserControls"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <StackPanel Spacing="9">
-        <TextBlock
-            FontWeight="SemiBold"
-            HorizontalAlignment="Center"
-            Text="{markup:I18n {x:Static helper:LangKeys.GlobalConfigTip}}" />
-        <suki:GlassCard Classes="ScenicPanel" Padding="25,8,25,8">
-            <StackPanel Spacing="20">
-                <DockPanel>
-                    <userControls:HotKeyEditor
-                        DockPanel.Dock="Right"
-                        Height="40"
-                        HotKey="{Binding HotKeyShowGui}"
-                        IsEnabled="{Binding EnableHotKey}"
-                        Margin="0,0,4,0"
-                        Width="205" />
-                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="SemiBold"
-                            Text="{markup:I18n {x:Static helper:LangKeys.HotKeyShowGui}}"
-                            VerticalAlignment="Center" />
-                    </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <userControls:HotKeyEditor
-                        DockPanel.Dock="Right"
-                        Height="40"
-                        HotKey="{Binding HotKeyLinkStart}"
-                        IsEnabled="{Binding EnableHotKey}"
-                        Margin="0,0,4,0"
-                        Width="205" />
-                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="SemiBold"
-                            Text="{markup:I18n {x:Static helper:LangKeys.HotKeyLinkStart}}"
-                            VerticalAlignment="Center" />
-                    </StackPanel>
-                </DockPanel>
-            </StackPanel>
-
-        </suki:GlassCard>
+    <StackPanel Margin="16,0">
+        <TextBlock Margin="0,14,0,0" FontSize="13" TextWrapping="Wrap"
+                   Foreground="{DynamicResource SukiLowText}"
+                   Text="{markup:I18n {x:Static helper:LangKeys.GlobalConfigTip}}" />
+        <Border Classes="SettingsLine">
+            <suki:SettingsRow>
+                <userControls:HotKeyEditor
+                    Height="40"
+                    HotKey="{Binding HotKeyShowGui}"
+                    IsEnabled="{Binding EnableHotKey}" />
+                <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
+                        FontWeight="SemiBold"
+                        Text="{markup:I18n {x:Static helper:LangKeys.HotKeyShowGui}}"
+                        VerticalAlignment="Center" />
+                </StackPanel>
+            </suki:SettingsRow>
+        </Border>
+        <Border Classes="SettingsLine">
+            <suki:SettingsRow>
+                <userControls:HotKeyEditor
+                    Height="40"
+                    HotKey="{Binding HotKeyLinkStart}"
+                    IsEnabled="{Binding EnableHotKey}" />
+                <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
+                        FontWeight="SemiBold"
+                        Text="{markup:I18n {x:Static helper:LangKeys.HotKeyLinkStart}}"
+                        VerticalAlignment="Center" />
+                </StackPanel>
+            </suki:SettingsRow>
+        </Border>
     </StackPanel>
 </UserControl>

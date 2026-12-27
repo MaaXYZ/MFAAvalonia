@@ -83,54 +83,51 @@
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,15,25,15">
             <StackPanel Spacing="10">
-                <DockPanel IsVisible="False">
+                <suki:SettingsRow IsVisible="False">
                     <ComboBox
-                        DockPanel.Dock="Right"
                         ItemsSource="{Binding UIUpdateChannelList}"
-                        DisplayMemberBinding="{Binding Name}" Width="215"
+                        DisplayMemberBinding="{Binding Name}"
                         SelectedIndex="{Binding UIUpdateChannelIndex}"
                         IsEnabled="{Binding !IsUpdating, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.UIUpdateChannel}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
                         ItemsSource="{Binding ResourceUpdateChannelList}"
-                        DisplayMemberBinding="{Binding Name}" Width="215"
+                        DisplayMemberBinding="{Binding Name}"
                         SelectedIndex="{Binding ResourceUpdateChannelIndex}"
                         IsEnabled="{Binding !IsUpdating, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.ResourceUpdateChannel}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
                         ItemsSource="{Binding DownloadSourceList}"
-                        DisplayMemberBinding="{Binding Name}" Width="215"
+                        DisplayMemberBinding="{Binding Name}"
                         SelectedIndex="{Binding DownloadSourceIndex}"
                         IsEnabled="{Binding !IsUpdating, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.ResourceDownloadSource}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <Grid IsVisible="{Binding DownloadSourceIndex, Converter={x:Static counts:CountConverters.IsZero}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -246,202 +243,178 @@
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,15,25,15">
             <StackPanel Spacing="15">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnableCheckVersion}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutomaticDetectionUpdate}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnableAutoUpdateResource}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutomaticUpdateResource}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel IsVisible="False">
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow IsVisible="False">
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnableAutoUpdateMFA}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutomaticUpdateMFA}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,15,25,15">
             <StackPanel Spacing="15">
-                <DockPanel IsVisible="False">
-                    <Button
+                <suki:SettingsRow IsVisible="False">
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding CheckMFAUpdateCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.CheckMFA}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.CheckMFA}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <Button
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding CheckResourceUpdateCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.CheckResource}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.CheckResource}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel IsVisible="False">
-                    <Button
+                </suki:SettingsRow>
+                <suki:SettingsRow IsVisible="False">
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding UpdateMFACommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.SoftwareUpdate}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.SoftwareUpdate}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <Button
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding UpdateResourceCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.UpdateResource}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.UpdateResource}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <Button
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding RedownloadResourceCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.RedownloadResourceFullPackage}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.RedownloadResourceFullPackage}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel IsVisible="{Binding ShowLocalPackageUpdate}">
-                    <Button
+                </suki:SettingsRow>
+                <suki:SettingsRow IsVisible="{Binding ShowLocalPackageUpdate}">
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding UpdateResourceFromLocalPackageCommand}"
                         Content="{fluent:FluentIcon Icon=FolderArrowUp, IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="选择本地更新包并执行当前更新逻辑（资源与程序可一起更新）" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="本地更新包更新"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <!-- <DockPanel IsVisible="{Binding DownloadSourceIndex, Converter={x:Static counts:CountConverters.IsOne}}"> -->
-                <DockPanel IsVisible="False">
-                    <Button
+                <suki:SettingsRow IsVisible="False">
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding UpdateMaaFWCommand}"
                         Content="{fluent:FluentIcon Icon=ArrowRepeatAll,
                                                           IconSize=Size16}"
                         IsEnabled="{Binding CanChangeUpdateSettings, Source={x:Static helper:Instances.RootViewModel}}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.UpdateMaaFW}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.UpdateMaaFW}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
     </StackPanel>

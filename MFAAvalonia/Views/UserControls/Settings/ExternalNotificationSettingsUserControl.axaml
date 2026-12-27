@@ -23,52 +23,47 @@
                         Classes="ScenicPanel"
                         Padding="25,7,25,7">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <Button
+                <suki:SettingsRow>
+                    <Button HorizontalAlignment="Right"
                         BorderBrush="Transparent"
                         BorderThickness="0"
                         Command="{Binding ExternalNotificationSendTestCommand}"
                         Content="{fluent:FluentIcon Icon=Send,
                                                           IconSize=Size16}"
-                        DockPanel.Dock="Right"
                         Height="40"
-                        HorizontalAlignment="Center"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        Margin="0,0,4,0"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSendTest}}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSendTest}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding IncludeTaskList}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationIncludeTaskList}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnabledCustom}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationEnableCustomNotificationMessage}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <DockPanel IsVisible="{Binding EnabledCustom}">
                     <TextBox
                         DockPanel.Dock="Right" MaxHeight="40"
@@ -93,114 +88,103 @@
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding DingTalkEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.DingTalk}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding DingTalkEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding DingTalkToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding DingTalkToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationBotToken}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding DingTalkSecret}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding DingTalkSecret}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationDingTalkSecret}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EmailEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.Email}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding EmailEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding EmailAccount}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding EmailAccount}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationEmailAccount}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding EmailSecret}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding EmailSecret}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationEmailSecret}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding LarkEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.Lark}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding LarkEnabled}">
                     <DockPanel>
                         <TextBox
@@ -218,558 +202,495 @@
                                 TooltipText="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationLarkWebhookDescription}}" />
                         </StackPanel>
                     </DockPanel>
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding LarkId}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding LarkId}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationLarkID}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding LarkToken}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding LarkToken}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationBotToken}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding WxPusherEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.WxPusher}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding WxPusherEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding WxPusherUid}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding WxPusherUid}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationWxPusherUID}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding WxPusherToken}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding WxPusherToken}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationBotToken}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding TelegramEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="Telegram"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding TelegramEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding TelegramChatId}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding TelegramChatId}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationTelegramChatId}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding TelegramBotToken}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding TelegramBotToken}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationBotToken}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding DiscordEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="Discord Bot"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding DiscordEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding DiscordChannelId}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding DiscordChannelId}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationDiscordChannelId}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding DiscordBotToken}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding DiscordBotToken}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationBotToken}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding DiscordWebhookEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="Discord Webhook"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding DiscordWebhookEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding DiscordWebhookName}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding DiscordWebhookName}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationDiscordWebhookName}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding DiscordWebhookUrl}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding DiscordWebhookUrl}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationWebhookUrl}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding OnebotEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="Onebot"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding OnebotEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding OnebotServer}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding OnebotServer}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationOneBotServer}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding OnebotKey}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding OnebotKey}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationOneBotKey}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding OnebotUser}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding OnebotUser}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationOneBotUser}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding SmtpEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="SMTP"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel IsVisible="{Binding SmtpEnabled}">
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow IsVisible="{Binding SmtpEnabled}">
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding SmtpUseSsl}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpSsl}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel IsVisible="{Binding SmtpEnabled}">
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow IsVisible="{Binding SmtpEnabled}">
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding SmtpRequireAuthentication}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpAuth}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding SmtpEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding SmtpServer}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding SmtpServer}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpServer}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding SmtpPort}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding SmtpPort}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpPort}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel IsVisible="{Binding SmtpRequireAuthentication}">
+                    </suki:SettingsRow>
+                    <suki:SettingsRow IsVisible="{Binding SmtpRequireAuthentication}">
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding SmtpUser}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding SmtpUser}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpUser}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel IsVisible="{Binding SmtpRequireAuthentication}">
+                    </suki:SettingsRow>
+                    <suki:SettingsRow IsVisible="{Binding SmtpRequireAuthentication}">
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding SmtpPassword}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding SmtpPassword}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpPassword}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding SmtpFrom}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding SmtpFrom}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpFrom}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding SmtpTo}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding SmtpTo}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSmtpTo}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding QmsgEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="Qmsg"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding QmsgEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding QmsgServer}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding QmsgServer}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationQmsgServer}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding QmsgKey}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding QmsgKey}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationQmsgKey}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding QmsgUser}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding QmsgUser}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationQmsgUser}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding QmsgBot}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding QmsgBot}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationQmsgBot}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
 
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding ServerChanEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="Server酱"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding ServerChanEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <suki:PasswordBox Height="33"
-                                          DockPanel.Dock="Right"
-                                          HorizontalAlignment="Center"
-                                          Password="{Binding ServerChanSendKey}"
-                                          Width="215" />
+                                          HorizontalAlignment="Stretch"
+                                          Password="{Binding ServerChanSendKey}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationServerChanSendKey}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,5,25,5">
             <StackPanel Spacing="8">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding CustomWebhookEnabled}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.CustomWebhook}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Spacing="8" IsVisible="{Binding CustomWebhookEnabled}">
-                    <DockPanel>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding CustomWebhookUrl}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding CustomWebhookUrl}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationWebhookUrl}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
                         <TextBox
-                            DockPanel.Dock="Right"
-                            HorizontalAlignment="Center"
-                            Text="{Binding CustomWebhookContentType}"
-                            Width="215" />
+                            HorizontalAlignment="Stretch"
+                            Text="{Binding CustomWebhookContentType}" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 Text="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationCustomWebhookContentType}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                     <DockPanel>
                         <TextBox
                             DockPanel.Dock="Right"

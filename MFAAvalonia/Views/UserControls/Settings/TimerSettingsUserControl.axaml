@@ -55,48 +55,46 @@
             HorizontalAlignment="Center"
             IsVisible="{Binding InstanceList.Count, Source={x:Static other:TimerModel.Instance}, Converter={x:Static counts:CountConverters.HasMultiple}}"
             Text="{markup:I18n {x:Static helper:LangKeys.GlobalConfigTip}}" />
-        <suki:GlassCard Classes="ScenicPanel" Padding="25">
-            <StackPanel Spacing="20">
-                <DockPanel>
-                    <ToggleSwitch
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <StackPanel Spacing="12">
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding TimerModels.ForceScheduledStart}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.ForceScheduledStartTip}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="DemiBold"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.ForceScheduledStart}}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{markup:I18n {x:Static helper:LangKeys.ForceScheduledStartTip}}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding TimerModels.CustomConfig}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.TimerCustomConfigTip}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="DemiBold"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.TimerCustomConfig}}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{markup:I18n {x:Static helper:LangKeys.TimerCustomConfigTip}}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
 
@@ -155,69 +153,64 @@
                                             VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
-                                <DockPanel>
-                                    <ComboBox DockPanel.Dock="Right"
+                                <suki:SettingsRow>
+                                    <ComboBox
                                               SelectedIndex="{Binding TimerActionIndex}"
-                                              VerticalAlignment="Center"
-                                              Width="215">
+                                              VerticalAlignment="Center">
                                         <ComboBoxItem Content="{markup:I18n {x:Static helper:LangKeys.StartTask}}" />
                                         <ComboBoxItem Content="{markup:I18n {x:Static helper:LangKeys.StopTask}}" />
                                     </ComboBox>
                                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <TextBlock
+                                        <TextBlock TextWrapping="Wrap"
                                             FontSize="15"
                                             Text="{markup:I18n {x:Static helper:LangKeys.TimerAction}}"
                                             VerticalAlignment="Center" />
                                     </StackPanel>
-                                </DockPanel>
+                                </suki:SettingsRow>
                                 <StackPanel IsVisible="{Binding TimerActionIndex, Converter={x:Static counts:CountConverters.IsOne}}"
                                             Spacing="8">
-                                    <DockPanel>
-                                        <ToggleSwitch
+                                    <suki:SettingsRow>
+                                        <ToggleSwitch HorizontalAlignment="Right"
                                             Classes="Switch"
-                                            DockPanel.Dock="Right"
                                             IsChecked="{Binding StopConnectedProcess}"
                                             VerticalAlignment="Center" />
-                                        <TextBlock
+                                        <TextBlock TextWrapping="Wrap"
                                             FontSize="15"
                                             HorizontalAlignment="Left"
                                             Text="{markup:I18n {x:Static helper:LangKeys.TimerStopConnectedProcess}}"
                                             VerticalAlignment="Center" />
-                                    </DockPanel>
-                                    <DockPanel>
-                                        <ToggleSwitch
+                                    </suki:SettingsRow>
+                                    <suki:SettingsRow>
+                                        <ToggleSwitch HorizontalAlignment="Right"
                                             Classes="Switch"
-                                            DockPanel.Dock="Right"
                                             IsChecked="{Binding StopMFA}"
                                             VerticalAlignment="Center" />
-                                        <TextBlock
+                                        <TextBlock TextWrapping="Wrap"
                                             FontSize="15"
                                             HorizontalAlignment="Left"
                                             Text="{markup:I18n {x:Static helper:LangKeys.TimerStopMFA}}"
                                             VerticalAlignment="Center" />
-                                    </DockPanel>
+                                    </suki:SettingsRow>
                                 </StackPanel>
-                                <DockPanel x:CompileBindings="False"
+                                <suki:SettingsRow x:CompileBindings="False"
                                            IsVisible="{Binding CustomConfig, Source={x:Static other:TimerModel.Instance}}">
                                     <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
                                               DisplayMemberBinding="{Binding Name}"
-                                              DockPanel.Dock="Right"
                                               Focusable="False"
-                                              HorizontalAlignment="Center"
+                                              HorizontalAlignment="Stretch"
                                               IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                                               ItemsSource="{Binding InstanceList, Source={x:Static other:TimerModel.Instance}}"
                                               SelectedValue="{Binding TimerConfig}"
                                               SelectedValueBinding="{Binding InstanceId}"
                                               ToolTip.Tip="{Binding TimerName}"
-                                              VerticalAlignment="Center"
-                                              Width="215" />
+                                              VerticalAlignment="Center" />
                                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                                        <TextBlock
+                                        <TextBlock TextWrapping="Wrap"
                                             FontSize="15"
                                             Text="{markup:I18n {x:Static helper:LangKeys.SelectedConfig}}"
                                             VerticalAlignment="Center" />
                                     </StackPanel>
-                                </DockPanel>
+                                </suki:SettingsRow>
                             </StackPanel>
                         </StackPanel>
                     </suki:GlassCard>

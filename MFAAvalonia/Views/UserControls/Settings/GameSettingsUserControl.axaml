@@ -31,171 +31,158 @@
         </StackPanel>
         <suki:GlassCard Classes="ScenicPanel" Padding="25,15,25,15">
             <StackPanel Spacing="15">
-                <DockPanel>
+                <suki:SettingsRow>
                     <TextBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         Text="{Binding Prescript}"
                         PlaceholderText="e.g. &quot;C:\1.cmd&quot; -minimized"
-                        Width="215"
                         extensions:DragDropExtensions.EnableFileDragDrop="True" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.Prescript}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <TextBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         Text="{Binding PostScript}"
                         PlaceholderText="e.g. &quot;C:\1.cmd&quot; -minimized"
-                        Width="215"
                         extensions:DragDropExtensions.EnableFileDragDrop="True" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.Postscript}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Padding="25">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel Spacing="15">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding ResumeInterruptedQueue}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.ResumeInterruptedQueue}}" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Padding="25">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel Spacing="15">
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding ContinueRunningWhenError}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.ContinueRunningWhenError}}" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel IsVisible="False">
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow IsVisible="False">
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnableRecording}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.EnableRecording}}" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnableSaveDraw}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.EnableSaveDraw}}" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding EnableSaveOnError}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.EnableSaveOnError}}" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding ShowHitDraw}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.ShowHitDraw}}" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
         <!-- Live View Settings -->
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25,10,25,10">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding Source={x:Static helper:Instances.InstanceTabBarViewModel}, Path=ActiveTab.TaskQueueViewModel.EnableLiveView}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.LiveView}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <NumericUpDown
-                        DockPanel.Dock="Right"
                         FormatString="0"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         Increment="1"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         Maximum="120"
                         Minimum="1"
-                        Value="{Binding  Source={x:Static helper:Instances.InstanceTabBarViewModel}, Path=ActiveTab.TaskQueueViewModel.LiveViewRefreshRate}"
-                        Width="215" />
+                        Value="{Binding  Source={x:Static helper:Instances.InstanceTabBarViewModel}, Path=ActiveTab.TaskQueueViewModel.LiveViewRefreshRate}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.LiveViewRefreshRate}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
     </StackPanel>

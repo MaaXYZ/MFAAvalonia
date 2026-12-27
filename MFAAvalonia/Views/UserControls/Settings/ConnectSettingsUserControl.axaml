@@ -30,148 +30,137 @@
             IsVisible="{Binding CurrentControllerType, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static maa:MaaControllerTypes.Adb}}"
             Margin="0,25,0,0" Padding="25,10,25,10">
             <StackPanel>
-                <DockPanel>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         DisplayMemberBinding="{Binding Name}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding AdbControlScreenCapTypes}"
                         SelectedValue="{Binding AdbControlScreenCapType}"
-                        SelectedValueBinding="{Binding Other}"
-                        Width="215" />
+                        SelectedValueBinding="{Binding Other}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.CaptureModeOption}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
                         DisplayMemberBinding="{Binding Name}"
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding AdbControlInputTypes}"
                         SelectedValue="{Binding AdbControlInputType}"
-                        SelectedValueBinding="{Binding Other}"
-                        Width="215" />
+                        SelectedValueBinding="{Binding Other}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.InputModeOption}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <StackPanel Margin="0,8,0,0" Spacing="15">
-                    <DockPanel>
-                        <ToggleSwitch
+                    <suki:SettingsRow>
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding RememberAdb}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.RememberAdb}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel IsVisible="{Binding RememberAdb}">
-                        <ToggleSwitch
+                    </suki:SettingsRow>
+                    <suki:SettingsRow IsVisible="{Binding RememberAdb}">
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding UseFingerprintMatching}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.UseFingerprintMatching}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
-                        <ToggleSwitch
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding RetryOnDisconnected}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.RetryOnDisconnected}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
-                        <ToggleSwitch
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding AllowAdbRestart}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.AllowAdbRestart}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
-                        <ToggleSwitch
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding AllowAdbHardRestart}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.AllowAdbHardRestart}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
-                        <ToggleSwitch
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding AutoDetectOnConnectionFailed}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.AutoDetectOnConnectionFailed}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
-                    <DockPanel>
-                        <ToggleSwitch
+                    </suki:SettingsRow>
+                    <suki:SettingsRow>
+                        <ToggleSwitch HorizontalAlignment="Right"
                             Classes="Switch"
-                            DockPanel.Dock="Right"
                             IsChecked="{Binding AutoConnectAfterRefresh}"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                            VerticalAlignment="Top" />
+                            VerticalAlignment="Center" />
                         <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                            <TextBlock
-                                FontSize="16"
+                            <TextBlock TextWrapping="Wrap"
+                                FontSize="15"
                                 FontWeight="SemiBold"
                                 Text="{markup:I18n {x:Static helper:LangKeys.AutoConnectAfterRefresh}}"
                                 VerticalAlignment="Center" />
                         </StackPanel>
-                    </DockPanel>
+                    </suki:SettingsRow>
                 </StackPanel>
             </StackPanel>
         </suki:GlassCard>
@@ -180,34 +169,30 @@
             Margin="0,25,0,0"
             Padding="25,10,25,10">
             <StackPanel Spacing="15">
-                <DockPanel>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding MacOSControlScreenCapTypes}"
-                        SelectedValue="{Binding MacOSControlScreenCapType}"
-                        Width="215" />
-                    <TextBlock
-                        FontSize="16"
+                        SelectedValue="{Binding MacOSControlScreenCapType}" />
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
                         FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.CaptureModeOption}}"
                         VerticalAlignment="Center" />
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding MacOSControlInputTypes}"
-                        SelectedValue="{Binding MacOSControlInputType}"
-                        Width="215" />
-                    <TextBlock
-                        FontSize="16"
+                        SelectedValue="{Binding MacOSControlInputType}" />
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
                         FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.InputModeOption}}"
                         VerticalAlignment="Center" />
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel"
@@ -215,84 +200,76 @@
             Margin="0,25,0,0"
             Padding="25,10,25,10">
             <StackPanel Spacing="15">
-                <DockPanel>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding Win32ControlScreenCapTypes}"
-                        SelectedValue="{Binding Win32ControlScreenCapType}"
-                        Width="215" />
+                        SelectedValue="{Binding Win32ControlScreenCapType}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.CaptureModeOption}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding Win32ControlInputTypes}"
-                        SelectedValue="{Binding Win32ControlMouseType}"
-                        Width="215" />
+                        SelectedValue="{Binding Win32ControlMouseType}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.MouseInput}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding Win32ControlInputTypes}"
-                        SelectedValue="{Binding Win32ControlKeyboardType}"
-                        Width="215" />
+                        SelectedValue="{Binding Win32ControlKeyboardType}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.KeyboardInput}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding RetryOnDisconnectedWin32}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.RetryOnDisconnectedWin32}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding AutoConnectAfterRefresh}"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutoConnectAfterRefresh}}"
                             VerticalAlignment="Center" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
         <suki:GlassCard Classes="ScenicPanel"
@@ -300,41 +277,36 @@
             Margin="0,25,0,0"
             Padding="25,10,25,10">
             <StackPanel Spacing="15">
-                <DockPanel>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding GamepadControlScreenCapTypes}"
-                        SelectedValue="{Binding GamepadControlScreenCapType}"
-                        Width="215" />
-                    <TextBlock FontSize="16" FontWeight="SemiBold"
+                        SelectedValue="{Binding GamepadControlScreenCapType}" />
+                    <TextBlock TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"
                                Text="{markup:I18n {x:Static helper:LangKeys.CaptureModeOption}}"
                                VerticalAlignment="Center" />
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox
-                        DockPanel.Dock="Right"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                         ItemsSource="{Binding GamepadTypes}"
-                        SelectedValue="{Binding GamepadType}"
-                        Width="215" />
-                    <TextBlock FontSize="16" FontWeight="SemiBold"
+                        SelectedValue="{Binding GamepadType}" />
+                    <TextBlock TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"
                                Text="{markup:I18n {x:Static helper:LangKeys.VirtualGamepadType}}"
                                VerticalAlignment="Center" />
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25,10,25,10">
-            <DockPanel>
-                <ToggleSwitch
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <suki:SettingsRow>
+                <ToggleSwitch HorizontalAlignment="Right"
                     Classes="Switch"
-                    DockPanel.Dock="Right"
                     IsChecked="{Binding AgentTcpMode}"
                     IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                    VerticalAlignment="Top" />
+                    VerticalAlignment="Center" />
                 <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <TextBlock
-                        FontSize="16"
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
                         FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.AgentTcpMode}}" />
                     <TextBlock
@@ -342,7 +314,7 @@
                         Text="{markup:I18n {x:Static helper:LangKeys.AgentTcpModeDescription}}"
                         TextWrapping="Wrap" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
         </suki:GlassCard>
     </StackPanel>
 </UserControl>

@@ -35,67 +35,55 @@
             </MenuItem>
         </ContextMenu>
     </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="RadioButton.AppearanceMode">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border CornerRadius="8" Background="{TemplateBinding Background}" Padding="8,7">
+                        <ContentPresenter Name="PART_ContentPresenter" Content="{TemplateBinding Content}"
+                                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="RadioButton.AppearanceMode:pointerover">
+            <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor5}" />
+        </Style>
+        <Style Selector="RadioButton.AppearanceMode:checked">
+            <Setter Property="Background" Value="{DynamicResource SettingsSegmentFill}" />
+            <Setter Property="Foreground" Value="{DynamicResource SukiPrimaryColor}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </UserControl.Styles>
     <StackPanel>
-        <StackPanel
-            HorizontalAlignment="Center"
-            Orientation="Horizontal"
-            Spacing="20">
-            <RadioButton
-                Classes="GigaChips"
-                GroupName="RadioBaseTheme"
-                Height="160"
-                IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Light}, Mode=TwoWay}"
-                Padding="0"
-                Tag="Light"
-                Width="215">
-                <Border
-                    Background="#fafafa"
-                    CornerRadius="{DynamicResource MediumCornerRadius}"
-                    Margin="-50">
-                    <Grid>
-                        <TextBlock
-                            FontWeight="DemiBold"
-                            Foreground="#555555"
-                            HorizontalAlignment="Center"
-                            Margin="58,42,42,42"
-                            Text="{markup:I18n {x:Static helper:LangKeys.LightColor}}"
-                            VerticalAlignment="Bottom" />
-                    </Grid>
-                </Border>
-            </RadioButton>
-
-            <RadioButton
-                Classes="GigaChips"
-                GroupName="RadioBaseTheme"
-                Height="160"
-                IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Dark}, Mode=TwoWay}"
-                Tag="Dark"
-                Width="215">
-                <Border
-                    Background="#222222"
-                    CornerRadius="{DynamicResource MediumCornerRadius}"
-                    Margin="-50">
-                    <Grid>
-                        <TextBlock
-                            FontWeight="DemiBold"
-                            Foreground="#fafafa"
-                            HorizontalAlignment="Center"
-                            Margin="58,42,42,42"
-                            Text="{markup:I18n {x:Static helper:LangKeys.DarkColor}}"
-                            VerticalAlignment="Bottom" />
-                    </Grid>
-                </Border>
-            </RadioButton>
-        </StackPanel>
+        <Border Margin="16,16,16,0" MaxWidth="320" Background="{DynamicResource SettingsHairline}"
+                CornerRadius="11" Padding="3">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="3">
+                <RadioButton Grid.Column="0" Classes="AppearanceMode" GroupName="RadioBaseTheme" Tag="Light"
+                             IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Light}, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <fluent1:FluentIcon Icon="WeatherSunny" IconSize="Size16" VerticalAlignment="Center" />
+                        <TextBlock VerticalAlignment="Center" Text="{markup:I18n {x:Static helper:LangKeys.LightColor}}" />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton Grid.Column="1" Classes="AppearanceMode" GroupName="RadioBaseTheme" Tag="Dark"
+                             IsChecked="{Binding BaseTheme, Converter={converters:UniversalEqualityConverter}, ConverterParameter={x:Static ThemeVariant.Dark}, Mode=TwoWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <fluent1:FluentIcon Icon="WeatherMoon" IconSize="Size16" VerticalAlignment="Center" />
+                        <TextBlock VerticalAlignment="Center" Text="{markup:I18n {x:Static helper:LangKeys.DarkColor}}" />
+                    </StackPanel>
+                </RadioButton>
+            </Grid>
+        </Border>
         <ItemsControl
             HorizontalAlignment="Center"
             ItemsSource="{Binding ThemeItems}"
-            Margin="25">
+            Margin="12,12,12,0">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <WrapPanel HorizontalAlignment="Center"
-                               ItemHeight="92"
-                               ItemWidth="84"
                                Orientation="Horizontal" />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
@@ -107,7 +95,7 @@
                         BorderThickness="0"
                         Command="{Binding SelectThemeCommand}"
                         ContextMenu="{StaticResource ThemeColorContextMenu}"
-                        Margin="6"
+                        Margin="0,4"
                         Padding="0"
                         ToolTip.Tip="{Binding Theme.DisplayName}"
                         Width="84">
@@ -115,9 +103,9 @@
                               Width="84">
                             <Border Background="{DynamicResource SukiBackground}"
                                     BorderBrush="{DynamicResource SukiBorderBrush}"
-                                    BorderThickness="1"
+                                    BorderThickness="0"
                                     CornerRadius="14"
-                                    Padding="8">
+                                    Padding="8,4">
                                 <Grid RowDefinitions="Auto,Auto"
                                       HorizontalAlignment="Center"
                                       Width="68">
@@ -129,7 +117,7 @@
                                                 Height="40"
                                                 Width="40" />
                                         <Border Background="{Binding Theme.AccentBrush}"
-                                                BorderBrush="{DynamicResource SukiBackground}" 
+                                                BorderBrush="{DynamicResource SukiBackground}"
                                                 BorderThickness="2"
                                                 CornerRadius="10"
                                                 Height="18"
@@ -172,83 +160,76 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
-            <StackPanel Spacing="20">
-                <DockPanel>
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <StackPanel Spacing="12">
+                <suki:SettingsRow>
                     <Button
                         Command="{Binding CreateCustomThemeCommand}"
                         Content="{markup:I18n {x:Static helper:LangKeys.Custom}}"
-                        DockPanel.Dock="Right"
-                        Height="40"
-                        Margin="0,0,4,0"
-                        Width="205" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="DemiBold"
+                        Height="40" />
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.CreateCustomTheme}}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{markup:I18n {x:Static helper:LangKeys.ConfigurePrimaryAccent}}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
-                              DockPanel.Dock="Right"
                               ItemsSource="{Binding AvailableBackgroundStyles}"
-                              SelectedValue="{Binding BackgroundStyle}"
-                              Width="215" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock
-                            FontSize="16"
+                              SelectedValue="{Binding BackgroundStyle}" />
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.BackgroundStyleTitle}}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{markup:I18n {x:Static helper:LangKeys.BackgroundStyleDescription}}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
 
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding BackgroundAnimations}"
-                        VerticalAlignment="Top" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="DemiBold"
+                        VerticalAlignment="Center" />
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AnimatedBackgroundTitle}}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{markup:I18n {x:Static helper:LangKeys.AnimatedBackgroundDescription}}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
 
-                <DockPanel>
-                    <ToggleSwitch
-                        DockPanel.Dock="Right"
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         IsChecked="{Binding BackgroundTransitions}"
-                        VerticalAlignment="Top" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="DemiBold"
+                        VerticalAlignment="Center" />
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.BackgroundTransitionsTitle}}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{markup:I18n {x:Static helper:LangKeys.BackgroundTransitionsDescription}}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <!-- Background Image Settings -->
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
@@ -294,17 +275,17 @@
                     </StackPanel>
                 </DockPanel>
 
-                <DockPanel IsVisible="{Binding CanExtendBackgroundToTitleBar}">
-                    <ToggleSwitch DockPanel.Dock="Right" VerticalAlignment="Top"
+                <suki:SettingsRow IsVisible="{Binding CanExtendBackgroundToTitleBar}">
+                    <ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center"
                                   IsChecked="{Binding BackgroundImageExtendToTitleBar}" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock FontSize="16" FontWeight="DemiBold"
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"
                                    Text="{markup:I18n {x:Static helper:LangKeys.BackgroundImageExtendToTitleBarTitle}}" />
-                        <TextBlock Foreground="{DynamicResource SukiLowText}" Margin="0,12,70,0"
+                        <TextBlock Foreground="{DynamicResource SukiLowText}" Margin="0,4,0,0"
                                    Text="{markup:I18n {x:Static helper:LangKeys.BackgroundImageExtendToTitleBarDescription}}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
 
                 <DockPanel IsVisible="{Binding HasBackgroundImage}">
                     <StackPanel DockPanel.Dock="Right" Width="215" Spacing="8">
@@ -352,66 +333,62 @@
                     </StackPanel>
                 </DockPanel>
 
-                <DockPanel IsVisible="{Binding HasBackgroundImage}">
-                    <Slider DockPanel.Dock="Right" Width="215" Minimum="0" Maximum="60"
+                <suki:SettingsRow IsVisible="{Binding HasBackgroundImage}">
+                    <Slider Minimum="0" Maximum="60"
                             Value="{Binding BackgroundImageBlurRadius}" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock FontSize="16" FontWeight="DemiBold"
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"
                                    Text="{markup:I18n {x:Static helper:LangKeys.BackgroundImageBlurTitle}}" />
-                        <TextBlock Foreground="{DynamicResource SukiLowText}" Margin="0,12,70,0"
+                        <TextBlock Foreground="{DynamicResource SukiLowText}" Margin="0,4,0,0"
                                    Text="{markup:I18n {x:Static helper:LangKeys.BackgroundImageBlurDescription}}"
                                    TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
 
                 <!-- The existing opacity setting now controls theme-independent brightness. -->
-                <DockPanel IsVisible="{Binding HasBackgroundImage}">
+                <suki:SettingsRow IsVisible="{Binding HasBackgroundImage}">
                     <Slider
-                        DockPanel.Dock="Right"
-                        Width="215"
                         Minimum="0"
                         Maximum="1"
                         Value="{Binding BackgroundImageStrength}"
                         TickFrequency="0.1"
                         IsSnapToTickEnabled="False" />
-                    <StackPanel HorizontalAlignment="Left">
-                        <TextBlock
-                            FontSize="16"
-                            FontWeight="DemiBold"
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
                             Text="{Binding BackgroundImageStrengthTitle}" />
                         <TextBlock
                             Foreground="{DynamicResource SukiLowText}"
-                            Margin="0,12,70,0"
+                            Margin="0,4,0,0"
                             Text="{Binding BackgroundImageStrengthDescription}"
                             TextWrapping="Wrap" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
-            <DockPanel>
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <suki:SettingsRow>
                 <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
                           DisplayMemberBinding="{Binding Name}"
-                          DockPanel.Dock="Right"
                           ItemsSource="{Binding SupportedLanguages}"
                           SelectedValue="{Binding CurrentLanguage}"
-                          SelectedValueBinding="{Binding Key}"
-                          Width="215" />
-                <StackPanel HorizontalAlignment="Left">
-                    <TextBlock
-                        FontSize="16"
-                        FontWeight="DemiBold"
+                          SelectedValueBinding="{Binding Key}" />
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
+                        FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.LanguageOption}}" />
                     <TextBlock
                         Foreground="{DynamicResource SukiLowText}"
-                        Margin="0,12,70,0"
+                        Margin="0,4,0,0"
                         Text="{markup:I18n {x:Static helper:LangKeys.LanguageOptionDescription}}"
                         TextWrapping="Wrap" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
         </suki:GlassCard>
         <!-- Font Scale Settings -->
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel Spacing="10">
                 <DockPanel>
                     <TextBlock
@@ -442,69 +419,65 @@
                     TickPlacement="BottomRight" />
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
-            <DockPanel>
-                <ToggleSwitch
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <suki:SettingsRow>
+                <ToggleSwitch HorizontalAlignment="Right"
                     Classes="Switch"
-                    DockPanel.Dock="Right"
                     IsChecked="{Binding ShouldMinimizeToTray}"
-                    VerticalAlignment="Top" />
-                <StackPanel HorizontalAlignment="Left">
-                    <TextBlock
-                        FontSize="16"
+                    VerticalAlignment="Center" />
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
                         FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.MinimizeToTray}}" />
                     <TextBlock
                         Foreground="{DynamicResource SukiLowText}"
-                        Margin="0,12,70,0"
+                        Margin="0,4,0,0"
                         Text="{markup:I18n {x:Static helper:LangKeys.MinimizeToTrayDescription}}"
                         TextWrapping="Wrap" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
-            <DockPanel>
-                <ToggleSwitch
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <suki:SettingsRow>
+                <ToggleSwitch HorizontalAlignment="Right"
                     Classes="Switch"
-                    DockPanel.Dock="Right"
                     IsChecked="{Binding EnableToastNotification}"
-                    VerticalAlignment="Top" />
-                <StackPanel HorizontalAlignment="Left">
-                    <TextBlock
-                        FontSize="16"
+                    VerticalAlignment="Center" />
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
                         FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.Notification}}" />
                     <TextBlock
                         Foreground="{DynamicResource SukiLowText}"
-                        Margin="0,12,70,0"
+                        Margin="0,4,0,0"
                         Text="{markup:I18n {x:Static helper:LangKeys.NotificationDescription}}"
                         TextWrapping="Wrap" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Margin="0,25,0,0" Padding="25">
-            <DockPanel>
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
+            <suki:SettingsRow>
                 <ComboBox
                     extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
-                    DockPanel.Dock="Right"
                     ItemsSource="{Binding MinLogLevelOptions}"
                     DisplayMemberBinding="{Binding Name}"
                     SelectedValue="{Binding MinLogLevel}"
                     SelectedValueBinding="{Binding Other}"
-                    VerticalAlignment="Center"
-                    Width="215" />
-                <StackPanel HorizontalAlignment="Left">
-                    <TextBlock
-                        FontSize="16"
+                    VerticalAlignment="Center" />
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
                         FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.MinLogLevelTitle}}" />
                     <TextBlock
                         Foreground="{DynamicResource SukiLowText}"
-                        Margin="0,12,70,0"
+                        Margin="0,4,0,0"
                         Text="{markup:I18n {x:Static helper:LangKeys.MinLogLevelDescription}}"
                         TextWrapping="Wrap" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
         </suki:GlassCard>
     </StackPanel>
 

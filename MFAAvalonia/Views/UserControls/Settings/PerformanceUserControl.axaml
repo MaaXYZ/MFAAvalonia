@@ -16,44 +16,42 @@
     <Design.DataContext>
         <settings:PerformanceUserControlModel />
     </Design.DataContext>
-    <suki:GlassCard Classes="ScenicPanel" Margin="0,15,0,0" Padding="25,10,25,10">
+    <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
         <StackPanel Orientation="Vertical" Spacing="10">
-            <DockPanel>
+            <suki:SettingsRow>
 
-                <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True" DockPanel.Dock="Right"
+                <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
                           DisplayMemberBinding="{Binding Name}"
 
                           Focusable="False"
-                          HorizontalAlignment="Center"
+                          HorizontalAlignment="Stretch"
                           IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                           ItemsSource="{Binding GpuOptions}" SelectedIndex="{Binding GpuIndex}"
-                          VerticalAlignment="Center"
-                          Width="215" />
+                          VerticalAlignment="Center" />
 
                 <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <TextBlock
-                        FontSize="16"
-                        FontWeight="DemiBold"
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
+                        FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.UseGpuForInference}}"
                         VerticalAlignment="Center" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
             <CheckBox Margin="0 0 0 8" IsChecked="{Binding UseDirectML}" IsVisible="{Binding  IsDirectMLSupported}" HorizontalAlignment="Center"
                       Content="{markup:I18n {x:Static helper:LangKeys.UseDirectMLSupportedDevice}}" VerticalAlignment="Center"> 
             </CheckBox>
-            <DockPanel IsVisible="{Binding IsWindows}">
-                <ToggleSwitch
+            <suki:SettingsRow IsVisible="{Binding IsWindows}">
+                <ToggleSwitch HorizontalAlignment="Right"
                     Classes="Switch"
-                    DockPanel.Dock="Right"
                     IsChecked="{Binding PreventSleep}"
                     VerticalAlignment="Center" />
                 <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <TextBlock
-                        FontSize="16"
-                        FontWeight="DemiBold"
+                    <TextBlock TextWrapping="Wrap"
+                        FontSize="15"
+                        FontWeight="SemiBold"
                         Text="{markup:I18n {x:Static helper:LangKeys.PreventSleep}}" />
                 </StackPanel>
-            </DockPanel>
+            </suki:SettingsRow>
         </StackPanel>
     </suki:GlassCard>
 </UserControl>

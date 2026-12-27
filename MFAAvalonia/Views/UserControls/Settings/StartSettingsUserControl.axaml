@@ -30,50 +30,44 @@
                 FontWeight="SemiBold"
                 Text="{Binding ActiveTab.Name, Source={x:Static helper:Instances.InstanceTabBarViewModel}}" />
         </StackPanel>
-        <suki:GlassCard Classes="ScenicPanel" Padding="25">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel Spacing="8">
-                <DockPanel>
+                <suki:SettingsRow>
                     <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
                               DisplayMemberBinding="{Binding Name}"
-                              DockPanel.Dock="Right"
                               IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                               ItemsSource="{Binding BeforeTaskList}"
                               SelectedValue="{Binding BeforeTask}"
-                              SelectedValueBinding="{Binding ResourceKey}"
-                              Width="215" />
+                              SelectedValueBinding="{Binding ResourceKey}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutoStartOption}}" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow>
                     <ComboBox extensions:ComboBoxExtensions.DisableNavigationOnLostFocus="True"
                               DisplayMemberBinding="{Binding Name}"
-                              DockPanel.Dock="Right"
                               IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
                               ItemsSource="{Binding AfterTaskList}"
                               SelectedValue="{Binding AfterTask}"
-                              SelectedValueBinding="{Binding ResourceKey}"
-                              Width="215" />
+                              SelectedValueBinding="{Binding ResourceKey}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AfterTaskOption}}" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Padding="25">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel Spacing="8">
-                <DockPanel>
+                <suki:SettingsRow>
                     <TextBox
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
+                        HorizontalAlignment="Stretch"
                         Text="{Binding SoftwarePath}"
-                        Width="215"
                         extensions1:DragDropExtensions.EnableFileDragDrop="True">
                         <TextBox.InnerRightContent>
                             <Button
@@ -88,12 +82,12 @@
                         </TextBox.InnerRightContent>
                     </TextBox>
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.SoftwarePath}}" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -124,19 +118,17 @@
                         </Button>
                     </WrapPanel>
                 </Grid>
-                <DockPanel>
+                <suki:SettingsRow>
                     <NumericUpDown
-                        DockPanel.Dock="Right"
-                        HorizontalAlignment="Center"
-                        Value="{Binding WaitSoftwareTime}"
-                        Width="215" />
+                        HorizontalAlignment="Stretch"
+                        Value="{Binding WaitSoftwareTime}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.WaitSoftware}}" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
                 <TextBlock
                     Opacity="0.72"
                     TextWrapping="Wrap"
@@ -148,15 +140,14 @@
                     Margin="0,10,0,0"
                     Padding="0,18,0,0">
                     <StackPanel Spacing="12">
-                        <DockPanel>
-                            <ToggleSwitch
+                        <suki:SettingsRow>
+                            <ToggleSwitch HorizontalAlignment="Right"
                                 Classes="Switch"
-                                DockPanel.Dock="Right"
                                 IsChecked="{Binding GlobalStartEnabled}"
-                                VerticalAlignment="Top" />
+                                VerticalAlignment="Center" />
                             <StackPanel HorizontalAlignment="Left" Spacing="3" VerticalAlignment="Center">
-                                <TextBlock
-                                    FontSize="16"
+                                <TextBlock TextWrapping="Wrap"
+                                    FontSize="15"
                                     FontWeight="SemiBold"
                                     Text="{markup:I18n {x:Static helper:LangKeys.GlobalBatchStartup}}" />
                                 <TextBlock
@@ -165,23 +156,22 @@
                                     Text="{markup:I18n {x:Static helper:LangKeys.GlobalBatchStartupDescription}}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
-                        </DockPanel>
+                        </suki:SettingsRow>
 
                         <StackPanel IsVisible="{Binding GlobalStartEnabled}" Spacing="10">
-                            <DockPanel>
-                                <Button
+                            <suki:SettingsRow>
+                                <Button HorizontalAlignment="Right"
                                     Command="{Binding RefreshGlobalStartInstancesCommand}"
-                                    DockPanel.Dock="Right"
                                     Padding="8"
                                     ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.RefreshInstanceList}}">
                                     <fluent:FluentIcon Icon="ArrowClockwise" IconSize="Size16" />
                                 </Button>
-                                <TextBlock
+                                <TextBlock TextWrapping="Wrap"
                                     FontSize="15"
                                     FontWeight="SemiBold"
                                     Text="{markup:I18n {x:Static helper:LangKeys.InstanceStartupSettings}}"
                                     VerticalAlignment="Center" />
-                            </DockPanel>
+                            </suki:SettingsRow>
 
                             <ItemsControl ItemsSource="{Binding GlobalStartInstanceEntries}">
                                 <ItemsControl.ItemTemplate>
@@ -230,23 +220,19 @@
                                                     IsVisible="{Binding IsExpanded}"
                                                     Margin="12,2,12,12"
                                                     Spacing="8">
-                                                <DockPanel>
+                                                <suki:SettingsRow>
                                                     <ComboBox
                                                         DisplayMemberBinding="{Binding Name}"
-                                                        DockPanel.Dock="Right"
                                                         ItemsSource="{Binding BeforeTaskList}"
                                                         SelectedValue="{Binding BeforeTask}"
-                                                        SelectedValueBinding="{Binding ResourceKey}"
-                                                        Width="215" />
-                                                    <TextBlock
+                                                        SelectedValueBinding="{Binding ResourceKey}" />
+                                                    <TextBlock TextWrapping="Wrap"
                                                         Text="{markup:I18n {x:Static helper:LangKeys.AutoStartOption}}"
                                                         VerticalAlignment="Center" />
-                                                </DockPanel>
-                                                <DockPanel>
+                                                </suki:SettingsRow>
+                                                <suki:SettingsRow>
                                                     <TextBox
-                                                        DockPanel.Dock="Right"
-                                                        Text="{Binding SoftwarePath}"
-                                                        Width="215">
+                                                        Text="{Binding SoftwarePath}">
                                                         <TextBox.InnerRightContent>
                                                             <Button
                                                                 BorderBrush="Transparent"
@@ -259,29 +245,25 @@
                                                             </Button>
                                                         </TextBox.InnerRightContent>
                                                     </TextBox>
-                                                    <TextBlock
+                                                    <TextBlock TextWrapping="Wrap"
                                                         Text="{markup:I18n {x:Static helper:LangKeys.SoftwarePath}}"
                                                         VerticalAlignment="Center" />
-                                                </DockPanel>
-                                                <DockPanel>
+                                                </suki:SettingsRow>
+                                                <suki:SettingsRow>
                                                     <TextBox
-                                                        DockPanel.Dock="Right"
-                                                        Text="{Binding EmulatorConfig}"
-                                                        Width="215" />
-                                                    <TextBlock
+                                                        Text="{Binding EmulatorConfig}" />
+                                                    <TextBlock TextWrapping="Wrap"
                                                         Text="{markup:I18n {x:Static helper:LangKeys.StartupParameter}}"
                                                         VerticalAlignment="Center" />
-                                                </DockPanel>
-                                                <DockPanel>
+                                                </suki:SettingsRow>
+                                                <suki:SettingsRow>
                                                     <NumericUpDown
-                                                        DockPanel.Dock="Right"
                                                         Minimum="0"
-                                                        Value="{Binding WaitSoftwareTime}"
-                                                        Width="215" />
-                                                    <TextBlock
+                                                        Value="{Binding WaitSoftwareTime}" />
+                                                    <TextBlock TextWrapping="Wrap"
                                                         Text="{markup:I18n {x:Static helper:LangKeys.WaitSoftware}}"
                                                         VerticalAlignment="Center" />
-                                                </DockPanel>
+                                                </suki:SettingsRow>
                                                 </StackPanel>
                                             </StackPanel>
                                         </Border>
@@ -289,21 +271,20 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <DockPanel Margin="0,8,0,0">
-                                <Button
-                                    Command="{Binding AddExtraLaunchEntryCommand}"
-                                    DockPanel.Dock="Right">
+                            <suki:SettingsRow Margin="0,8,0,0">
+                                <Button HorizontalAlignment="Right"
+                                    Command="{Binding AddExtraLaunchEntryCommand}">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <fluent:FluentIcon Icon="Add" IconSize="Size16" />
                                         <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.AddExtraLaunchItem}}" />
                                     </StackPanel>
                                 </Button>
-                                <TextBlock
+                                <TextBlock TextWrapping="Wrap"
                                     FontSize="15"
                                     FontWeight="SemiBold"
                                     Text="{markup:I18n {x:Static helper:LangKeys.ExtraLaunchItems}}"
                                     VerticalAlignment="Center" />
-                            </DockPanel>
+                            </suki:SettingsRow>
 
                             <ItemsControl ItemsSource="{Binding ExtraLaunchEntries}">
                                 <ItemsControl.ItemTemplate>
@@ -339,28 +320,28 @@
                                                 </Grid>
 
                                                 <StackPanel IsVisible="{Binding IsExpanded}" Margin="12,2,12,12" Spacing="8">
-                                                    <DockPanel>
-                                                        <TextBox DockPanel.Dock="Right" Text="{Binding Name}" Width="215" />
-                                                        <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.LaunchItemName}}" VerticalAlignment="Center" />
-                                                    </DockPanel>
-                                                    <DockPanel>
-                                                        <TextBox DockPanel.Dock="Right" Text="{Binding SoftwarePath}" Width="215">
+                                                    <suki:SettingsRow>
+                                                        <TextBox Text="{Binding Name}" />
+                                                        <TextBlock TextWrapping="Wrap" Text="{markup:I18n {x:Static helper:LangKeys.LaunchItemName}}" VerticalAlignment="Center" />
+                                                    </suki:SettingsRow>
+                                                    <suki:SettingsRow>
+                                                        <TextBox Text="{Binding SoftwarePath}">
                                                             <TextBox.InnerRightContent>
                                                                 <Button BorderBrush="Transparent" BorderThickness="0" Command="{Binding BrowsePathCommand}" Height="20" Padding="0" Width="30">
                                                                     <fluent:FluentIcon Icon="FolderArrowLeft" IconSize="Size16" />
                                                                 </Button>
                                                             </TextBox.InnerRightContent>
                                                         </TextBox>
-                                                        <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.SoftwarePath}}" VerticalAlignment="Center" />
-                                                    </DockPanel>
-                                                    <DockPanel>
-                                                        <TextBox DockPanel.Dock="Right" Text="{Binding Arguments}" Width="215" />
-                                                        <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.StartupParameter}}" VerticalAlignment="Center" />
-                                                    </DockPanel>
-                                                    <DockPanel>
-                                                        <NumericUpDown DockPanel.Dock="Right" Minimum="0" Value="{Binding WaitTime}" Width="215" />
-                                                        <TextBlock Text="{markup:I18n {x:Static helper:LangKeys.WaitSoftware}}" VerticalAlignment="Center" />
-                                                    </DockPanel>
+                                                        <TextBlock TextWrapping="Wrap" Text="{markup:I18n {x:Static helper:LangKeys.SoftwarePath}}" VerticalAlignment="Center" />
+                                                    </suki:SettingsRow>
+                                                    <suki:SettingsRow>
+                                                        <TextBox Text="{Binding Arguments}" />
+                                                        <TextBlock TextWrapping="Wrap" Text="{markup:I18n {x:Static helper:LangKeys.StartupParameter}}" VerticalAlignment="Center" />
+                                                    </suki:SettingsRow>
+                                                    <suki:SettingsRow>
+                                                        <NumericUpDown Minimum="0" Value="{Binding WaitTime}" />
+                                                        <TextBlock TextWrapping="Wrap" Text="{markup:I18n {x:Static helper:LangKeys.WaitSoftware}}" VerticalAlignment="Center" />
+                                                    </suki:SettingsRow>
                                                     <Button
                                                         Command="{Binding RemoveCommand}"
                                                         HorizontalAlignment="Right">
@@ -381,35 +362,33 @@
                 </Border>
             </StackPanel>
         </suki:GlassCard>
-        <suki:GlassCard Classes="ScenicPanel" Padding="25">
+        <suki:GlassCard Classes="ScenicPanel" Padding="16,14">
             <StackPanel Spacing="8">
 
-                <DockPanel>
-                    <ToggleSwitch
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding AutoMinimize}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutomaticMinimize}}" />
                     </StackPanel>
-                </DockPanel>
-                <DockPanel>
-                    <ToggleSwitch
+                </suki:SettingsRow>
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
                         Classes="Switch"
-                        DockPanel.Dock="Right"
                         IsChecked="{Binding AutoHide}"
-                        VerticalAlignment="Top" />
+                        VerticalAlignment="Center" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="16"
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
                             FontWeight="SemiBold"
                             Text="{markup:I18n {x:Static helper:LangKeys.AutomaticHide}}" />
                     </StackPanel>
-                </DockPanel>
+                </suki:SettingsRow>
             </StackPanel>
         </suki:GlassCard>
     </StackPanel>
