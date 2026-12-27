@@ -17,6 +17,9 @@
              x:DataType="other:InstanceTabBarViewModel">
 
     <UserControl.Styles>
+        <Style Selector="suki|SukiWindow.scenic controls|DragTabItem /template/ Border#PART_RightBorder">
+            <Setter Property="Opacity" Value="0.28" />
+        </Style>
         <!-- 运行指示器脉冲动画 -->
         <Style Selector="Ellipse.PulseAnimation">
             <Style.Animations>
@@ -290,10 +293,7 @@
 
     <Grid RowDefinitions="Auto,*">
         <Grid ColumnDefinitions="Auto,*">
-            <Border Grid.ColumnSpan="2"
-                    IsVisible="{Binding HasBackgroundImage, Source={x:Static helper:Instances.GuiSettingsUserControlModel}}"
-                    Background="{DynamicResource ScenicChromeBackground}" />
-            <!-- TabBarBackground 铺满整个标签栏（包括下拉按钮区域），选中标签区域会被 Clip 挖掉 -->
+            <!-- The selected tab is cut out of this layer and shares the page backdrop. -->
             <Border x:Name="TabBarBackgroundBorder"
                     Grid.ColumnSpan="2"
                     Background="{DynamicResource TabBarBackground}" />

@@ -154,7 +154,7 @@
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FontWeight" Value="Normal" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiLowText}" />
+        <Setter Property="Foreground" Value="{DynamicResource InstanceTabInactiveText}" />
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="Margin" Value="0" />
         <Setter Property="MinHeight" Value="32" />
@@ -225,7 +225,7 @@
         <!-- PointerOver: 显示 PART_TabShape 曲线脚形状 -->
         <Style Selector="^:pointerover /template/ Path#PART_TabShape">
             <Setter Property="IsVisible" Value="True" />
-            <Setter Property="Fill" Value="{DynamicResource TabBarHoverBackground}" />
+            <Setter Property="Fill" Value="{DynamicResource InstanceTabHoverFill}" />
         </Style>
         <Style Selector="^:pointerover /template/ Button#PART_CloseButton">
             <Setter Property="Opacity" Value="1" />
