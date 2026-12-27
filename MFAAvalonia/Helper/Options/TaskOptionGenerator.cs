@@ -217,21 +217,16 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         panel.Children.Add(grid);
     }
 
+    private static Border CreateOptionSurface(Control content) => new()
+    {
+        Child = content,
+        CornerRadius = new CornerRadius(12),
+        Padding = new Thickness(0, 3),
+        Classes = { "OptionSurface" }
+    };
+
     private void AddOption(Panel panel, MaaInterface.MaaInterfaceSelectOption option)
     {
-        void AddSurface(Control content)
-        {
-            var surface = new Border
-            {
-                Child = content,
-                CornerRadius = new CornerRadius(12),
-                Margin = new Thickness(0, 4),
-                Padding = new Thickness(0, 3),
-                Classes = { "OptionSurface" }
-            };
-            panel.Children.Add(surface);
-        }
-
         if (MaaProcessor.Interface?.Option?.TryGetValue(option.Name ?? string.Empty, out var interfaceOption) != true) return;
 
         // 过滤：根据 option.controller / option.resource 隐藏不适用项（任务 11）
@@ -262,7 +257,10 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             control = CreateComboBoxControl(option, interfaceOption);
         }
 
-        AddSurface(control);
+        // Multi-field inputs already group their editors under a separate heading.
+        var item = control.Classes.Contains("OptionGroup") ? control : CreateOptionSurface(control);
+        item.Margin = new Thickness(0, 4);
+        panel.Children.Add(item);
     }
 
     /// <summary>
@@ -433,7 +431,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         var textBlock = CreateOptionTitle();
         if (isHeader)
         {
-            textBlock.FontSize = 15;
+            textBlock.FontSize = 16;
             textBlock.FontWeight = FontWeight.SemiBold;
         }
         Grid.SetColumn(textBlock, 1);
@@ -469,7 +467,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         var title = new TextBlock
         {
             FontSize = 14,
-            FontWeight = FontWeight.Medium,
+            FontWeight = FontWeight.Normal,
             LineHeight = 20,
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center

@@ -23,6 +23,9 @@
             </Transitions>
         </Setter>
     </Style>
+    <Style Selector="StackPanel.OptionGroup > Border.OptionSurface">
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
     <Style Selector="Border.OptionSurface:pointerover">
         <Setter Property="Background" Value="{DynamicResource OptionGroupHover}" />
     </Style>

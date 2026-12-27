@@ -284,7 +284,7 @@ public partial class TaskOptionGenerator
 
         interfaceOption.InitializeIcon();
 
-        // Header for multi-input options OR single input with option description
+        var fields = container;
         if (needsHeader)
         {
             var header = CreateOptionHeader(interfaceOption);
@@ -299,8 +299,11 @@ public partial class TaskOptionGenerator
                         OptionDefaultReset.CountChangedInputs(option, interfaceOption), resetContext,
                         () => RestoreInputDefaults(option, interfaceOption, resetContext))));
             }
-            header.Margin = new Thickness(RowInset, RowGap, RowInset, RowGap);
+            header.Margin = new Thickness(RowInset, 0, RowInset, 10);
+            container.Classes.Add("OptionGroup");
             container.Children.Add(header);
+            fields = new StackPanel();
+            container.Children.Add(CreateOptionSurface(fields));
         }
 
         var currentValues = OptionValues.GetFieldValues(interfaceOption, option);
@@ -308,9 +311,9 @@ public partial class TaskOptionGenerator
         {
             if (string.IsNullOrEmpty(input.Name)) continue;
 
-            if (container.Children.Count > 0)
+            if (fields.Children.Count > 0)
             {
-                container.Children.Add(new Border
+                fields.Children.Add(new Border
                 {
                     Classes = { "OptionDivider" },
                     Margin = new Thickness(RowInset, 0),
@@ -322,7 +325,7 @@ public partial class TaskOptionGenerator
 
             var label = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
             if (!needsHeader) label.Children.Insert(0, CreateIcon(interfaceOption));
-            container.Children.Add(input.UseBooleanSwitch
+            fields.Children.Add(input.UseBooleanSwitch
                 ? CreateBoolInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset, label)
                 : CreateStringInputControl(input, currentValue, option, interfaceOption, resetContext, allowReset, label));
         }

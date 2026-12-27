@@ -32,6 +32,9 @@ namespace MFAAvalonia.Helper;
 
 public partial class TaskOptionGenerator
 {
+    private const double ResetSize = 32;
+    private const double ResetGap = 4;
+
     /// <param name="targetName">Field or group name, so screen readers can tell the buttons apart.</param>
     /// <param name="focusTarget">Receives focus after a restore disables the button.</param>
     private Button CreateDefaultResetButton(string tooltipKey, string automationId, string targetName,
@@ -40,18 +43,18 @@ public partial class TaskOptionGenerator
         var state = new DefaultResetButtonState();
         var button = new Button
         {
-            Width = 32,
-            Height = 32,
-            MinWidth = 32,
+            Width = ResetSize,
+            Height = ResetSize,
+            MinWidth = ResetSize,
             Padding = new Thickness(6),
-            Margin = new Thickness(4, 0, 0, 0),
+            Margin = new Thickness(ResetGap, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Content = new FluentIcons.Avalonia.Fluent.FluentIcon
             {
                 Icon = FluentIcons.Common.Icon.ArrowReset,
-                IconSize = FluentIcons.Common.IconSize.Size20,
+                IconSize = FluentIcons.Common.IconSize.Size16,
                 IconVariant = FluentIcons.Common.IconVariant.Regular
             }
         };
@@ -71,7 +74,7 @@ public partial class TaskOptionGenerator
         button.Bind(Visual.OpacityProperty, new Binding(nameof(DefaultResetButtonState.CanRestore))
         {
             Source = state,
-            Converter = new FuncValueConverter<bool, double>(value => value ? 0.8 : 0.22)
+            Converter = new FuncValueConverter<bool, double>(value => value ? 0.85 : 0)
         });
 
         void Refresh() => state.CanRestore = !context.Restoring && !context.Confirming && canRestore();
@@ -87,20 +90,23 @@ public partial class TaskOptionGenerator
     }
 
     /// <summary>The responsive row keeps exactly two children: the label and this value group.</summary>
-    private static Grid WrapWithResetButton(Control valueControl, Button button)
+    private static Grid WrapWithResetButton(Control valueControl, Button? button)
     {
         valueControl.MinHeight = Math.Max(valueControl.MinHeight, RowHeight);
         var wrapper = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
-            MinWidth = Math.Max(valueControl.MinWidth, 100) + button.MinWidth + button.Margin.Left,
+            ColumnDefinitions = new ColumnDefinitions { new(GridLength.Star), new(new GridLength(ResetSize + ResetGap)) },
+            MinWidth = Math.Max(valueControl.MinWidth, 100) + ResetSize + ResetGap,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Center
         };
         Grid.SetColumn(valueControl, 0);
-        Grid.SetColumn(button, 1);
         wrapper.Children.Add(valueControl);
-        wrapper.Children.Add(button);
+        if (button != null)
+        {
+            Grid.SetColumn(button, 1);
+            wrapper.Children.Add(button);
+        }
         return wrapper;
     }
 
@@ -151,7 +157,10 @@ public partial class TaskOptionGenerator
         MaaInterface.MaaInterfaceOptionInput input, MaaInterface.MaaInterfaceSelectOption option,
         MaaInterface.MaaInterfaceOption interfaceOption, DefaultResetContext context, bool allowReset)
     {
-        if (!allowReset || !OptionDefaultReset.SupportsRestore(input)) return inputControl;
+        if (!allowReset) return inputControl;
+        if (!OptionDefaultReset.SupportsRestore(input))
+            return OptionDefaultReset.CountRestorableInputs(interfaceOption) > 0
+                ? WrapWithResetButton(inputControl, null) : inputControl;
         var button = CreateDefaultResetButton(LangKeys.RestoreInputResourceDefault,
             $"RestoreResourceDefault:{input.Name}", LanguageHelper.GetLocalizedDisplayName(input.DisplayName, input.Name), context,
             () => OptionDefaultReset.CanRestoreInput(option, interfaceOption, input),
