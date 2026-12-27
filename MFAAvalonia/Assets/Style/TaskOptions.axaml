@@ -1,0 +1,48 @@
+﻿<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Use the dashboard's existing 12-unit gutters for the scrollbar. The presenter
+         spans both columns so switching Auto on and off never reflows the fields. -->
+    <Style Selector="ScrollViewer.TaskOptions">
+        <Setter Property="Margin" Value="-10,0" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+    <Style Selector="ScrollViewer.TaskOptions /template/ ScrollContentPresenter#PART_ContentPresenter">
+        <Setter Property="Grid.ColumnSpan" Value="2" />
+    </Style>
+    <Style Selector="Grid.TaskOptionsBody">
+        <Setter Property="Margin" Value="10,0" />
+    </Style>
+
+    <Style Selector="Border.OptionSurface">
+        <Setter Property="Background" Value="{DynamicResource OptionGroupFill}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource OptionGroupStroke}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="0:0:0.14" />
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Border.OptionSurface:pointerover">
+        <Setter Property="Background" Value="{DynamicResource OptionGroupHover}" />
+    </Style>
+    <Style Selector="Border.OptionSurface:focus-within">
+        <Setter Property="BorderBrush" Value="{DynamicResource SukiPrimaryColor25}" />
+    </Style>
+    <Style Selector="Border.OptionBranch Border.OptionSurface">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="Border.OptionDivider">
+        <Setter Property="Background" Value="{DynamicResource OptionDivider}" />
+    </Style>
+    <Style Selector="Border.OptionSurface TextBox">
+        <Setter Property="Background" Value="{DynamicResource OptionEditorFill}" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="Border.OptionSurface TextBox /template/ Panel#PART_RootPanel">
+        <Setter Property="Margin" Value="0" />
+    </Style>
+</Styles>

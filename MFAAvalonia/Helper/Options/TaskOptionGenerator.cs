@@ -224,9 +224,9 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             var surface = new Border
             {
                 Child = content,
-                CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 3),
-                Padding = new Thickness(0, 4),
+                CornerRadius = new CornerRadius(12),
+                Margin = new Thickness(0, 4),
+                Padding = new Thickness(0, 3),
                 Classes = { "OptionSurface" }
             };
             panel.Children.Add(surface);
@@ -412,7 +412,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
             Padding = NestedOptionPadding,
             Child = content
         };
-        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("SukiPrimaryColor"));
+        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("SukiPrimaryColor25"));
         border.Classes.Add("OptionBranch");
         border.Bind(Visual.IsVisibleProperty, new Binding("Children.Count")
         {
@@ -521,7 +521,6 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         var lastColumn = grid.ColumnDefinitions.Count - 1;
         var compact = lastColumn == 2 || input is ToggleSwitch;
         var threshold = compact ? 280 : Math.Max(336, input.MinWidth * 11 / 6 + 12);
-        grid.Classes.Add("OptionField");
         grid.MinHeight = RowHeight;
         input.VerticalAlignment = VerticalAlignment.Center;
         input.MinHeight = Math.Max(input.MinHeight, RowHeight);

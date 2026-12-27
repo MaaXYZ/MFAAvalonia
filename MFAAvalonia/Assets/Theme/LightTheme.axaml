@@ -14,4 +14,9 @@
     <SolidColorBrush x:Key="TabBarHoverBackground" Color="#18000000" />
     <SolidColorBrush x:Key="ScenicCardBackground" Color="#F4F7FC" />
     <SolidColorBrush x:Key="ScenicChromeBackground" Color="#EFF3F8" />
+    <SolidColorBrush x:Key="OptionGroupFill" Color="#BFF0F2F6" />
+    <SolidColorBrush x:Key="OptionGroupHover" Color="#DDECEFF4" />
+    <SolidColorBrush x:Key="OptionGroupStroke" Color="#14506176" />
+    <SolidColorBrush x:Key="OptionDivider" Color="#21506176" />
+    <SolidColorBrush x:Key="OptionEditorFill" Color="#CEFFFFFF" />
 </ResourceDictionary>

@@ -590,13 +590,13 @@
                     </StackPanel>
                 </dashboard:DashboardCard.HeaderActions>
                 <Grid>
-                    <ScrollViewer x:Name="SettingsContent"
+                    <ScrollViewer x:Name="SettingsContent" Classes="TaskOptions"
                                   HorizontalAlignment="Stretch"
                                   VerticalAlignment="Stretch"
                                   VerticalScrollBarVisibility="Auto"
                                   OpacityMask="{Binding (extensions:ScrollViewerExtensions.EdgeFadeMask), ElementName=SettingsContent}"
                                   extensions:ScrollViewerExtensions.EnableEdgeFade="True">
-                        <Grid x:Name="VisibleOptions" VerticalAlignment="Top">
+                        <Grid x:Name="VisibleOptions" Classes="TaskOptionsBody" VerticalAlignment="Top">
                             <StackPanel IsVisible="{Binding IsCommon}"
                                         x:Name="CommonOptionSettings"
                                         Orientation="Vertical" />

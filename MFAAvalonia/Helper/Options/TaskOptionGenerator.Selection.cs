@@ -299,6 +299,7 @@ public partial class TaskOptionGenerator
                         OptionDefaultReset.CountChangedInputs(option, interfaceOption), resetContext,
                         () => RestoreInputDefaults(option, interfaceOption, resetContext))));
             }
+            header.Margin = new Thickness(RowInset, RowGap, RowInset, RowGap);
             container.Children.Add(header);
         }
 
@@ -307,6 +308,16 @@ public partial class TaskOptionGenerator
         {
             if (string.IsNullOrEmpty(input.Name)) continue;
 
+            if (container.Children.Count > 0)
+            {
+                container.Children.Add(new Border
+                {
+                    Classes = { "OptionDivider" },
+                    Margin = new Thickness(RowInset, 0),
+                    Height = 1,
+                    IsHitTestVisible = false
+                });
+            }
             var currentValue = currentValues[input.Name];
 
             var label = CreateLabelPanel(input.DisplayName, input.Name, input.Description);
