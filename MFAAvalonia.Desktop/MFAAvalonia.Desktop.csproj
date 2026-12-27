@@ -19,7 +19,7 @@
         <MaaFrameworkPlatform>$(RuntimeIdentifier)</MaaFrameworkPlatform>
         <OutputPath>../bin/$(Platform)/$(Configuration)/</OutputPath>
         <IntermediateOutputPath>obj/$(Platform)/$(Configuration)/$(TargetFramework)/</IntermediateOutputPath>
-        <PublishReadyToRun>false</PublishReadyToRun>
+        <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and '$(RuntimeIdentifier)' == 'win-x64'">true</PublishReadyToRun>
         <PublishSingleFile>false</PublishSingleFile>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <PublishTrimmed>false</PublishTrimmed>
@@ -34,6 +34,11 @@
         <DebugType>none</DebugType>
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
+
+    <!-- Keep large dependencies used after startup in IL to limit package growth. -->
+    <ItemGroup Condition="'$(PublishReadyToRun)' == 'true'">
+        <PublishReadyToRunExclude Include="Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll;BouncyCastle.Cryptography.dll;MimeKit.dll;MailKit.dll;SoundFlow.dll;SharpCompress.dll" />
+    </ItemGroup>
 
     <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
         <PackageReference Update="Packaging.Targets">
