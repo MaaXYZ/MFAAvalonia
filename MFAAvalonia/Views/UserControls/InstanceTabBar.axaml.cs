@@ -138,7 +138,9 @@ public partial class InstanceTabBar : UserControl
         var tabsControl = this.FindControl<InstanceTabsControl>("TabsControl");
         var instanceDropdown = this.FindControl<Popup>("InstanceDropdown");
         var dropdownButton = this.FindControl<Button>("DropdownButton");
-        var groupItems = this.FindControl<ItemsControl>("GroupItems");
+        var caption = this.FindControl<Border>("WorkspaceCaption")!;
+        SizeChanged += (_, e) => caption.IsVisible = e.NewSize.Width >= 560;
+        var groupItems = this.FindControl<ItemsControl>("GroupSelector");
         if (groupItems != null)
         {
             // 分组按钮做好后给它挂右键菜单（重命名、删除）
@@ -199,6 +201,12 @@ public partial class InstanceTabBar : UserControl
         {
             dragTabItem.ContextMenu = CreateTabContextMenu(dragTabItem);
         }
+    }
+
+    private void OnGroupClicked(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { DataContext: InstanceGroupViewModel group } && DataContext is InstanceTabBarViewModel vm)
+            vm.SelectGroup(group);
     }
 
     private void OnGroupContainerPrepared(object? sender, ContainerPreparedEventArgs e)

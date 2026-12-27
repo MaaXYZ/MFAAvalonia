@@ -2148,7 +2148,7 @@
         <value>예약 삭제</value>
     </data>
   <data name="InstanceDropdownSearch" xml:space="preserve">
-    <value>프로필 검색</value>
+    <value>그룹 또는 인스턴스 검색</value>
   </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>열린 프로필</value>

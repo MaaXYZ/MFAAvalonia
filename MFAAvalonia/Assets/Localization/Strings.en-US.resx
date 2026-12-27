@@ -2192,7 +2192,7 @@ Please do not copy only the main executable by itself.</value>
         <value>Remove Timer</value>
     </data>
   <data name="InstanceDropdownSearch" xml:space="preserve">
-    <value>Search configs</value>
+    <value>Search groups or instances</value>
   </data>
   <data name="TabGroupAll" xml:space="preserve">
     <value>All</value>

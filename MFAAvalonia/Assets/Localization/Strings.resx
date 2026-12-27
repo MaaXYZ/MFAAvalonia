@@ -2202,7 +2202,7 @@
         <value>删除定时</value>
     </data>
   <data name="InstanceDropdownSearch" xml:space="preserve">
-    <value>搜索配置</value>
+    <value>搜索分组或实例</value>
   </data>
   <data name="TabGroupAll" xml:space="preserve">
     <value>全部</value>

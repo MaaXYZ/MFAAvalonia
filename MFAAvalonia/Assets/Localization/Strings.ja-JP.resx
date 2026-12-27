@@ -971,7 +971,7 @@
     <value>LIVE</value>
   </data>
   <data name="InstanceDropdownSearch" xml:space="preserve">
-    <value>設定を検索</value>
+    <value>グループまたはインスタンスを検索</value>
   </data>
   <data name="InstanceDropdownOpenConfigs" xml:space="preserve">
     <value>開いている設定</value>

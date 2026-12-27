@@ -87,6 +87,21 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     [ObservableProperty] private bool _isAddMenuOpen;
     [ObservableProperty] private string _presetSearchText = string.Empty;
 
+    /// <summary>用于顶部筛选器的当前分组。</summary>
+    public InstanceGroupViewModel? ActiveGroup => Groups.FirstOrDefault(group => group.Key == ActiveGroupKey);
+    public bool HasCustomGroups => _groupDefinitions.Count > 0;
+    public ObservableCollection<InstanceGroupViewModel> FilteredGroups { get; } = new();
+
+    private void RefreshFilteredGroups()
+    {
+        var query = SearchText?.Trim() ?? string.Empty;
+        InstanceTabGrouping.SyncVisible(FilteredGroups, Groups.Where(group =>
+            (HasCustomGroups || group.Key != InstanceTabGrouping.UngroupedKey) &&
+            group.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToList());
+    }
+
+    partial void OnActiveGroupKeyChanged(string value) => OnPropertyChanged(nameof(ActiveGroup));
+
     [ObservableProperty] private string _searchText = string.Empty;
     [ObservableProperty] private bool _isOpenTabsExpanded = true;
     [ObservableProperty] private bool _isRecentClosedExpanded = true;
@@ -119,6 +134,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
 
     partial void OnSearchTextChanged(string value)
     {
+        RefreshFilteredGroups();
         RefreshFilteredTabs();
         RefreshFilteredRecentClosedTabs();
     }
@@ -466,7 +482,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     /// 分组条上点了一个分组：切换过去，并选中这个分组上次停留的实例（没有就选组里第一个）。
     /// </summary>
     [RelayCommand]
-    private void SelectGroup(InstanceGroupViewModel? group)
+    public void SelectGroup(InstanceGroupViewModel? group)
     {
         if (group is null)
             return;
@@ -480,6 +496,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
             return;
         }
 
+        IsDropdownOpen = false;
         ActivateGroup(group.Key);
     }
 
@@ -578,6 +595,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     [RelayCommand]
     private void AddGroup()
     {
+        IsDropdownOpen = false;
         AskForGroupName("TabGroupAdd".ToLocalization(), string.Empty, name => AddGroupAndAssign(name, null));
     }
 
@@ -742,6 +760,10 @@ public partial class InstanceTabBarViewModel : ViewModelBase
                 _ => group.Key,
             };
         }
+
+        RefreshFilteredGroups();
+        OnPropertyChanged(nameof(HasCustomGroups));
+        OnPropertyChanged(nameof(ActiveGroup));
     }
 
     private void RefreshVisibleTabs()
