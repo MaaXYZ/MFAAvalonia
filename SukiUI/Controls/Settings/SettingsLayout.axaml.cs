@@ -10,6 +10,8 @@ using Avalonia.LogicalTree;
 using Avalonia.Markup.Xaml;
 using Avalonia.Metadata;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -59,6 +61,14 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
     private Button? _stackSummaryTopScrollLeftButton;
     private Button? _stackSummaryTopScrollRightButton;
     private Control? _stackSummaryTopContainer;
+    private Control? _stackSummaryPanel;
+    private ScrollViewer? _stackSummaryScroll;
+    private TextBox? _settingsSearchBox;
+    private TextBox? _settingsSearchBoxTop;
+    private Control? _compactSearch;
+    private string _query = string.Empty;
+    private readonly List<(SettingsLayoutItem Item, RadioButton Main, RadioButton Top, Border Section)> _summaryEntries = new();
+    private readonly List<IDisposable> _searchOverrides = new();
 
     public SettingsLayout()
     {
@@ -127,6 +137,33 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
+        if (_settingsSearchBox != null)
+        {
+            _settingsSearchBox.TextChanged -= OnSettingsSearchTextChanged;
+        }
+        if (_settingsSearchBoxTop != null)
+        {
+            _settingsSearchBoxTop.TextChanged -= OnSettingsSearchTextChanged;
+        }
+
+        _stackSummaryScrollTop = e.NameScope.Find<ScrollViewer>("StackSummaryScrollTop");
+        _stackSummaryTopScrollLeftButton = e.NameScope.Find<Button>("StackSummaryTopScrollLeftButton");
+        _stackSummaryTopScrollRightButton = e.NameScope.Find<Button>("StackSummaryTopScrollRightButton");
+        _stackSummaryTopContainer = e.NameScope.Find<Control>("StackSummaryTopContainer");
+        _stackSummaryPanel = e.NameScope.Find<Control>("StackSummaryPanel");
+        _stackSummaryScroll = e.NameScope.Find<ScrollViewer>("StackSummaryScroll");
+        _settingsSearchBox = e.NameScope.Find<TextBox>("SettingsSearchBox");
+        _compactSearch = e.NameScope.Find<Control>("CompactSearch");
+        _settingsSearchBoxTop = e.NameScope.Find<TextBox>("SettingsSearchBoxTop");
+        if (_settingsSearchBox != null)
+        {
+            _settingsSearchBox.TextChanged += OnSettingsSearchTextChanged;
+        }
+        if (_settingsSearchBoxTop != null)
+        {
+            _settingsSearchBoxTop.TextChanged += OnSettingsSearchTextChanged;
+        }
+
         UpdateItems();
 
         if (_stackSummaryScrollTop != null)
@@ -144,11 +181,6 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
         {
             _stackSummaryTopScrollRightButton.Click -= OnTopSummaryScrollRightClick;
         }
-
-        _stackSummaryScrollTop = e.NameScope.Find<ScrollViewer>("StackSummaryScrollTop");
-        _stackSummaryTopScrollLeftButton = e.NameScope.Find<Button>("StackSummaryTopScrollLeftButton");
-        _stackSummaryTopScrollRightButton = e.NameScope.Find<Button>("StackSummaryTopScrollRightButton");
-        _stackSummaryTopContainer = e.NameScope.Find<Control>("StackSummaryTopContainer");
 
         if (_stackSummaryScrollTop != null)
         {
@@ -169,11 +201,34 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
         UpdateTopSummaryFade();
     }
 
+    private static Control NavigationLabel(SettingsLayoutItem item, TextBlock label, bool compact)
+    {
+        if (item.NavigationIcon == null) return label;
+        label.VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center;
+        var icon = new Avalonia.Controls.Shapes.Path
+        {
+            Data = item.NavigationIcon, Width = 24, Height = 24,
+            StrokeThickness = 1.8, StrokeLineCap = Avalonia.Media.PenLineCap.Round,
+            StrokeJoin = Avalonia.Media.PenLineJoin.Round, Classes = { "SettingsGlyph" }
+        };
+        var glyph = new Viewbox { Child = icon, Width = 20, Height = 20, Margin = new Thickness(0, 0, compact ? 0 : 10, 0) };
+        if (compact)
+        {
+            label.FontSize = 12;
+            label.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center;
+            return new StackPanel { Spacing = 3, Children = { glyph, label } };
+        }
+        return new DockPanel { Children = { glyph, label } };
+    }
+
     private void UpdateItems()
     {
         if (Items is null || !Items.Any()) return;
 
-        var stackSummaryScroll = this.GetTemplateChildren().First(n => n.Name == "StackSummaryScroll") as ScrollViewer;
+        _summaryEntries.Clear();
+        ClearSearchOverrides();
+
+        var stackSummaryScroll = _stackSummaryScroll;
         var stackSummaryScrollTop = this.GetTemplateChildren().First(n => n.Name == "StackSummaryScrollTop") as ScrollViewer;
         if (stackSummaryScroll is not ScrollViewer || stackSummaryScrollTop is not ScrollViewer)
             return;
@@ -189,6 +244,7 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
 
         var radios = new List<RadioButton>();
         var borders = new List<Border>();
+        var hasAttachedContent = false;
 
         stackItems.Children.Add(new Border()
         {
@@ -199,11 +255,13 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
         {
             var header = new TextBlock
             {
-                FontSize = 17
+                FontSize = 16,
+                FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                Margin = new Thickness(10, 0, 4, 8)
             };
             var content = new TextBlock
             {
-                FontSize = 17
+                FontSize = 14, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis
             };
             var contentTop = new TextBlock
             {
@@ -221,18 +279,32 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
             {
                 Source = item
             });
+            var contentHost = new Border
+            {
+                Classes = { "SettingsSurface" }
+            };
+
+            // Attach the first visible category synchronously so the page becomes
+            // interactive immediately. The remaining settings controls are often
+            // expensive to measure, so attach them after the first render pass.
+            if (!hasAttachedContent && item.IsVisible)
+            {
+                contentHost.Child = item.Content;
+                hasAttachedContent = true;
+            }
+            else
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    contentHost.Child = item.Content;
+                    if (_query.Length > 0) ApplySearch();
+                }, DispatcherPriority.Background);
+            }
+
             var border = new Border
             {
-                Child = new GroupBox
-                {
-                    Margin = new Thickness(10, 20),
-                    Header = header,
-                    Content = new Border
-                    {
-                        Margin = new Thickness(35, 12),
-                        Child = item.Content
-                    }
-                }
+                Margin = new Thickness(0, 10, 0, 14),
+                Child = new StackPanel { Children = { header, contentHost } }
             };
             border.Bind(Visual.IsVisibleProperty, new Binding(nameof(Visual.IsVisible))
             {
@@ -244,7 +316,7 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
 
             var summaryButton = new RadioButton
             {
-                Content = content,
+                Content = NavigationLabel(item, content, false),
                 Classes =
                 {
                     "MenuChip"
@@ -257,7 +329,7 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
 
             var summaryButtonTop = new RadioButton
             {
-                Content = contentTop,
+                Content = NavigationLabel(item, contentTop, true),
                 Classes =
                 {
                     "MenuChipTop"
@@ -289,8 +361,11 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
             };
 
             radios.Add(summaryButton);
+            if (item.StartsGroup)
+                stackSummary.Children.Add(new Border { Classes = { "SettingsDivider" } });
             stackSummary.Children.Add(summaryButton);
             stackSummaryTop.Children.Add(summaryButtonTop);
+            _summaryEntries.Add((item, summaryButton, summaryButtonTop, border));
         }
 
         myScroll.ScrollChanged += (sender, args) =>
@@ -318,14 +393,83 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
 
             if (minIndex >= 0 && minIndex < radios.Count)
             {
+                var changed = radios[minIndex].IsChecked != true;
                 radios[minIndex].IsChecked = true;
+                if (changed && _stackSummaryPanel?.IsVisible == true) radios[minIndex].BringIntoView();
                 if (stackSummaryTop.Children.Count > minIndex && stackSummaryTop.Children[minIndex] is RadioButton topRadio)
                 {
                     topRadio.IsChecked = true;
+                    if (changed && _stackSummaryTopContainer?.IsVisible == true) topRadio.BringIntoView();
                 }
             }
         };
     }
+
+    private void OnSettingsSearchTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox source) return;
+        var other = ReferenceEquals(source, _settingsSearchBox) ? _settingsSearchBoxTop : _settingsSearchBox;
+        if (other != null && other.Text != source.Text) other.Text = source.Text;
+        var query = source.Text?.Trim() ?? string.Empty;
+        if (_query == query) return;
+        _query = query;
+        ApplySearch();
+        if (this.GetTemplateChildren().OfType<ScrollViewer>().FirstOrDefault(x => x.Name == "MyScroll") is { } scroll)
+            scroll.Offset = default;
+    }
+
+    private void ClearSearchOverrides()
+    {
+        foreach (var handle in _searchOverrides) handle.Dispose();
+        _searchOverrides.Clear();
+    }
+
+    // A temporary override preserves the original binding, including changes during search.
+    private void HideForSearch(Control control)
+    {
+        if (control.SetValue(IsVisibleProperty, false, BindingPriority.Animation) is { } handle)
+            _searchOverrides.Add(handle);
+    }
+
+    private void ApplySearch()
+    {
+        ClearSearchOverrides();
+        if (_stackSummaryScroll?.Content is StackPanel navigation)
+            foreach (var divider in navigation.Children.OfType<Border>())
+                divider.IsVisible = _query.Length == 0;
+        if (_query.Length == 0) return;
+        foreach (var entry in _summaryEntries)
+        {
+            if (Contains(entry.Item.Header, _query)) continue;
+            if (entry.Item.Content is Control root && FilterBranch(root)) continue;
+            HideForSearch(entry.Section);
+            HideForSearch(entry.Main);
+            HideForSearch(entry.Top);
+        }
+    }
+
+    private bool FilterBranch(Control control)
+    {
+        if (!control.IsVisible) return false;
+        var matches = control switch
+        {
+            TextBlock text => Contains(text.Text, _query),
+            TextBox input => Contains(input.Watermark, _query),
+            HeaderedContentControl header => Contains(header.Header as string, _query),
+            ContentControl content => Contains(content.Content as string, _query),
+            _ => false
+        };
+        // Skip template visuals and user-entered values. Visit every sibling to filter rows.
+        if (control is not TextBox)
+            foreach (var child in control.GetLogicalChildren().OfType<Control>())
+                matches |= FilterBranch(child);
+        if (!matches && (control is GlassCard or SettingsRow || control.Classes.Contains("SettingsLine")))
+            HideForSearch(control);
+        return matches;
+    }
+
+    private static bool Contains(string? value, string query) =>
+        value?.Contains(query, StringComparison.CurrentCultureIgnoreCase) == true;
 
     private void OnTopSummaryWheelChanged(object? sender, PointerWheelEventArgs e)
     {
@@ -394,30 +538,15 @@ public partial class SettingsLayout : ItemsControl, ISukiStackPageTitleProvider
         _stackSummaryTopScrollRightButton.IsVisible = maxX > 0.5 && offsetX < maxX - 0.5;
     }
 
-    private double LastDesiredSize = -1;
-
     private void DockPanel_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var stack = this.GetTemplateChildren().First(n => n.Name == "StackSummaryScroll");
-        var stackTopContainer = this.GetTemplateChildren().First(n => n.Name == "StackSummaryTopContainer");
-        var desiredSize = e.NewSize.Width > MinWidthWhetherStackSummaryShow ? StackSummaryWidth : 0;
-
-        if (stackTopContainer is Control topContainer)
-        {
-            topContainer.IsVisible = desiredSize == 0;
-            if (topContainer.IsVisible)
-            {
-                UpdateTopSummaryFade();
-            }
-        }
-
-        if (LastDesiredSize == desiredSize)
-            return;
-
-        LastDesiredSize = desiredSize;
-
-        if (stack.Width != desiredSize && (stack.Width == 0 || stack.Width == StackSummaryWidth))
-            stack.Animate<double>(WidthProperty, stack.Width, desiredSize, TimeSpan.FromMilliseconds(800));
+        var compact = e.NewSize.Width <= MinWidthWhetherStackSummaryShow || StackSummaryWidth <= 0;
+        if (_stackSummaryPanel != null) _stackSummaryPanel.IsVisible = !compact;
+        if (_compactSearch != null) _compactSearch.IsVisible = compact;
+        if (_stackSummaryTopContainer != null) _stackSummaryTopContainer.IsVisible = compact;
+        if (this.GetTemplateChildren().OfType<StackPanel>().FirstOrDefault(p => p.Name == "StackItems") is { } items)
+            items.Margin = compact ? new Thickness(4, 0) : new Thickness(16, 0);
+        if (compact) UpdateTopSummaryFade();
     }
 
     private bool isAnimatingScroll = false;

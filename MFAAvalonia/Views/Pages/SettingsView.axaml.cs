@@ -19,8 +19,6 @@ public partial class SettingsView : UserControl
     {
         SettingsLayout?.InvalidateMeasure();
         SettingsLayout?.InvalidateArrange();
-        Settings?.InvalidateMeasure();
-        Settings?.InvalidateArrange();
         InvalidateMeasure();
         InvalidateArrange();
     }

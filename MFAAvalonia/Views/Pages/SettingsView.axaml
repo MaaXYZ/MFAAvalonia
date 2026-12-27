@@ -1,4 +1,4 @@
-﻿<UserControl
+<UserControl
     d:DesignHeight="450"
     d:DesignWidth="1400"
     mc:Ignorable="d"
@@ -23,56 +23,98 @@
     <Design.PreviewWith>
         <ComboBox></ComboBox>
     </Design.PreviewWith>
+    <UserControl.Styles>
+        <Style Selector="suki|SettingsLayout /template/ StackPanel#StackItems">
+            <Setter Property="MaxWidth" Value="900" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="Margin" Value="16,0" />
+        </Style>
+
+        <Style Selector="TextBox.settings-search">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Padding" Value="36,7,10,7" />
+        </Style>
+        <Style Selector="Border.SettingsLine">
+            <Setter Property="Padding" Value="0,14" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsHairline}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.SettingsLine:last-child">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <!-- Settings use a continuous Apple-style list instead of a stack of floating cards. -->
+        <Style Selector="suki|GlassCard.ScenicPanel">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SettingsHairline}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="IsAnimated" Value="False" />
+        </Style>
+        <Style Selector="suki|GlassCard.ScenicPanel:last-child">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+    </UserControl.Styles>
     <Grid>
-        <TextBlock
-            FontSize="30"
-            FontWeight="DemiBold"
-            Margin="20,24,0,0"
-            Text="{markup:I18n {x:Static helper:LangKeys.Settings}}" />
-        <suki:SukiStackPage Margin="16,0,16,16" Name="Settings">
-            <suki:SettingsLayout Name="SettingsLayout" ScrollAnimationSpeed="3" MinWidthWhetherStackSummaryShow="700"
-                                 StackSummaryWidth="220">
+        <suki:SettingsLayout Margin="16,0,16,16"
+                             Name="SettingsLayout"
+                             ScrollAnimationSpeed="3"
+                             MinWidthWhetherStackSummaryShow="760"
+                             StackSummaryWidth="224">
                 <suki:SettingsLayout.Items>
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M3 6H9 M15 6H21 M3 18H13 M19 18H21 M12 3a3 3 0 1 0 .01 0 M16 15a3 3 0 1 0 .01 0"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConfigurationMgrUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.SwitchConfiguration}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M3 6Q3 4 5 4H10L13 7H19Q21 7 21 9V18Q21 20 19 20H5Q3 20 3 18Z"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:InterfaceSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ProjectSettings}}"
                         IsVisible="{Binding HasInterfaceSettings, Source={x:Static helper:Instances.InterfaceSettingsUserControlModel}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M12 3a9 9 0 1 0 .01 0 M12 7V12L16 14"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:TimerSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ScheduleSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M3 18A10 10 0 0 1 21 18Z M12 15L17 10 M6 13L7 14 M12 7V9"
+                        StartsGroup="True"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:PerformanceUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.PerformanceSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:GameSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.RunningSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M9 15L15 9 M10 7L13 4A5 5 0 0 1 20 11L17 14 M14 17L11 20A5 5 0 0 1 4 13L7 10"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConnectSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ConnectionSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M12 2V11 M7 5A9 9 0 1 0 17 5"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:StartSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.StartupSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M5 4H19Q21 4 21 6V16H3V6Q3 4 5 4Z M12 16V20 M8 20H16"
+                        StartsGroup="True"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:GuiSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.UiSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M4 17H20L18 14V9A6 6 0 0 0 6 9V14Z M10 20Q12 23 14 20"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:ExternalNotificationSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M3 5H21V19H3Z M6 9H7 M11 9H12 M16 9H17 M8 15H16"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:HotKeySettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.HotKeySettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M20 10A8 8 0 1 0 19 16 M20 4V10H14"
+                        StartsGroup="True"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:VersionUpdateSettingsUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.UpdateSettings}}" />
                     <suki:SettingsLayoutItem
+                        NavigationIcon="M12 3a9 9 0 1 0 .01 0 M12 11V16 M12 7V8"
                         Content="{extensions:ServiceProvider ServiceType={x:Type settings:AboutUserControl}}"
                         Header="{markup:I18n {x:Static helper:LangKeys.About}}" />
                 </suki:SettingsLayout.Items>
-            </suki:SettingsLayout>
-        </suki:SukiStackPage>
+        </suki:SettingsLayout>
     </Grid>
 
 </UserControl>

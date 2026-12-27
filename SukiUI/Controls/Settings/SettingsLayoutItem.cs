@@ -20,6 +20,9 @@ public class SettingsLayoutItem : ContentControl
 
     private string? _header;
 
+    public Avalonia.Media.Geometry? NavigationIcon { get; set; }
+    public bool StartsGroup { get; set; }
+
     public static readonly DirectProperty<SettingsLayoutItem, Control?> ContentProperty =
         AvaloniaProperty.RegisterDirect<SettingsLayoutItem, Control?>(
             nameof(Content),
