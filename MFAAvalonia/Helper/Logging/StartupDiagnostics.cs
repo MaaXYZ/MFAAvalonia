@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics;
 using System.Threading;
 
 namespace MFAAvalonia.Helper;
@@ -8,6 +9,8 @@ namespace MFAAvalonia.Helper;
 public sealed class StartupDiagnostics : IDisposable
 {
     private static StartupDiagnostics? current;
+    private static long startedAt;
+    internal static long ElapsedMilliseconds => startedAt == 0 ? 0 : (long)Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds;
     private readonly Timer timer;
     private string stage = "启动入口";
     private readonly string directory;
@@ -18,6 +21,7 @@ public sealed class StartupDiagnostics : IDisposable
 
     internal static StartupDiagnostics Start(string directory, TimeSpan timeout)
     {
+        startedAt = Stopwatch.GetTimestamp();
         var monitor = new StartupDiagnostics(directory, timeout);
         Volatile.Write(ref current, monitor);
         return monitor;

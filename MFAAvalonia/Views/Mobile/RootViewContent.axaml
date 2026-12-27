@@ -41,7 +41,7 @@
                              Maximum="100" VerticalAlignment="Center"
                              Value="{Binding ConfigSwitchProgress}"
                              IsVisible="{Binding IsConfigSwitching}" />
-                <suki:SukiSideMenu IsVisible="{Binding '!IsConfigSwitching'}" IsMenuExpanded="False"
+                <suki:SukiSideMenu x:Name="Navigation" IsEnabled="False" IsVisible="{Binding '!IsConfigSwitching'}" IsMenuExpanded="False"
                                    IsSearchEnabled="False" OpenPaneLength="150">
                     <suki:SukiSideMenu.Resources>
                         <!-- Keep the MFA icon rail and its 40px rows aligned with the footer actions. -->
@@ -62,11 +62,18 @@
                         <suki:SukiSideMenuItem IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Home}}"
                                                Icon="{fluent:FluentIcon Icon=TasksApp,
-                                                                IconVariant=Regular}"
-                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:InstanceContainerView}}" />
+                                                                IconVariant=Regular}">
+                            <suki:SukiSideMenuItem.PageContent>
+                                <ContentControl x:Name="HomeHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                                    <ProgressBar Width="160" Height="4" IsIndeterminate="True"
+                                                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                 AutomationProperties.Name="{markup:I18n {x:Static helper:LangKeys.Home}}" />
+                                </ContentControl>
+                            </suki:SukiSideMenuItem.PageContent>
+                        </suki:SukiSideMenuItem>
                         <suki:SukiSideMenuItem IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Monitor}}"
-                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:MonitorView}}">
+                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:MonitorView}, DeferView=True}">
                             <suki:SukiSideMenuItem.Icon>
                                 <PathIcon Data="{StaticResource AppsGeometry}" Width="16" Height="16" />
                             </suki:SukiSideMenuItem.Icon>
@@ -75,13 +82,13 @@
                                                Header="{markup:I18n {x:Static helper:LangKeys.ScreenshotPage}}"
                                                Icon="{fluent:FluentIcon Icon=Screenshot,
                                                                IconVariant=Regular}"
-                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:ScreenshotView}}" />
+                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:ScreenshotView}, DeferView=True}" />
                         <suki:SukiSideMenuItem IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.ResourceOption}}"
                                                Icon="{fluent:FluentIcon Icon=Apps,
                                                                IconVariant=Regular}"
                                                IsVisible="False"
-                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:ResourcesView}}" />
+                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:ResourcesView}, DeferView=True}" />
                     </suki:SukiSideMenu.Items>
 
                     <suki:SukiSideMenu.HeaderContent>
@@ -143,7 +150,7 @@
                                                Header="{markup:I18n {x:Static helper:LangKeys.Settings}}"
                                                Icon="{fluent:FluentIcon Icon=Settings,
                                                                    IconVariant=Regular}"
-                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:SettingsView}}" />
+                                               PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:SettingsView}, DeferView=True}" />
                     </suki:SukiSideMenu.FooterMenuItems>
                 </suki:SukiSideMenu>
             </Grid>

@@ -991,6 +991,7 @@
                 </dashboard:DashboardCard.HeaderActions>
                 <Grid IsVisible="{Binding IsLiveViewExpanded}" Margin="0,8,0,0" RowDefinitions="*,Auto">
                     <controls:LiveFrameSurface x:Name="PreviewSurface" CornerRadius="{DynamicResource DashboardControlRadius}"
+                                               PreviewReady="{Binding PreviewReady, Source={x:Static helper:Instances.RootViewModel}}"
                                                Stream="{Binding LiveFrames}" IsVisible="{Binding IsLiveViewVisible}"
                                                DoubleTapped="LiveFrame_OnDoubleTapped" />
                     <StackPanel Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !IsLiveViewVisible}">

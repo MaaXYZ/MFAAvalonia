@@ -260,25 +260,46 @@ public partial class GuiSettingsUserControlModel : ViewModelBase
         ApplyBackgroundSettings();
     }
 
+    private bool _deferWallpaper = Avalonia.Application.Current?.ApplicationLifetime is
+        Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+    private int _imageRequest;
+
+    internal void EnableWallpaper()
+    {
+        _deferWallpaper = false;
+        LoadBackgroundImage();
+    }
+
     private void LoadBackgroundImage()
     {
-        // Changing strength, placement or theme does not require decoding the image again.
-        if (string.Equals(_loadedBackgroundPath, BackgroundImagePath, StringComparison.Ordinal)) return;
+        if (_deferWallpaper || string.Equals(_loadedBackgroundPath, BackgroundImagePath, StringComparison.Ordinal)) return;
         _loadedBackgroundPath = BackgroundImagePath;
+        var request = ++_imageRequest;
+        if (string.IsNullOrEmpty(_loadedBackgroundPath)) SetWallpaper(null);
+        else _ = DecodeWallpaperAsync(_loadedBackgroundPath, request);
+    }
+
+    private async Task DecodeWallpaperAsync(string source, int request)
+    {
         Bitmap? image = null;
         try
         {
-            if (!string.IsNullOrEmpty(BackgroundImagePath))
-            {
-                var path = BackgroundDefaults.ResolveImagePath(BackgroundImagePath, AppPaths.DataRoot);
-                if (File.Exists(path)) image = new Bitmap(path);
-            }
+            var path = BackgroundDefaults.ResolveImagePath(source, AppPaths.DataRoot);
+            image = await Task.Run(() => new Bitmap(path)).ConfigureAwait(false);
         }
-        catch
+        catch (Exception)
         {
-            // An unreadable image falls back to the normal window background.
+            // Unreadable images fall back to the normal theme.
         }
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (request == _imageRequest) SetWallpaper(image);
+            else image?.Dispose();
+        }, Avalonia.Threading.DispatcherPriority.Background);
+    }
 
+    private void SetWallpaper(Bitmap? image)
+    {
         var oldImage = BackgroundImage;
         BackgroundImage = image;
         HasBackgroundImage = image != null;

@@ -250,7 +250,7 @@
             LightMode="{Binding IsLightBackground, Source={x:Static helper:Instances.GuiSettingsUserControlModel}}"
             ImageMode="{Binding BackgroundImageMode, Source={x:Static helper:Instances.GuiSettingsUserControlModel}}"
             BlurRadius="{Binding BackgroundImageBlurRadius, Source={x:Static helper:Instances.GuiSettingsUserControlModel}}" />
-        <mobile:RootViewContent />
+        <mobile:RootViewContent x:Name="ShellContent" />
     </Grid>
 
 </suki:SukiWindow>

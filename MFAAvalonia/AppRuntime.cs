@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -34,7 +33,7 @@ public static class AppRuntime
     private static string? _instanceRecordPath;
     private static string? _pipeName;
     private static CancellationTokenSource? _pipeCancellation;
-    private static readonly ConcurrentQueue<LaunchCommand> PendingLaunchCommands = new();
+    private static readonly Queue<LaunchCommand> PendingLaunchCommands = new();
     private static Func<LaunchCommand, Task<bool>>? _launchCommandHandler;
 
     public static bool IsNewInstance { get; private set; } = true;
@@ -324,8 +323,14 @@ MFAAvalonia 命令行参数
 
     public static void RegisterLaunchCommandHandler(Func<LaunchCommand, Task<bool>> handler)
     {
-        _launchCommandHandler = handler;
-        while (PendingLaunchCommands.TryDequeue(out var command))
+        LaunchCommand[] pending;
+        lock (PendingLaunchCommands)
+        {
+            _launchCommandHandler = handler;
+            pending = PendingLaunchCommands.ToArray();
+            PendingLaunchCommands.Clear();
+        }
+        foreach (var command in pending)
             _ = handler(command);
     }
 
@@ -352,7 +357,12 @@ MFAAvalonia 命令行参数
 
                 if (command != null)
                 {
-                    var handler = _launchCommandHandler;
+                    Func<LaunchCommand, Task<bool>>? handler;
+                    lock (PendingLaunchCommands)
+                    {
+                        handler = _launchCommandHandler;
+                        if (handler == null) PendingLaunchCommands.Enqueue(command);
+                    }
                     if (handler != null)
                     {
                         var handled = await handler(command)
@@ -361,7 +371,6 @@ MFAAvalonia 命令行参数
                     }
                     else
                     {
-                        PendingLaunchCommands.Enqueue(command);
                         await writer.WriteLineAsync("OK");
                     }
                 }

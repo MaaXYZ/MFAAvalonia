@@ -33,6 +33,15 @@ public sealed class LiveFrameSurface : Control
         set => SetValue(StreamProperty, value);
     }
 
+    public static readonly StyledProperty<bool> PreviewReadyProperty =
+        AvaloniaProperty.Register<LiveFrameSurface, bool>(nameof(PreviewReady), true);
+
+    public bool PreviewReady
+    {
+        get => GetValue(PreviewReadyProperty);
+        set => SetValue(PreviewReadyProperty, value);
+    }
+
     private LiveFrameStream? _active;
     private bool _pageActive = true;
 
@@ -40,7 +49,7 @@ public sealed class LiveFrameSurface : Control
     {
         if (_pageActive == active) return;
         _pageActive = active;
-        if (_window != null) Subscribe(active ? Stream : null);
+        if (_window != null) Subscribe(active && PreviewReady ? Stream : null);
     }
     private TopLevel? _window;
     private bool _requested;
@@ -74,7 +83,7 @@ public sealed class LiveFrameSurface : Control
     {
         base.OnAttachedToVisualTree(e);
         _window = TopLevel.GetTopLevel(this);
-        if (_pageActive) Subscribe(Stream);
+        if (_pageActive && PreviewReady) Subscribe(Stream);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -88,7 +97,8 @@ public sealed class LiveFrameSurface : Control
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == StreamProperty && _pageActive && _window != null) Subscribe(Stream);
+        if ((change.Property == StreamProperty || change.Property == PreviewReadyProperty) && _pageActive && _window != null)
+            Subscribe(PreviewReady ? Stream : null);
     }
 
     private void Subscribe(LiveFrameStream? stream)

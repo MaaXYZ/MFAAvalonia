@@ -46,6 +46,9 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     public bool HasRecentClosedItems => RecentClosedTabs.Count > 0;
     public bool ShowRecentClosedSection => HasRecentClosedItems && IsRecentClosedExpanded;
 
+    [ObservableProperty] private bool _canPreparePages = Avalonia.Application.Current?.ApplicationLifetime is not
+        Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
+
     private bool _isReloading;
     private readonly SwitchRefreshQueue _switchRefresh = new();
 

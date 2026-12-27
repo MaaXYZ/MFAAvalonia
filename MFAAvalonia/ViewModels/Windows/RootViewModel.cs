@@ -23,17 +23,19 @@ public partial class RootViewModel : ViewModelBase
         // 启动时调试模式可能已经开启，此时不会触发 OnIsDebugModeChanged，需要主动同步文件日志阈值
         LoggerHelper.SetDebugLoggingEnabled(IsDebugMode);
 
-        if (OperatingSystem.IsAndroid())
-        {
-            return;
-        }
-
-        DispatcherHelper.PostOnMainThread(() =>
-        {
-            HookActiveInstanceState();
-            CheckDebug();
-        });
+        if (!OperatingSystem.IsAndroid() && Avalonia.Application.Current?.ApplicationLifetime is not
+            Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)
+            DispatcherHelper.PostOnMainThread(AttachCurrentInstance);
     }
+
+    internal void AttachCurrentInstance()
+    {
+        HookActiveInstanceState();
+        CheckDebug();
+    }
+
+    [ObservableProperty] private bool _previewReady = Avalonia.Application.Current?.ApplicationLifetime is not
+        Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime;
 
     public bool CanChangeUpdateSettings => !IsUpdating && Idle;
     public bool CanChangeController => !LockController && Idle;

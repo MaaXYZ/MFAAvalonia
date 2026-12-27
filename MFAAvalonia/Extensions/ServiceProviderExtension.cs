@@ -1,6 +1,6 @@
 ﻿using Avalonia.Controls;
 using Avalonia.Markup.Xaml;
-using MFAAvalonia.ViewModels.Pages;
+using Avalonia;
 using Microsoft.Extensions.DependencyInjection;
 using System;
 
@@ -11,14 +11,19 @@ public class ServiceProviderExtension : MarkupExtension
     public Type ServiceType { get; set; }
 
 
-    // 关键修改：使用框架提供的 IServiceProvider，而非硬编码 App.Services
+    public bool DeferView { get; set; }
+
     public override object ProvideValue(IServiceProvider serviceProvider)
     {
-
-        // 预览时的降级处理：返回模拟实例（避免报错）
         if (Design.IsDesignMode)
         {
             return CreateDesignTimeInstance(ServiceType);
+        }
+
+        if (DeferView)
+        {
+            var type = ServiceType;
+            return new DeferredView(() => (Control)App.Services.GetRequiredService(type));
         }
 
         return App.Services.GetRequiredService(ServiceType);
@@ -37,5 +42,15 @@ public class ServiceProviderExtension : MarkupExtension
             // 若没有默认构造函数，可手动创建模拟实例（示例）
             throw new InvalidOperationException($"未为 {serviceType.Name} 配置设计时实例");
         }
+    }
+}
+
+// Keep DI resolution on the UI thread. A page removed from navigation retains its state.
+internal sealed class DeferredView(Func<Control> create) : Decorator
+{
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        Child ??= create();
     }
 }

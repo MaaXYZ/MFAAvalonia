@@ -15,6 +15,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using SukiUI.Controls;
+using Microsoft.Extensions.DependencyInjection;
+using MFAAvalonia.Views.Pages;
 
 namespace MFAAvalonia.Views.Mobile;
 
@@ -23,13 +25,17 @@ public partial class RootViewContent : UserControl
     public RootViewContent()
     {
         InitializeComponent();
-        Loaded += OnLoaded;
     }
 
-    private void OnLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    internal void ShowHome()
     {
-        Loaded -= OnLoaded;
+        HomeHost.Content = App.Services.GetRequiredService<InstanceContainerView>();
+        Navigation.IsEnabled = true;
+        StartTutorialIfNeeded();
+    }
 
+    private void StartTutorialIfNeeded()
+    {
         if (!AppRuntime.IsNewInstance) return;
 
         var completed = ConfigurationManager.Current.GetValue(

@@ -44,7 +44,7 @@ public partial class InstanceTabBar : UserControl
         bool preparationPending = false;
         void SchedulePreparation()
         {
-            if (preparationPending || source == null || !pages.HasRoom
+            if (preparationPending || source?.CanPreparePages != true || !pages.HasRoom
                 || TopLevel.GetTopLevel(content) is not { } window) return;
             preparationPending = true;
             // One neighbour per frame, below rendering and input. Resolve the live selection
@@ -94,6 +94,7 @@ public partial class InstanceTabBar : UserControl
 
         void SelectionChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
         {
+            if (args.PropertyName == nameof(InstanceTabBarViewModel.CanPreparePages)) SchedulePreparation();
             if (args.PropertyName == nameof(InstanceTabBarViewModel.ActiveTab)) ShowSelection(true);
         }
 

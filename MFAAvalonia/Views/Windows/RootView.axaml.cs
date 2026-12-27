@@ -28,6 +28,11 @@ namespace MFAAvalonia.Views.Windows;
 
 public partial class RootView : SukiWindow
 {
+    private readonly long _windowConstructionMs = StartupDiagnostics.ElapsedMilliseconds;
+
+    // Migration has finished. Overlap read-only JSON validation with shell construction.
+    private readonly Task<Dictionary<string, string?>> _instanceScan = Task.Run(MaaProcessorManager.ScanAllInstanceFiles);
+
     public RootView()
     {
         // 添加初始化标志
@@ -38,27 +43,6 @@ public partial class RootView : SukiWindow
 
         // 初始化组件
         InitializeComponent();
-        DragDrop.SetAllowDrop(this, true);
-        AddHandler(DragDrop.DragOverEvent, OnResourcePackageDragOver);
-        AddHandler(DragDrop.DropEvent, OnResourcePackageDrop);
-        AppRuntime.RegisterLaunchCommandHandler(command =>
-        {
-            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            DispatcherHelper.PostOnMainThread(() =>
-            {
-                try
-                {
-                    HandleForwardedLaunchCommand(command);
-                    completion.TrySetResult(true);
-                }
-                catch (Exception e)
-                {
-                    LoggerHelper.Error($"处理转发启动命令失败：{e.Message}", e);
-                    completion.TrySetResult(false);
-                }
-            });
-            return completion.Task;
-        });
 
         // 设置事件处理
         PropertyChanged += (_, e) =>
@@ -225,6 +209,57 @@ public partial class RootView : SukiWindow
         Activate();
     }
 
+    private bool _homeReady;
+
+    private void RegisterLaunchCommands()
+    {
+        AppRuntime.RegisterLaunchCommandHandler(command =>
+        {
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            DispatcherHelper.PostOnMainThread(() =>
+            {
+                try
+                {
+                    HandleForwardedLaunchCommand(command);
+                    completion.TrySetResult(true);
+                }
+                catch (Exception e)
+                {
+                    LoggerHelper.Error($"处理转发启动命令失败：{e.Message}", e);
+                    completion.TrySetResult(false);
+                }
+            });
+            return completion.Task;
+        });
+    }
+
+    private async Task<bool> YieldStartupFrameAsync()
+    {
+        // Post below render/input so the next phase never runs inside the animation callback.
+        // A tray/minimized window may receive no callbacks at all.
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
+            var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            RequestAnimationFrame(_ => frame.TrySetResult());
+            await Task.WhenAny(frame.Task, Task.Delay(200));
+        }
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        return Volatile.Read(ref _beforeClosed) == 0;
+    }
+
+    private void ShowCurrentInstance(Dictionary<string, string?> scannedNames)
+    {
+        MaaProcessorManager.Instance.LoadConfiguredInstances(scannedNames);
+        Instances.RootViewModel.AttachCurrentInstance();
+        ShellContent.ShowHome();
+        _ = Instances.SettingsViewModel; // Register shortcuts without constructing the settings page.
+        TrayIconManager.InitializeTrayIcon(Application.Current!, this, Instances.RootViewModel);
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnResourcePackageDragOver);
+        AddHandler(DragDrop.DropEvent, OnResourcePackageDrop);
+        _homeReady = true;
+    }
+
     private async Task InitializeAfterLoadedAsync()
     {
         if (Interlocked.Exchange(ref _loadedInitializationStarted, 1) != 0)
@@ -232,12 +267,28 @@ public partial class RootView : SukiWindow
 
         // Loaded is also a readiness signal if the platform did not raise Opened.
         StartupDiagnostics.WindowOpened();
-        Dispatcher.UIThread.Post(() => _ = MaaProcessorManager.Instance.StartLazyLoadingAsync(),
-            DispatcherPriority.Background);
-
         _isInitializing = false;
         SaveWindowSizeAndPosition();
 
+        try
+        {
+            if (!await YieldStartupFrameAsync()) return;
+            var scannedNames = await _instanceScan;
+            if (Volatile.Read(ref _beforeClosed) != 0) return;
+            ShowCurrentInstance(scannedNames);
+            LoggerHelper.Info($"[Startup] Home mounted: {StartupDiagnostics.ElapsedMilliseconds} ms");
+            if (!await YieldStartupFrameAsync()) return;
+            LoggerHelper.Info($"[Startup] Activating options and preview: {StartupDiagnostics.ElapsedMilliseconds} ms");
+            Instances.GuiSettingsUserControlModel.EnableWallpaper();
+            Instances.RootViewModel.PreviewReady = true;
+        }
+        catch (Exception ex)
+        {
+            App.ShowStartupErrorAndExit(ex, "Desktop startup");
+            return;
+        }
+
+        var autoRun = AppRuntime.IsAutoStart;
         try
         {
             if (AppRuntime.IsNewInstance)
@@ -245,16 +296,32 @@ public partial class RootView : SukiWindow
                 var settings = GlobalConfiguration.ReadSnapshot();
                 var allowStartup = !Convert.ToBoolean(settings[ConfigurationKeys.NoAutoStart]);
                 var globalStart = allowStartup && settings[ConfigurationKeys.GlobalStartEnabled] == bool.TrueString;
-                var autoRun = AppRuntime.IsAutoStart || globalStart
-                    || (allowStartup
-                        && ConfigurationManager.CurrentInstance.GetValue(ConfigurationKeys.BeforeTask, "None")
-                            .Contains("Startup", StringComparison.OrdinalIgnoreCase));
-
-                // Restore the initial panel independently of the network update check.
+                autoRun = autoRun || globalStart || (allowStartup && ConfigurationManager.CurrentInstance
+                    .GetValue(ConfigurationKeys.BeforeTask, "None").Contains("Startup", StringComparison.OrdinalIgnoreCase));
                 if (!AppRuntime.IsAutoStart && !globalStart && Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel is { } vm
                     && !vm.Processor.IsV3)
-                    DispatcherHelper.PostOnMainThread(() => ShowInitialOptions(vm), DispatcherPriority.Loaded);
+                    ShowInitialOptions(vm);
+            }
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Error($"Initial task options failed: {ex.Message}", ex);
+        }
 
+        if (!await YieldStartupFrameAsync()) return;
+        LoggerHelper.Info($"[Startup] Starting background work: {StartupDiagnostics.ElapsedMilliseconds} ms");
+        // Keep accepting commands in the pipe queue until the first task view is ready.
+        RegisterLaunchCommands();
+        Instances.InstanceTabBarViewModel.CanPreparePages = true;
+        App.StartMemoryMonitor();
+        _ = MaaProcessorManager.Instance.StartLazyLoadingAsync();
+        try { TelemetryService.InitializeFromInterface(); }
+        catch (Exception ex) { LoggerHelper.Warning($"Telemetry initialization failed: {ex.Message}"); }
+        try
+        {
+            if (AppRuntime.IsNewInstance)
+            {
+                _ = Task.Run(CleanupExpiredBackups);
                 await VersionChecker.CheckOnStartupAsync(autoRun);
             }
         }
@@ -263,7 +330,7 @@ public partial class RootView : SukiWindow
             LoggerHelper.Error($"启动更新检测失败：{ex.Message}", ex);
         }
 
-        if (!VersionChecker.IsRestartPending)
+        if (_beforeClosed == 0 && !VersionChecker.IsRestartPending)
         {
             LoadUI();
         }
@@ -337,7 +404,7 @@ public partial class RootView : SukiWindow
             // Save current instance tasks
             // 注意：必须用 .ToList() 物化最终结果，否则存入 Config 字典的是懒惰 IEnumerable，
             // 后续 GetValue<List<T>> 无法通过类型转换读取，会返回空列表
-            var currentVM = Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel;
+            var currentVM = _homeReady ? Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel : null;
             if (currentVM != null)
             {
                 currentVM.PersistConfigurationState();
@@ -420,6 +487,7 @@ public partial class RootView : SukiWindow
     {
         try
         {
+            App.CleanupExecutableBackups();
             foreach (var rfile in Directory.EnumerateFiles(AppPaths.DataRoot, "*.backupMFA", SearchOption.AllDirectories))
             {
                 try
@@ -450,8 +518,6 @@ public partial class RootView : SukiWindow
     {
         if (AppRuntime.IsNewInstance)
         {
-            _ = Task.Run(CleanupExpiredBackups);
-
             var vm = Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel;
             if (vm == null) return;
 
@@ -671,6 +737,14 @@ public partial class RootView : SukiWindow
         if (!_startupFrameChecked)
         {
             _startupFrameChecked = true;
+            var openedMs = StartupDiagnostics.ElapsedMilliseconds;
+            RequestAnimationFrame(_ =>
+            {
+                var frameMs = StartupDiagnostics.ElapsedMilliseconds;
+                Dispatcher.UIThread.Post(() => LoggerHelper.Info(
+                    $"[Startup] Main entry to window construction: {_windowConstructionMs} ms, opened: {openedMs} ms, first animation callback: {frameMs} ms"),
+                    DispatcherPriority.Background);
+            });
             // Avalonia 在首次显示时填充 FrameSize。用最终窗框复核启动边界。
             if (WindowState == WindowState.Normal && FrameSize.HasValue && Screens is { } screens)
             {

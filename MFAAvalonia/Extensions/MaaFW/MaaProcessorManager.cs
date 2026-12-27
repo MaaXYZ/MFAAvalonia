@@ -130,6 +130,8 @@ public sealed class MaaProcessorManager
         return true;
     }
 
+    internal bool HasLoadedConfiguration { get; private set; }
+
     public void PersistCurrentSelection()
     {
         lock (_lock)
@@ -823,6 +825,12 @@ public sealed class MaaProcessorManager
 
     public void LoadInstanceConfig()
     {
+        PrepareConfiguration();
+        LoadConfiguredInstances(ScanAllInstanceFiles());
+    }
+
+    internal void PrepareConfiguration()
+    {
         // 先迁移旧的 mfa_*.json 配置文件
         MigrateLegacyConfigs();
         // The active legacy profile can reintroduce global background keys.
@@ -830,9 +838,17 @@ public sealed class MaaProcessorManager
         if (ConfigurationManager.MigrateBackgroundDefaults()
             && MFAAvalonia.Helper.Instances.IsResolved<GuiSettingsUserControlModel>())
             MFAAvalonia.Helper.Instances.GuiSettingsUserControlModel.ApplyBackgroundSettings();
+    }
 
+    internal void LoadConfiguredInstances(Dictionary<string, string?> scannedNames)
+    {
+        RestoreInstances(scannedNames);
+        HasLoadedConfiguration = true;
+    }
+
+    private void RestoreInstances(Dictionary<string, string?> scannedNames)
+    {
         // 先扫描 instances 目录，获取实际存在的实例文件（这是真实情况）
-        var scannedNames = ScanAllInstanceFiles();
         var scannedIds = scannedNames.Keys.ToList();
         LoggerHelper.Info($"[调试] instances 目录中实际存在的实例文件数量: {scannedIds.Count}, ID列表: [{string.Join(", ", scannedIds)}]");
 
@@ -1149,7 +1165,7 @@ public sealed class MaaProcessorManager
     /// <summary>
     /// 扫描 config/instances/ 目录，返回所有实例文件的 ID
     /// </summary>
-    private static Dictionary<string, string?> ScanAllInstanceFiles()
+    internal static Dictionary<string, string?> ScanAllInstanceFiles()
     {
         var instanceIds = new Dictionary<string, string?>();
         if (!Directory.Exists(InstanceConfiguration.InstancesDir))

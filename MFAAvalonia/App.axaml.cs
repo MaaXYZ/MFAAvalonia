@@ -138,7 +138,9 @@ public partial class App : Application
     {
         try
         {
-            TelemetryService.InitializeBootstrapFromInterface(AppContext.BaseDirectory);
+            // Desktop already read the interface at the process entry point.
+            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime)
+                TelemetryService.InitializeBootstrapFromInterface(AppContext.BaseDirectory);
             base.Initialize();
             StartupDiagnostics.Stage("加载应用配置和资源");
             AppPaths.Initialize();
@@ -147,18 +149,18 @@ public partial class App : Application
             {
                 MaaProcessor.StartInterfacePreload();
             }
-            AppPaths.CleanupObsoleteExecutableBackups(
-                message => LoggerHelper.Info(message),
-                message => LoggerHelper.Warning(message));
+            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime)
+                CleanupExecutableBackups();
+            StartupDiagnostics.Stage("加载应用主题");
             AvaloniaXamlLoader.Load(this);
+            StartupDiagnostics.Stage("初始化语言和字体");
             LanguageHelper.Initialize();
             ConfigurationManager.Initialize();
             SystemSleepHelper.ApplyPreventSleep();
             FontService.Initialize();
 
-            // 保存引用以便在退出时正确释放
-            _memoryCracker = new AvaloniaMemoryCracker();
-            _memoryCracker.Cracker();
+            if (ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime)
+                StartMemoryMonitor();
 
             StartupDiagnostics.Stage("初始化全局热键");
             GlobalHotkeyService.Initialize();
@@ -173,6 +175,16 @@ public partial class App : Application
         }
     }
 
+
+    internal static void CleanupExecutableBackups() => AppPaths.CleanupObsoleteExecutableBackups(
+        message => LoggerHelper.Info(message),
+        message => LoggerHelper.Warning(message));
+
+    internal static void StartMemoryMonitor()
+    {
+        _memoryCracker = new AvaloniaMemoryCracker();
+        _memoryCracker.Cracker();
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -214,14 +226,9 @@ public partial class App : Application
 
                 Services = services.BuildServiceProvider();
 
-                StartupDiagnostics.Stage("加载实例配置");
-                MaaProcessorManager.Instance.LoadInstanceConfig();
-                if (!OperatingSystem.IsAndroid())
-                {
-                    TelemetryService.InitializeFromInterface();
-
-                    // 启动懒加载：先加载 ActiveTab，再加载有定时任务的，最后加载其余
-                }
+                StartupDiagnostics.Stage("迁移实例配置");
+                // Resolve legacy settings before creating the shell. The active queue waits for its first frame.
+                MaaProcessorManager.Instance.PrepareConfiguration();
 
                 DataTemplates.Add(new ViewLocator(views));
 
@@ -230,8 +237,6 @@ public partial class App : Application
 
                 desktop.MainWindow = window;
                 StartupDiagnostics.Stage("等待主窗口显示");
-
-                TrayIconManager.InitializeTrayIcon(this, Instances.RootView, Instances.RootViewModel);
 
                 if (GlobalConfiguration.HasFileAccessError)
                 {

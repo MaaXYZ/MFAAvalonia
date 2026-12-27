@@ -67,51 +67,51 @@
                         Header="{markup:I18n {x:Static helper:LangKeys.SwitchConfiguration}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M3 6Q3 4 5 4H10L13 7H19Q21 7 21 9V18Q21 20 19 20H5Q3 20 3 18Z"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:InterfaceSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:InterfaceSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ProjectSettings}}"
                         IsVisible="{Binding HasInterfaceSettings, Source={x:Static helper:Instances.InterfaceSettingsUserControlModel}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M12 3a9 9 0 1 0 .01 0 M12 7V12L16 14"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:TimerSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:TimerSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ScheduleSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M3 18A10 10 0 0 1 21 18Z M12 15L17 10 M6 13L7 14 M12 7V9"
                         StartsGroup="True"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:PerformanceUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:PerformanceUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.PerformanceSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M6 4Q6 2 8 3L21 11Q22 12 21 13L8 21Q6 22 6 20Z"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:GameSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:GameSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.RunningSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M9 15L15 9 M10 7L13 4A5 5 0 0 1 20 11L17 14 M14 17L11 20A5 5 0 0 1 4 13L7 10"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConnectSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:ConnectSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ConnectionSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M12 2V11 M7 5A9 9 0 1 0 17 5"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:StartSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:StartSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.StartupSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M5 4H19Q21 4 21 6V16H3V6Q3 4 5 4Z M12 16V20 M8 20H16"
                         StartsGroup="True"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:GuiSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:GuiSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.UiSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M4 17H20L18 14V9A6 6 0 0 0 6 9V14Z M10 20Q12 23 14 20"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:ExternalNotificationSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:ExternalNotificationSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.ExternalNotificationSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M3 5H21V19H3Z M6 9H7 M11 9H12 M16 9H17 M8 15H16"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:HotKeySettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:HotKeySettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.HotKeySettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M20 10A8 8 0 1 0 19 16 M20 4V10H14"
                         StartsGroup="True"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:VersionUpdateSettingsUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:VersionUpdateSettingsUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.UpdateSettings}}" />
                     <suki:SettingsLayoutItem
                         NavigationIcon="M12 3a9 9 0 1 0 .01 0 M12 11V16 M12 7V8"
-                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:AboutUserControl}}"
+                        Content="{extensions:ServiceProvider ServiceType={x:Type settings:AboutUserControl}, DeferView=True}"
                         Header="{markup:I18n {x:Static helper:LangKeys.About}}" />
                 </suki:SettingsLayout.Items>
         </suki:SettingsLayout>

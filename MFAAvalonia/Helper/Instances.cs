@@ -273,6 +273,8 @@ public static partial class Instances
 
         try
         {
+            // Closing the startup shell must not persist the temporary default instance.
+            if (!MaaProcessorManager.Instance.HasLoadedConfiguration) return;
             MaaProcessorManager.Instance.PersistCurrentSelection();
 
             foreach (var processor in MaaProcessor.Processors.ToList())

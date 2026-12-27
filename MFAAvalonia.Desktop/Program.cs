@@ -80,7 +80,6 @@ sealed class Program
             var instanceKey = AppRuntime.CreateInstanceKey(executablePath);
             StartupDiagnostics.Stage("单实例初始化与命令转发");
             AppRuntime.Initialize(args, instanceKey);
-            TelemetryService.InitializeBootstrapFromInterface(AppContext.BaseDirectory);
 
             if (!AppRuntime.IsNewInstance && AppRuntime.TryForwardLaunchCommand())
             {
@@ -92,6 +91,7 @@ sealed class Program
                 _ = AppRuntime.TryRecoverUnresponsiveInstance();
 
             StartupDiagnostics.Stage("检查图形库和启动依赖");
+            TelemetryService.InitializeBootstrapFromInterface(AppContext.BaseDirectory);
             CheckSkiaAvailability();
 
             if (IsRunningInTemp())
