@@ -88,11 +88,18 @@
                 <ControlTemplate>
                     <DockPanel MaxWidth="1400" SizeChanged="DockPanel_SizeChanged" ClipToBounds="False">
                         <Border DockPanel.Dock="Top" Name="CompactSearch" IsVisible="False"
-                                Margin="4,10,4,8" CornerRadius="10" BoxShadow="0 2 8 0 #14000000"
-                                Background="{DynamicResource SukiCardBackground}">
+                                Margin="4,10,4,8" CornerRadius="10" BoxShadow="0 2 8 0 #14000000">
                             <Grid>
                                 <TextBox Name="SettingsSearchBoxTop" Height="40" CornerRadius="10"
-                                     Watermark="搜索设置" Classes="settings-search" />
+                                         Background="{DynamicResource SukiCardBackground}"
+                                         Watermark="搜索设置" Classes="settings-search">
+                                    <TextBox.Styles>
+                                        <!-- Align the input outline with the floating shadow. -->
+                                        <Style Selector="TextBox /template/ Panel#PART_RootPanel">
+                                            <Setter Property="Margin" Value="0" />
+                                        </Style>
+                                    </TextBox.Styles>
+                                </TextBox>
                                 <Path Data="M8 2a6 6 0 1 0 .01 0 M12.5 12.5L18 18"
                                       Width="20" Height="20" StrokeThickness="1.6" StrokeLineCap="Round"
                                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="10,0,0,0"
