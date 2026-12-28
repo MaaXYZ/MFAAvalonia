@@ -89,7 +89,7 @@ jobs:
             compress_cmd: "zip -r -9"
             ext: zip
 
-          - os: macos-latest
+          - os: macos-26-intel
             platform: osx
             arch: x64
             compress_cmd: "zip -r -9"
