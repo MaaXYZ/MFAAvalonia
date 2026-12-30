@@ -13,6 +13,7 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
     private Task<T?>? _initialization;
     private CancellationTokenSource? _cancel;
     private Task<bool> _retirement = Task.FromResult(true);
+    private T? _failedRetirementValue;
     private long _retryAfter;
     private int _readers;
     private TaskCompletionSource? _idle;
@@ -50,7 +51,12 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
     {
         lock (Gate)
         {
-            if (!Available || token.IsCancellationRequested || Environment.TickCount64 < _retryAfter)
+            if (_closed || token.IsCancellationRequested)
+                return Task.CompletedTask;
+            if (_retirement is { IsCompletedSuccessfully: true, Result: false }
+                && _failedRetirementValue != null)
+                return RetryThenStartAsync(Detach(), create, token);
+            if (!Available || Environment.TickCount64 < _retryAfter)
                 return Task.CompletedTask;
             if (_initialization != null) return _initialization;
             var owner = _cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -88,6 +94,13 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
 
     private bool Available => !_closed && _retirement is { IsCompletedSuccessfully: true, Result: true };
 
+    private async Task RetryThenStartAsync(Task<bool> retirement,
+        Func<CancellationToken, Task<T?>> create, CancellationToken token)
+    {
+        if (await retirement.ConfigureAwait(false) && !token.IsCancellationRequested)
+            await Start(create, token).ConfigureAwait(false);
+    }
+
     // A shared main controller can be borrowed, but is never released by this session.
     public Lease? Acquire(T? shared = null)
     {
@@ -121,14 +134,19 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
         {
             _closed |= close;
             _consecutiveFailures = 0;
-            if (_retirement is not { IsCompletedSuccessfully: true, Result: true }) return _retirement;
+            if (_retirement is { IsCompleted: false }) return _retirement;
+            if (_retirement is { IsCompletedSuccessfully: true, Result: true }
+                && _failedRetirementValue == null && _initialization == null && _readers == 0)
+                return _retirement;
+            var retryValue = _retirement is { IsCompletedSuccessfully: true, Result: false }
+                ? _failedRetirementValue : null;
             var pending = _initialization;
             var cancel = _cancel;
             _current = null;
             _initialization = null;
             _cancel = null;
             _retryAfter = 0;
-            if (pending == null && _readers == 0) return _retirement;
+            if (pending == null && retryValue == null && _readers == 0) return _retirement;
             _idle = _readers == 0 ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
             var readers = ReadersDrained = _idle?.Task ?? Task.CompletedTask;
             return _retirement = Task.Run(async () =>
@@ -138,10 +156,15 @@ internal sealed class ScreenshotSession<T>(Func<T, Task<bool>> retire, Action<Ex
                     if (cancel != null) await cancel.CancelAsync().ConfigureAwait(false);
                 }
                 catch (Exception error) { report(error); }
-                var value = pending == null ? null : await pending.ConfigureAwait(false);
+                var value = retryValue ?? (pending == null ? null : await pending.ConfigureAwait(false));
                 cancel?.Dispose();
                 await readers.ConfigureAwait(false);
-                return value == null || await RetireAsync(value).ConfigureAwait(false);
+                var succeeded = value == null || await RetireAsync(value).ConfigureAwait(false);
+                lock (Gate)
+                {
+                    _failedRetirementValue = succeeded ? null : value;
+                }
+                return succeeded;
             });
         }
     }

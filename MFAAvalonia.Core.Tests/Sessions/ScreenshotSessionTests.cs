@@ -149,16 +149,28 @@ public class ScreenshotSessionTests
     }
 
     [Fact]
-    public async Task FailedReleaseIsNotReplayedOrOverwritten()
+    public async Task FailedRetirementCanBeRetriedWithoutReplacingTheOwnedHandle()
     {
         var attempts = 0;
-        var session = new ScreenshotSession<object>(_ => Task.FromResult(++attempts > 1), e => throw e, default);
-        await session.Start(_ => Task.FromResult<object?>(new()), Token);
+        var released = new object();
+        var retired = new System.Collections.Generic.List<object>();
+        var session = new ScreenshotSession<object>(value =>
+        {
+            retired.Add(value);
+            return Task.FromResult(++attempts > 1);
+        }, e => throw e, default);
+        await session.Start(_ => Task.FromResult<object?>(released), Token);
         Assert.False(await session.Detach().WaitAsync(Timeout, Token));
-        Assert.False(await session.Detach());
-        await session.Start(_ => throw new Exception(), Token);
-        Assert.Equal(1, attempts);
         Assert.Null(session.Current);
+
+        var replacement = new object();
+        await session.Start(_ => Task.FromResult<object?>(replacement), Token);
+        Assert.Same(replacement, session.Current);
+        Assert.Equal(2, attempts);
+        Assert.Collection(retired, value => Assert.Same(released, value), value => Assert.Same(released, value));
+
+        Assert.True(await session.Detach(close: true).WaitAsync(Timeout, Token));
+        Assert.Equal(3, attempts);
     }
 
     [Fact]
