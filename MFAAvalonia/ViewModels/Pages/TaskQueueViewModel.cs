@@ -1822,20 +1822,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private void ResetTaskerInBackground()
-    {
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                Processor.SetTasker();
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Error($"后台重建任务执行器失败：实例={Processor.InstanceId}，原因={ex.Message}", ex);
-            }
-        });
-    }
+    private void ResetTaskerInBackground() => Processor.RequestTaskerReset();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CurrentDevicePlaceholderText))]
@@ -1889,9 +1876,12 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         HandleControllerChanged(value);
     }
 
+    private long _controllerChangeRevision;
+
     private void HandleControllerChanged(MaaControllerTypes value)
     {
-        using var _ = BeginUiLogScope("ChangeController");
+        var revision = ++_controllerChangeRevision;
+        using var logScope = BeginUiLogScope("ChangeController");
         LoggerHelper.UserAction("切换控制器",
             $"controller={value}, name={_savedControllerName}, resource={CurrentResource}",
             operation: "ChangeController",
@@ -1914,10 +1904,10 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         // Invalidate the old connection even when the new controller finds no device
         // or uses the same input methods. Its resource/window rules may still differ.
         _refreshCancellationTokenSource?.Cancel();
+        Interlocked.Increment(ref _manualAdbSelectionVersion);
         // The switch owns the reset. Persist changed defaults as one batch so each
         // input/screencap property does not reset the old controller again.
         Instances.ConnectSettingsUserControlModel.WithoutTaskerReset(() => HandleControllerSettings(value));
-        Processor.SetTasker();
         _suppressAutoConnect = true;
         try
         {
@@ -1929,9 +1919,20 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         }
         SetConnected(false);
 
-        if (!ConfigurationManager.IsSwitching)
+        _ = RefreshAfterControllerResetAsync(revision, refresh: !ConfigurationManager.IsSwitching);
+    }
+
+    private async Task RefreshAfterControllerResetAsync(long revision, bool refresh)
+    {
+        try
         {
-            Refresh();
+            await Processor.ResetTaskerAsync(() => revision == _controllerChangeRevision);
+            if (refresh && !Processor.IsClosed && !ConfigurationManager.IsSwitching && revision == _controllerChangeRevision)
+                Refresh();
+        }
+        catch (Exception ex)
+        {
+            LoggerHelper.Error($"切换控制器后回收会话失败：实例={Processor.InstanceId}，原因={ex.Message}", ex);
         }
     }
 

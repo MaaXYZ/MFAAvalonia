@@ -4,6 +4,7 @@ using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
 using SukiUI.Dialogs;
+using System.Threading.Tasks;
 
 namespace MFAAvalonia.ViewModels.UsersControls;
 
@@ -22,7 +23,7 @@ public partial class PlayCoverEditorDialogViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Save()
+    private async Task Save()
     {
         var config = new PlayCoverCoreConfig
         {
@@ -31,9 +32,13 @@ public partial class PlayCoverEditorDialogViewModel : ObservableObject
             UUID = string.IsNullOrWhiteSpace(PlayCoverBundleIdentifier) ? "maa.playcover" : PlayCoverBundleIdentifier
         };
 
-        Instances.InstanceTabBarViewModel.ActiveTab.Processor.Config.PlayCover = config;
-        ConfigurationManager.CurrentInstance.SetValue(ConfigurationKeys.PlayCoverConfig, config);
-        Instances.InstanceTabBarViewModel.ActiveTab.Processor.SetTasker();
+        var processor = Instances.InstanceTabBarViewModel.ActiveTab.Processor;
+        await processor.ApplyConnectionTargetAsync(() =>
+        {
+            processor.Config.PlayCover = config;
+            processor.InstanceConfiguration.SetValue(ConfigurationKeys.PlayCoverConfig, config);
+            return true;
+        });
 
         Dialog.Dismiss();
     }

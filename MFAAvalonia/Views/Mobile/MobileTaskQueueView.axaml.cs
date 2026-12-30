@@ -158,7 +158,7 @@ public partial class MobileTaskQueueView : UserControl
             ViewModel?.Processor.InstanceConfiguration.SetValue(
                 ConfigurationKeys.AndroidRunMode, mode.ToString());
             if (ViewModel?.Processor is { } processor)
-                await Task.Run(() => processor.SetTasker());
+                await processor.ResetTaskerAsync();
 
             if (mode == MobileRunMode.CurrentScreen)
                 MobileRunConfiguration.RequestCurrentScreenOverlayPermission?.Invoke();
@@ -189,7 +189,7 @@ public partial class MobileTaskQueueView : UserControl
             return;
         MobileRunConfiguration.Resolution = resolution;
         ViewModel?.Processor.InstanceConfiguration.SetValue(ConfigurationKeys.AndroidResolution, resolution.ToString());
-        ViewModel?.Processor.SetTasker();
+        ViewModel?.Processor.RequestTaskerReset();
     }
 
     private void UpdateAndroidRunSettingsEnabled()

@@ -292,10 +292,10 @@ public partial class MonitorItemViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void Disconnect()
+    private async Task Disconnect()
     {
         Processor.Stop(MFATask.MFATaskStatus.STOPPED);
-        Processor.SetTasker();
+        await Processor.ResetTaskerAsync();
         SyncImage(null);
         UpdateInfo();
     }

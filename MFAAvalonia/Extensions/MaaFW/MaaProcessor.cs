@@ -3598,6 +3598,12 @@ public class MaaProcessor
         ProcessHelper.HardRestartAdb(Config.AdbDevice.AdbPath);
     }
 
+    internal Task ResetTaskerAsync(Func<bool>? isCurrent = null) =>
+        ApplyConnectionTargetAsync(() => !_isClosed && (isCurrent?.Invoke() ?? true));
+
+    internal void RequestTaskerReset() =>
+        _ = TaskManager.RunTaskAsync(() => ResetTaskerAsync(), name: "回收连接会话");
+
     public async Task ApplyConnectionTargetAsync(Func<bool> applyTarget)
     {
         await _connectionGate.WaitAsync();
@@ -3607,7 +3613,10 @@ public class MaaProcessor
             // 保存与连接共用同一锁；目标在 UI 线程完整发布后，才允许下一次连接开始。
             var needsReset = await DispatcherHelper.RunOnMainThreadAsync(applyTarget);
             if (needsReset)
+            {
+                await DispatcherHelper.RunOnMainThreadAsync(() => ViewModel?.SetConnected(false));
                 await Task.Run(() => SetTasker());
+            }
         }
         finally
         {

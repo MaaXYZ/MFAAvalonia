@@ -32,7 +32,7 @@ public partial class ConnectSettingsUserControlModel : ViewModelBase
     private void ResetTaskerForSettingsChange()
     {
         if (!_suppressTaskerReset)
-            MaaProcessorManager.Instance.Current.SetTasker();
+            MaaProcessorManager.Instance.Current.RequestTaskerReset();
     }
 
     /// <summary>
