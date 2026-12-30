@@ -85,4 +85,15 @@ public class AgentSessionTests
         }
         Assert.True(await cleanup);
     }
+
+    [Fact]
+    public void ClientCreationCompatibilityStateIsScopedToSession()
+    {
+        var first = new AgentSession<object>(_ => true);
+        var second = new AgentSession<object>(_ => true);
+        Assert.False(first.HasCreatedClient);
+        first.MarkClientCreated();
+        Assert.True(first.HasCreatedClient);
+        Assert.False(second.HasCreatedClient);
+    }
 }

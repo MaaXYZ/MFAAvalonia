@@ -12,7 +12,19 @@ internal sealed class AgentSession<T>(Predicate<T> stop) where T : class
     private readonly List<T> _contexts = [];
     private volatile Phase _phase;
 
+    private bool _hasCreatedClient;
+
     public bool IsReady => _phase == Phase.Ready;
+
+    public bool HasCreatedClient
+    {
+        get { lock (_gate) return _hasCreatedClient; }
+    }
+
+    public void MarkClientCreated()
+    {
+        lock (_gate) _hasCreatedClient = true;
+    }
 
     public void Register(T context)
     {

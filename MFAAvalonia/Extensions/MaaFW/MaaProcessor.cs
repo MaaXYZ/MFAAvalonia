@@ -1279,19 +1279,24 @@ public class MaaProcessor
     private TaskLoader? _taskLoader;
 
     private volatile AgentSession<AgentContext> _agents = new(AgentHelper.StopAgent);
+    private readonly object _agentCancellationLock = new();
     private MFATask.MFATaskStatus Status = MFATask.MFATaskStatus.NOT_STARTED;
     private int _stopCompletionMessageHandled;
 
     internal void OnAgentUnavailable(AgentContext context, Process? process = null)
     {
-        // Capture the cancellation targets before validating the callback. A delayed
-        // exit from a previous connection must never cancel a newly published run.
-        var agents = _agents;
-        var run = CancellationTokenSource;
-        var emulator = _emulatorCancellationTokenSource;
-        if (!agents.TryInvalidate(context, ctx => !ctx.Stopping
-            && (process == null || ReferenceEquals(ctx.Process, process))))
-            return;
+        // Validate the session and capture the cancellation targets in one critical section.
+        CancellationTokenSource? run;
+        CancellationTokenSource? emulator;
+        lock (_agentCancellationLock)
+        {
+            var agents = _agents;
+            if (!agents.TryInvalidate(context, ctx => !ctx.Stopping
+                && (process == null || ReferenceEquals(ctx.Process, process))))
+                return;
+            run = CancellationTokenSource;
+            emulator = _emulatorCancellationTokenSource;
+        }
         LoggerHelper.Error("Agent 通道已断开，已取消当前任务队列。");
         AddLogByKey(LangKeys.AgentStartFailed, UiLogLevel.Error, Brushes.OrangeRed, changeColor: false);
         run?.SafeCancel();
@@ -1817,7 +1822,9 @@ public class MaaProcessor
             return (null, false, false);
         }
 
-        var agents = _agents = new AgentSession<AgentContext>(AgentHelper.StopAgent);
+        AgentSession<AgentContext> agents;
+        lock (_agentCancellationLock)
+            agents = _agents = new AgentSession<AgentContext>(AgentHelper.StopAgent);
         try
         {
             var preTaskExecuted = await RunPreTasksAsync(token);
@@ -3884,11 +3891,16 @@ public class MaaProcessor
         ResetQueueHoldRunState();
         Interlocked.Exchange(ref _stopCompletionMessageHandled, 0);
         Status = MFATask.MFATaskStatus.NOT_STARTED;
-        CancellationTokenSource = new CancellationTokenSource();
+        CancellationTokenSource runCancellation;
+        lock (_agentCancellationLock)
+        {
+            runCancellation = new CancellationTokenSource();
+            CancellationTokenSource = runCancellation;
+        }
 
         _startTime = DateTime.Now;
 
-        var token = CancellationTokenSource.Token;
+        var token = runCancellation.Token;
 
         // A python-for-android Agent runs in a separate process. Android may reclaim
         // that service after the previous run moved MFA behind the target game while
@@ -5067,9 +5079,14 @@ public class MaaProcessor
 
     public async Task StartSoftware()
     {
-        _emulatorCancellationTokenSource = new CancellationTokenSource();
+        CancellationTokenSource emulatorCancellation;
+        lock (_agentCancellationLock)
+        {
+            emulatorCancellation = new CancellationTokenSource();
+            _emulatorCancellationTokenSource = emulatorCancellation;
+        }
         await StartRunnableFile(InstanceConfiguration.GetValue(ConfigurationKeys.SoftwarePath, string.Empty),
-            InstanceConfiguration.GetValue(ConfigurationKeys.WaitSoftwareTime, 60.0), _emulatorCancellationTokenSource.Token);
+            InstanceConfiguration.GetValue(ConfigurationKeys.WaitSoftwareTime, 60.0), emulatorCancellation.Token);
     }
 
     private bool CanStartSoftware(out string reason)

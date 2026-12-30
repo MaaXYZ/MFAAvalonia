@@ -60,10 +60,6 @@ public static class AgentHelper
     /// 静态锁，防止多实例同时调用 MaaAgentClient.Create 导致内部字典键冲突
     /// </summary>
     private static readonly Lock AgentCreateLock = new();
-    /// <summary>
-    /// 标记是否有过 AgentClient 创建历史，用于键冲突重试
-    /// </summary>
-    private static volatile bool _hasPreviousAgentClient = false;
     private const int MaxAgentCreateAttempts = 2;
     private const string PiClientName = "MFAAvalonia";
     private static readonly JsonSerializerSettings CompactJsonSettings = new()
@@ -107,7 +103,9 @@ public static class AgentHelper
         MaaTasker tasker,
         InstanceConfiguration instanceConfig,
         string identifier,
-        bool retryOnFirstArgumentException)
+        bool retryOnFirstArgumentException,
+        bool hasPreviousAgentClient = false,
+        Action? onCreated = null)
     {
         for (var attempt = 1; attempt <= MaxAgentCreateAttempts; attempt++)
         {
@@ -134,12 +132,12 @@ public static class AgentHelper
                         : useTcp
                             ? MaaAgentClient.CreateTcp(tasker)
                             : MaaAgentClient.Create(identifier, tasker);
-                    _hasPreviousAgentClient = true;
+                    onCreated?.Invoke();
                     return client;
                 }
             }
             catch (ArgumentException) when (attempt < MaxAgentCreateAttempts
-                                             && (retryOnFirstArgumentException || _hasPreviousAgentClient))
+                                             && (retryOnFirstArgumentException || hasPreviousAgentClient))
             {
                 LoggerHelper.Warning("AgentClient 创建失败，等待旧实例清理后重试一次...");
                 GC.Collect();
@@ -176,7 +174,7 @@ public static class AgentHelper
 
             try
             {
-                await StartSingleAgentAsync(ctx, tasker, agentConfig, instanceConfig, processor, token);
+                await StartSingleAgentAsync(ctx, tasker, agentConfig, instanceConfig, processor, session, token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -192,6 +190,7 @@ public static class AgentHelper
         MaaInterface.MaaInterfaceAgent agentConfig,
         InstanceConfiguration instanceConfig,
         MaaProcessor processor,
+        AgentSession<AgentContext> session,
         CancellationToken token)
     {
         var identifier = ResolveIdentifier(agentConfig.Identifier, processor.InstanceId);
@@ -199,7 +198,10 @@ public static class AgentHelper
 
         void ConfigureClient(bool recreating)
         {
-            var client = CreateAgentClient(tasker, instanceConfig, identifier, retryOnFirstArgumentException: recreating);
+            var client = CreateAgentClient(tasker, instanceConfig, identifier,
+                retryOnFirstArgumentException: recreating,
+                hasPreviousAgentClient: session.HasCreatedClient,
+                onCreated: session.MarkClientCreated);
             ctx.Client = client;
             client.Releasing += (_, _) =>
             {
@@ -617,19 +619,21 @@ public static class AgentHelper
     {
         ctx.Stopping = true;
         var client = ctx.Client;
+        var clientStopped = true;
         if (client != null)
         {
             try
             {
                 if (!client.IsStateless && !client.IsInvalid)
                 {
-                    var stopped = PlatformAgentFactory.LinkStop?.Invoke(client) ?? client.LinkStop();
-                    if (!stopped)
+                    clientStopped = PlatformAgentFactory.LinkStop?.Invoke(client) ?? client.LinkStop();
+                    if (!clientStopped)
                         LoggerHelper.Warning("AgentClient LinkStop 未成功。");
                 }
             }
             catch (Exception ex)
             {
+                clientStopped = false;
                 LoggerHelper.Warning($"断开 AgentClient 连接失败：{ex.Message}");
             }
         }
@@ -652,12 +656,12 @@ public static class AgentHelper
             }
         }
 
-        if (disposeClient || ctx.PlatformStopFailed)
+        if ((disposeClient || ctx.PlatformStopFailed) && clientStopped)
         {
             ctx.Client = null;
             TryDispose(client, "AgentClient");
         }
-        return stoppedProcess && !ctx.PlatformStopFailed;
+        return stoppedProcess && clientStopped && !ctx.PlatformStopFailed;
     }
 
     private static bool StopProcess(AgentContext ctx)
