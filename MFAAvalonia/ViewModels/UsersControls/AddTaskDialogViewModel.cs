@@ -13,6 +13,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace MFAAvalonia.ViewModels.UsersControls.Settings;
 
@@ -21,6 +22,9 @@ public partial class AddTaskDialogViewModel : ViewModelBase, IDisposable
     private const string CommonGroupName = "__common__";
     private string _currentSearchKey = string.Empty;
     private readonly TaskQueueViewModel _taskQueueViewModel;
+    private readonly Dictionary<string, Task<string>> _groupDescriptionCache = new(StringComparer.Ordinal);
+    private int _groupRevision;
+    private bool _disposed;
 
     /// <summary>
     /// 已知的特殊任务 Action 名称集合，用于判断一个任务是否为特殊任务
@@ -233,6 +237,7 @@ public partial class AddTaskDialogViewModel : ViewModelBase, IDisposable
             ? Sources
             : Sources.Where(item => item.Name.ToLowerInvariant().Contains(normalizedKey)).ToList();
 
+        var revision = ++_groupRevision;
         var groups = BuildGroups(filteredSources);
         Groups.Clear();
         foreach (var group in groups)
@@ -242,6 +247,17 @@ public partial class AddTaskDialogViewModel : ViewModelBase, IDisposable
 
         OnPropertyChanged(nameof(HasGroups));
         OnPropertyChanged(nameof(HasUngroupedItems));
+
+        var descriptions = (MaaProcessor.Interface?.Group ?? [])
+            .Where(g => !string.IsNullOrWhiteSpace(g.Name))
+            .GroupBy(g => g.Name!).ToDictionary(g => g.Key, g => g.Last().Description);
+        foreach (var group in groups)
+        {
+            if (!descriptions.TryGetValue(group.Name, out var description) || string.IsNullOrWhiteSpace(description)) continue;
+            if (!_groupDescriptionCache.TryGetValue(description, out var load))
+                _groupDescriptionCache[description] = load = DescriptionContent.ResolveAsync(description, localizeResult: true);
+            _ = ApplyGroupDescriptionAsync(group, load, revision);
+        }
     }
 
     private static List<AddTaskItemGroupViewModel> BuildGroups(IEnumerable<AddTaskItemViewModel> items)
@@ -252,14 +268,11 @@ public partial class AddTaskDialogViewModel : ViewModelBase, IDisposable
 
         foreach (var interfaceGroup in interfaceGroups.Where(g => !string.IsNullOrWhiteSpace(g.Name)))
         {
-            var description = ResolveGroupDescription(interfaceGroup.Description);
             var icon = ResolveGroupIcon(interfaceGroup.Icon);
             groupDefinitions[interfaceGroup.Name!] = new AddTaskItemGroupViewModel
             {
                 Name = interfaceGroup.Name!,
                 Label = LanguageHelper.GetLocalizedDisplayName(interfaceGroup.Label, interfaceGroup.Name!),
-                Description = description,
-                HasDescription = !string.IsNullOrWhiteSpace(description),
                 Icon = icon,
                 HasIcon = !string.IsNullOrWhiteSpace(icon),
                 IsExpanded = interfaceGroup.DefaultExpand ?? true,
@@ -317,19 +330,15 @@ public partial class AddTaskDialogViewModel : ViewModelBase, IDisposable
         return orderedGroups;
     }
 
-    private static string ResolveGroupDescription(string? description)
+    private async Task ApplyGroupDescriptionAsync(AddTaskItemGroupViewModel group, Task<string> load, int revision)
     {
-        if (string.IsNullOrWhiteSpace(description))
-            return string.Empty;
-
-        try
+        var text = await load.ConfigureAwait(false);
+        await DispatcherHelper.RunOnMainThreadAsync(() =>
         {
-            return LanguageHelper.GetLocalizedString(description.ResolveContentAsync().Result);
-        }
-        catch
-        {
-            return string.Empty;
-        }
+            if (_disposed || revision != _groupRevision) return;
+            group.Description = text;
+            group.HasDescription = !string.IsNullOrWhiteSpace(text);
+        }).ConfigureAwait(false);
     }
 
     private static string ResolveGroupIcon(string? icon)
@@ -343,11 +352,18 @@ public partial class AddTaskDialogViewModel : ViewModelBase, IDisposable
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        ApplyFilter(_currentSearchKey);
+        DispatcherHelper.PostOnMainThread(() =>
+        {
+            if (_disposed) return;
+            _groupDescriptionCache.Clear();
+            ApplyFilter(_currentSearchKey);
+        });
     }
 
     public void Dispose()
     {
+        _disposed = true;
+        _groupDescriptionCache.Clear();
         LanguageHelper.LanguageChanged -= OnLanguageChanged;
     }
 }

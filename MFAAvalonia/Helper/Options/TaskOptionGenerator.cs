@@ -444,13 +444,12 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
 
         label.Children.Add(textBlock);
 
-        var tooltipText = GetTooltipText(description, document);
-        if (!string.IsNullOrWhiteSpace(tooltipText))
+        if (DescriptionContent.IsDeclared(description, document))
         {
             label.RowDefinitions = new RowDefinitions("Auto,Auto");
             label.HorizontalAlignment = HorizontalAlignment.Stretch;
             var details = new OptionDescription();
-            details.Bind(OptionDescription.DescriptionProperty, new ResourceBinding(tooltipText));
+            DescriptionContent.Bind(details, description, document, text => details.Description = text);
             Grid.SetRow(details, 1);
             Grid.SetColumn(details, 1);
             Grid.SetColumnSpan(details, 3);
@@ -615,29 +614,6 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
     /// <summary>新展开的子选项只带名字，取值跟随当前默认，用户编辑时才写入。</summary>
     private static MaaInterface.MaaInterfaceSelectOption CreateDefaultSelectOption(string optionName)
         => new() { Name = optionName };
-
-    private static string? GetTooltipText(string? description, List<string>? document)
-    {
-         if (!string.IsNullOrWhiteSpace(description))
-         {
-             var result = description.ResolveContentAsync(transform: false).GetAwaiter().GetResult();
-             // 如果结果与输入相同（未被解析），尝试通过 resx i18n 系统解析（支持特殊任务描述等）
-             if (result == description)
-             {
-                 var localized = description.ToLocalization();
-                 if (localized != description)
-                     return localized;
-             }
-             return result;
-         }
-
-         if (document is { Count: > 0 })
-         {
-             try { return LanguageHelper.GetLocalizedString(Regex.Unescape(string.Join("\\n", document))); }
-             catch { return string.Join("\n", document); }
-         }
-         return null;
-    }
 
     // Utils
     private bool IsValidIntegerInput(string text)

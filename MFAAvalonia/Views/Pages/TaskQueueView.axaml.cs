@@ -155,6 +155,7 @@ public partial class TaskQueueView : UserControl
     private void UpdateViewModelSubscription(TaskQueueViewModel? newVm)
     {
         if (ReferenceEquals(_subscribedViewModel, newVm)) return;
+        _introductionLoad.Invalidate();
         if (_subscribedViewModel != null)
         {
             _subscribedViewModel.PropertyChanged -= OnTaskQueueViewModelPropertyChanged;
@@ -601,17 +602,17 @@ public partial class TaskQueueView : UserControl
 
     private readonly ConcurrentDictionary<string, Control> CommonPanelCache = new();
     private readonly ConcurrentDictionary<string, Control> AdvancedPanelCache = new();
-    private readonly ConcurrentDictionary<string, string> IntroductionsCache = new();
+    private readonly LatestDescription _introductionLoad = new();
     private readonly ConcurrentDictionary<string, bool> ShowCache = new();
 
     public void ResetOptionPanels()
     {
         CommonPanelCache.Clear();
         AdvancedPanelCache.Clear();
-        IntroductionsCache.Clear();
         ShowCache.Clear();
         CommonOptionSettings?.Children.Clear();
         AdvancedOptionSettings?.Children.Clear();
+        _introductionLoad.Invalidate();
         Introduction.Markdown = "";
         SetHiddenMode();
     }
@@ -668,6 +669,7 @@ public partial class TaskQueueView : UserControl
         // 竖屏模式下，打开 Popup 而不是在左侧面板显示
         if (vm.IsCompactMode && value && !init)
         {
+            _introductionLoad.Invalidate();
             // 先生成设置面板内容到 Popup 中
             SetOptionToPopup(dragItem);
             vm.OpenSettingsPopup();
@@ -749,50 +751,8 @@ public partial class TaskQueueView : UserControl
             }
         }
         if (!init)
-        {
-            var newIntroduction = IntroductionsCache.GetOrAdd(cacheKey, key =>
-            {
-                // 资源设置项的描述
-                if (dragItem.IsResourceOptionItem)
-                {
-                    return ConvertCustomMarkup(dragItem.ResourceItem?.Description ?? string.Empty);
-                }
-                // 优先使用 Description，没有则使用 Document
-                var input = GetTooltipText(dragItem.InterfaceItem?.Description, dragItem.InterfaceItem?.Document);
-                return ConvertCustomMarkup(input ?? string.Empty);
-            });
-
-            SetMarkDown(newIntroduction);
-
-            // 检查是否有配置选项（面板是否有内容）
-            var hasSettings = false;
-            if (CommonPanelCache.TryGetValue(cacheKey, out var panel))
-            {
-                hasSettings = panel.IsVisible && ((Panel)panel).Children.Count > 0;
-            }
-
-            var hasIntroduction = !string.IsNullOrWhiteSpace(newIntroduction);
-            // if (!Instances.TaskQueueViewModel.IsLeftPanelCollapsed && !hasSettings)
-            //     Instances.TaskQueueViewModel.ToggleLeftPanel();
-            // 根据介绍内容决定布局模式
-            if (!hasIntroduction)
-            {
-                // 没有介绍但有任务
-                SetSettingOnlyMode();
-            }
-            else
-            {
-                // 有介绍且有任务
-                SetNormalMode();
-            }
-            // else
-            // {
-            //     // 两者都有或都没有：正常显示
-            //     SetNormalMode(hasIntroduction);
-            // }
-        }
+            LoadIntroduction(dragItem);
     }
-
 
     /// <summary>
     /// 将设置选项内容添加到 Popup 中（竖屏模式使用）
@@ -832,15 +792,6 @@ public partial class TaskQueueView : UserControl
         //     }
         // }
         //
-        // var introduction = IntroductionsCache.GetOrAdd(cacheKey, key =>
-        // {
-        //     if (dragItem.IsResourceOptionItem)
-        //     {
-        //         return ConvertCustomMarkup(dragItem.ResourceItem?.Description ?? string.Empty);
-        //     }
-        //     var input = GetTooltipText(dragItem.InterfaceItem?.Description, dragItem.InterfaceItem?.Document);
-        //     return ConvertCustomMarkup(input ?? string.Empty);
-        // });
 
         // // Instances.TaskQueueViewModel.HasPopupIntroduction = !string.IsNullOrWhiteSpace(introduction);
         // // Instances.TaskQueueViewModel.PopupIntroductionContent = introduction;
@@ -891,6 +842,7 @@ public partial class TaskQueueView : UserControl
             oldaPanel.IsVisible = false;
         }
 
+        _introductionLoad.Invalidate();
         Introduction.Markdown = "";
         SetHiddenMode();
     }
@@ -907,7 +859,6 @@ public partial class TaskQueueView : UserControl
             AdvancedOptionSettings.Children.Remove(advancedPanel);
         }
 
-        IntroductionsCache.TryRemove(key, out _);
     }
 
     private void HideAllPanels()
@@ -917,6 +868,7 @@ public partial class TaskQueueView : UserControl
             panel.IsVisible = false;
         }
 
+        _introductionLoad.Invalidate();
         Introduction.Markdown = "";
         SetHiddenMode();
     }
@@ -1241,13 +1193,7 @@ public partial class TaskQueueView : UserControl
             stackPanel.Children.Add(textBlock);
 
             // 优先使用 Description，没有则使用 Document[i]
-            var tooltipText = GetTooltipText(interfaceOption.Description, interfaceOption.Document);
-            if (!string.IsNullOrWhiteSpace(tooltipText))
-            {
-                var docBlock = new TooltipBlock();
-                docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-                stackPanel.Children.Add(docBlock);
-            }
+            AddDescriptionTooltip(stackPanel, interfaceOption.Description, interfaceOption.Document);
 
             // 布局逻辑（保持不变）
             grid.Children.Add(autoCompleteBox);
@@ -1365,13 +1311,7 @@ public partial class TaskQueueView : UserControl
         headerText.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
         headerPanel.Children.Add(headerText);
 
-        var tooltipText = GetTooltipText(interfaceOption.Description, interfaceOption.Document);
-        if (!string.IsNullOrWhiteSpace(tooltipText))
-        {
-            var docBlock = new TooltipBlock();
-            docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-            headerPanel.Children.Add(docBlock);
-        }
+        AddDescriptionTooltip(headerPanel, interfaceOption.Description, interfaceOption.Document);
         container.Children.Add(headerPanel);
 
         // 初始化 SelectedCases
@@ -1548,13 +1488,7 @@ public partial class TaskQueueView : UserControl
         stackPanel.Children.Add(textBlock);
 
         // 添加 tooltip
-        var tooltipText = GetTooltipText(input.Description, null);
-        if (!string.IsNullOrWhiteSpace(tooltipText))
-        {
-            var docBlock = new TooltipBlock();
-            docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-            stackPanel.Children.Add(docBlock);
-        }
+        AddDescriptionTooltip(stackPanel, input.Description, null);
 
         Grid.SetColumn(stackPanel, 0);
         Grid.SetColumn(toggleSwitch, 2);
@@ -1564,39 +1498,16 @@ public partial class TaskQueueView : UserControl
         return grid;
     }
 
-    /// </summary>
-    internal static string? GetTooltipText(string? description, List<string>? document)
+    private static void AddDescriptionTooltip(Panel panel, string? description, List<string>? document)
     {
-        // 优先使用 Description
-        if (!string.IsNullOrWhiteSpace(description))
+        if (!DescriptionContent.IsDeclared(description, document)) return;
+        var tooltip = new TooltipBlock { IsVisible = false };
+        DescriptionContent.Bind(tooltip, description, document, text =>
         {
-            // 先按 interface 协议解析 $i18n、路径和 URL，确保 task.description 与其它 desc 行为一致。
-            var result = description.ResolveContentAsync().GetAwaiter().GetResult();
-            // 如果结果与输入相同（未被解析），尝试通过 resx i18n 系统解析（支持特殊任务描述等）
-            if (result == description)
-            {
-                var localized = description.ToLocalization();
-                if (localized != description)
-                    return localized;
-            }
-            return result;
-        }
-
-        // 没有 Description 则使用 Document
-        if (document is { Count: > 0 })
-        {
-            try
-            {
-                var input = Regex.Unescape(string.Join("\\n", document));
-                return LanguageHelper.GetLocalizedString(input);
-            }
-            catch
-            {
-                return string.Join("\n", document);
-            }
-        }
-
-        return null;
+            tooltip.TooltipText = text;
+            tooltip.IsVisible = !string.IsNullOrWhiteSpace(text);
+        });
+        panel.Children.Add(tooltip);
     }
 
     private Grid CreateToggleControl(
@@ -1740,13 +1651,7 @@ public partial class TaskQueueView : UserControl
         stackPanel.Children.Add(textBlock);
 
         // 优先使用 Description，没有则使用 Document
-        var tooltipText = GetTooltipText(interfaceOption.Description, interfaceOption.Document);
-        if (!string.IsNullOrWhiteSpace(tooltipText))
-        {
-            var docBlock = new TooltipBlock();
-            docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-            stackPanel.Children.Add(docBlock);
-        }
+        AddDescriptionTooltip(stackPanel, interfaceOption.Description, interfaceOption.Document);
 
         Grid.SetColumn(stackPanel, 0);
         Grid.SetColumn(button, 2);
@@ -2038,13 +1943,7 @@ public partial class TaskQueueView : UserControl
         stackPanel.Children.Add(textBlock);
 
 // 优先使用 Description，没有则使用 Document
-        var tooltipText = GetTooltipText(interfaceOption.Description, interfaceOption.Document);
-        if (!string.IsNullOrWhiteSpace(tooltipText))
-        {
-            var docBlock = new TooltipBlock();
-            docBlock.Bind(TooltipBlock.TooltipTextProperty, new ResourceBinding(tooltipText));
-            stackPanel.Children.Add(docBlock);
-        }
+        AddDescriptionTooltip(stackPanel, interfaceOption.Description, interfaceOption.Document);
         grid.Children.Add(combo);
         grid.Children.Add(stackPanel);
         grid.SizeChanged += (sender, e) =>
@@ -2377,36 +2276,22 @@ public partial class TaskQueueView : UserControl
 
     private void RefreshCurrentIntroduction()
     {
-        if (DataContext is not TaskQueueViewModel vm) return;
+        if (!_pageActive || DataContext is not TaskQueueViewModel vm) return;
+        if (vm.TaskItemViewModels.FirstOrDefault(item => item.EnableSetting) is { } task)
+            LoadIntroduction(task);
+    }
 
-        var dragItem = vm.TaskItemViewModels.FirstOrDefault(item => item.EnableSetting);
-        if (dragItem == null)
-        {
-            return;
-        }
-
-        IntroductionsCache.Clear();
-
-        var cacheKey = dragItem.IsResourceOptionItem
-            ? $"ResourceOption_{dragItem.ResourceItem?.Name}_{dragItem.ResourceItem?.GetHashCode()}"
-            : $"{dragItem.Name}_{dragItem.InterfaceItem?.Entry}_{dragItem.InterfaceItem?.GetHashCode()}";
-
-        var introduction = dragItem.IsResourceOptionItem
-            ? ConvertCustomMarkup(dragItem.ResourceItem?.Description ?? string.Empty)
-            : ConvertCustomMarkup(GetTooltipText(dragItem.InterfaceItem?.Description, dragItem.InterfaceItem?.Document) ?? string.Empty);
-
-        IntroductionsCache.AddOrUpdate(cacheKey, introduction, (_, _) => introduction);
-        SetMarkDown(introduction);
-
-        var hasIntroduction = !string.IsNullOrWhiteSpace(introduction);
-        if (!hasIntroduction)
-        {
-            SetSettingOnlyMode();
-        }
-        else
-        {
-            SetNormalMode();
-        }
+    private void LoadIntroduction(DragItemViewModel item)
+    {
+        SetMarkDown(string.Empty);
+        SetSettingOnlyMode();
+        _ = _introductionLoad.LoadAsync(item.IsResourceOptionItem ? item.ResourceItem?.Description : item.InterfaceItem?.Description,
+            item.IsResourceOptionItem ? null : item.InterfaceItem?.Document, text =>
+            {
+                var introduction = ConvertCustomMarkup(text);
+                SetMarkDown(introduction);
+                if (!string.IsNullOrWhiteSpace(introduction)) SetNormalMode();
+            });
     }
 
     #region 实时图像
@@ -2457,7 +2342,7 @@ public partial class TaskQueueView : UserControl
     {
         CommonPanelCache.Clear();
         AdvancedPanelCache.Clear();
-        IntroductionsCache.Clear();
+        _introductionLoad.Invalidate();
         CommonOptionSettings?.Children.Clear();
         AdvancedOptionSettings?.Children.Clear();
         Introduction.Markdown = "";
@@ -2537,6 +2422,7 @@ public partial class TaskQueueView : UserControl
     {
         TopToolbar.SizeChanged -= OnTopToolbarSizeChanged;
         LanguageHelper.LanguageChanged -= OnLanguageChanged;
+        _introductionLoad.Invalidate();
 
         UpdateViewModelSubscription(null);
     }

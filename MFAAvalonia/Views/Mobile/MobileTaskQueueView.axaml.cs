@@ -37,6 +37,7 @@ public partial class MobileTaskQueueView : UserControl
     private long _lastPreviewFrameCount;
     private DateTime _lastPreviewFrameSample;
     private DragItemViewModel? _activeOptionItem;
+    private readonly LatestDescription _introductionLoad = new();
     private DragItemViewModel? _lastTaskMenuItem;
     private bool _loadingRunSettings;
     private bool _changingAndroidRunMode;
@@ -67,6 +68,7 @@ public partial class MobileTaskQueueView : UserControl
             StopControllerPreview();
             DetachVirtualDisplayPreview();
             LanguageHelper.LanguageChanged -= OnLanguageChanged;
+            _introductionLoad.Invalidate();
             MobileInstanceCoordinator.CurrentChanged -= OnCurrentInstanceChanged;
             if (_observedViewModel != null)
                 _observedViewModel.PropertyChanged -= OnTaskViewModelPropertyChanged;
@@ -289,6 +291,7 @@ public partial class MobileTaskQueueView : UserControl
     {
         MobileOptionPanel.Children.Clear();
         _activeOptionItem = null;
+        _introductionLoad.Invalidate();
         OptionIntroduction.Markdown = string.Empty;
         OptionIntroductionCard.IsVisible = false;
         OptionHost.IsVisible = false;
@@ -299,13 +302,15 @@ public partial class MobileTaskQueueView : UserControl
 
     private void UpdateOptionIntroduction(DragItemViewModel item)
     {
-        var source = item.IsResourceOptionItem
-            ? item.ResourceItem?.Description
-            : TaskQueueView.GetTooltipText(item.InterfaceItem?.Description, item.InterfaceItem?.Document);
-        var introduction = TaskQueueView.ConvertCustomMarkup(source ?? string.Empty);
-
-        OptionIntroduction.Markdown = introduction;
-        OptionIntroductionCard.IsVisible = !string.IsNullOrWhiteSpace(introduction);
+        OptionIntroduction.Markdown = string.Empty;
+        OptionIntroductionCard.IsVisible = false;
+        _ = _introductionLoad.LoadAsync(item.IsResourceOptionItem ? item.ResourceItem?.Description : item.InterfaceItem?.Description,
+            item.IsResourceOptionItem ? null : item.InterfaceItem?.Document, text =>
+            {
+                var introduction = TaskQueueView.ConvertCustomMarkup(text);
+                OptionIntroduction.Markdown = introduction;
+                OptionIntroductionCard.IsVisible = !string.IsNullOrWhiteSpace(introduction);
+            });
     }
 
     private void SaveConfiguration()

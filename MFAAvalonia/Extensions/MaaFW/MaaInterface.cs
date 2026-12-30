@@ -67,6 +67,7 @@ public partial class MaaInterface
 
         public void UnsubscribeLanguage()
         {
+            _descriptionLoad.Invalidate();
             LanguageHelper.LanguageChanged -= OnLanguageChanged;
         }
 
@@ -75,20 +76,16 @@ public partial class MaaInterface
             UpdateDisplayName();
         }
 
+        private readonly LatestDescription _descriptionLoad = new();
+
         private void UpdateDisplayName()
         {
             DisplayName = LanguageHelper.GetLocalizedDisplayName(Label, Name ?? string.Empty);
-            try
+            _ = _descriptionLoad.LoadAsync(Description, null, text =>
             {
-                DisplayDescription = LanguageHelper.GetLocalizedString(Description.ResolveContentAsync().Result);
-                HasDescription = !string.IsNullOrWhiteSpace(DisplayDescription);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"Failed to resolve option case description for '{Name}': {ex.Message}");
-                DisplayDescription = string.Empty;
-                HasDescription = false;
-            }
+                DisplayDescription = text;
+                HasDescription = !string.IsNullOrWhiteSpace(text);
+            }, localizeResult: true);
             UpdateIcon();
         }
 
@@ -1023,20 +1020,16 @@ public partial class MaaInterface
             UpdateDisplayName();
         }
 
+        private readonly LatestDescription _descriptionLoad = new();
+
         private void UpdateDisplayName()
         {
             DisplayName = LanguageHelper.GetLocalizedDisplayName(Label, Name ?? string.Empty);
-            try
+            _ = _descriptionLoad.LoadAsync(Description, null, text =>
             {
-                DisplayDescription = LanguageHelper.GetLocalizedString(Description.ResolveContentAsync().Result);
-                HasDescription = !string.IsNullOrWhiteSpace(DisplayDescription);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"Failed to resolve resource description for '{Name}': {ex.Message}");
-                DisplayDescription = string.Empty;
-                HasDescription = false;
-            }
+                DisplayDescription = text;
+                HasDescription = !string.IsNullOrWhiteSpace(text);
+            }, localizeResult: true);
             UpdateIcon();
         }
 
@@ -1313,6 +1306,8 @@ public partial class MaaInterface
             UpdateDisplayName();
         }
 
+        private readonly LatestDescription _descriptionLoad = new();
+
         private void UpdateDisplayName()
         {
             // 如果有Label，使用Label的国际化；否则使用Name或默认的控制器类型名称
@@ -1330,17 +1325,11 @@ public partial class MaaInterface
                 DisplayName = ControllerType.ToResourceKey().ToLocalization();
             }
 
-            try
+            _ = _descriptionLoad.LoadAsync(Description, null, text =>
             {
-                DisplayDescription = LanguageHelper.GetLocalizedString(Description.ResolveContentAsync().Result);
-                HasDescription = !string.IsNullOrWhiteSpace(DisplayDescription);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"Failed to resolve controller description for '{Name}': {ex.Message}");
-                DisplayDescription = string.Empty;
-                HasDescription = false;
-            }
+                DisplayDescription = text;
+                HasDescription = !string.IsNullOrWhiteSpace(text);
+            }, localizeResult: true);
 
             UpdateIcon();
         }
@@ -1457,10 +1446,13 @@ public partial class MaaInterface
 
         public void UnsubscribeLanguage()
         {
+            _descriptionLoad.Invalidate();
             LanguageHelper.LanguageChanged -= OnLanguageChanged;
         }
 
         private void OnLanguageChanged(object? sender, LanguageHelper.LanguageEventArgs e) => UpdateDisplayName();
+
+        private readonly LatestDescription _descriptionLoad = new();
 
         private void UpdateDisplayName()
         {
@@ -1468,19 +1460,12 @@ public partial class MaaInterface
             var totalCount = Task?.Count ?? 0;
             var enabledCount = Task?.Count(task => task.Enabled != false) ?? 0;
             TaskCountText = LangKeys.InstancePresetTaskCountFormat.ToLocalizationFormatted(false, enabledCount.ToString(), totalCount.ToString());
-            try
+            _ = _descriptionLoad.LoadAsync(Description, null, text =>
             {
-                DisplayDescription = LanguageHelper.GetLocalizedString(Description.ResolveContentAsync().Result);
-                HasDescription = !string.IsNullOrWhiteSpace(DisplayDescription);
-                CanExpandDescription = IsDescriptionLikelyOverflowing(DisplayDescription);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"Failed to resolve preset description for '{Name}': {ex.Message}");
-                DisplayDescription = string.Empty;
-                HasDescription = false;
-                CanExpandDescription = false;
-            }
+                DisplayDescription = text;
+                HasDescription = !string.IsNullOrWhiteSpace(text);
+                CanExpandDescription = IsDescriptionLikelyOverflowing(text);
+            }, localizeResult: true);
             if (!string.IsNullOrWhiteSpace(Icon))
             {
                 var iconValue = LanguageHelper.GetLocalizedString(Icon);
@@ -1496,6 +1481,7 @@ public partial class MaaInterface
 
         public void Dispose()
         {
+            _descriptionLoad.Invalidate();
             LanguageHelper.LanguageChanged -= OnLanguageChanged;
         }
 
@@ -1549,20 +1535,16 @@ public partial class MaaInterface
             UpdateDisplayName();
         }
 
+        private readonly LatestDescription _descriptionLoad = new();
+
         private void UpdateDisplayName()
         {
             DisplayName = LanguageHelper.GetLocalizedDisplayName(Label, Name ?? string.Empty);
-            try
+            _ = _descriptionLoad.LoadAsync(Description, null, text =>
             {
-                DisplayDescription = LanguageHelper.GetLocalizedString(Description.ResolveContentAsync().Result);
-                HasDescription = !string.IsNullOrWhiteSpace(DisplayDescription);
-            }
-            catch (Exception ex)
-            {
-                LoggerHelper.Warning($"Failed to resolve group description for '{Name}': {ex.Message}");
-                DisplayDescription = string.Empty;
-                HasDescription = false;
-            }
+                DisplayDescription = text;
+                HasDescription = !string.IsNullOrWhiteSpace(text);
+            }, localizeResult: true);
 
             if (!string.IsNullOrWhiteSpace(Icon))
             {
@@ -1579,6 +1561,7 @@ public partial class MaaInterface
 
         public void Dispose()
         {
+            _descriptionLoad.Invalidate();
             LanguageHelper.LanguageChanged -= OnLanguageChanged;
         }
     }

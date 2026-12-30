@@ -161,7 +161,7 @@ public partial class TaskOptionGenerator
                 // TooltipBlock 放在 ToggleButton 内部（btnContent 末尾），
                 // TooltipBlock 会自动检测父级 Button 并通过 PointerMoved 坐标追踪来显示 Flyout，
                 // 绕过 SukiUI 按钮模板 ContentPresenter 的 IsHitTestVisible="False" 限制。
-                if (caseOption.HasDescription)
+                if (DescriptionContent.IsDeclared(caseOption.Description))
                 {
                     var tooltipBlock = new TooltipBlock
                     {
@@ -170,6 +170,8 @@ public partial class TaskOptionGenerator
                     };
                     tooltipBlock.Bind(TooltipBlock.TooltipTextProperty,
                         new Binding(nameof(MaaInterface.MaaInterfaceOptionCase.DisplayDescription)) { Source = caseOption });
+                    tooltipBlock.Bind(Visual.IsVisibleProperty,
+                        new Binding(nameof(MaaInterface.MaaInterfaceOptionCase.HasDescription)) { Source = caseOption });
                     Grid.SetColumn(tooltipBlock, 2);
                     btnContent.Children.Add(tooltipBlock);
                 }
@@ -269,7 +271,7 @@ public partial class TaskOptionGenerator
     internal Control CreateInputControl(MaaInterface.MaaInterfaceSelectOption option, MaaInterface.MaaInterfaceOption interfaceOption, bool allowReset = true)
     {
         var resetContext = new DefaultResetContext();
-        var hasOptionDescription = !string.IsNullOrWhiteSpace(GetTooltipText(interfaceOption.Description, interfaceOption.Document));
+        var hasOptionDescription = DescriptionContent.IsDeclared(interfaceOption.Description, interfaceOption.Document);
         var isSingleInput = interfaceOption.Inputs?.Count == 1;
 
         // 单输入且有 option description 时，需要显示 header，所以使用与多输入相同的 margin
