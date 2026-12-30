@@ -58,12 +58,12 @@ public static partial class VersionChecker
                 .WithActionButton(LangKeys.Ok.ToLocalization(), dialog => { }, true).TryShow();
         }
     }
-    public static void CheckForCDK(bool isGithub = true)
+    public static async Task CheckForCdkAsync(bool isGithub = true)
     {
         if (isGithub) return;
         try
         {
-            GetDownloadUrlFromMirror("v0.0.0", "MFAAvalonia", CDK(), out _, out _, out _, out _, onlyCheck: false, saveAnnouncement: false);
+            await GetDownloadUrlFromMirrorAsync("v0.0.0", "MFAAvalonia", CDK(), onlyCheck: false, saveAnnouncement: false);
         }
         catch (Exception)
         {
@@ -129,7 +129,7 @@ public static partial class VersionChecker
                 sha256 = result.sha256;
             }
             else
-                GetDownloadUrlFromMirror(resourceVersion, GetResourceID(), CDK(), out _, out latestVersion, out sha256, out _, onlyCheck: true, currentVersion: resourceVersion);
+                (_, latestVersion, sha256, _) = await GetDownloadUrlFromMirrorAsync(resourceVersion, GetResourceID(), CDK(), onlyCheck: true, currentVersion: resourceVersion).ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(latestVersion))
             {
@@ -207,7 +207,7 @@ public static partial class VersionChecker
                 sha256 = result.sha256;
             }
             else
-                GetDownloadUrlFromMirror(localVersion, "MFAAvalonia", CDK(), out _, out latestVersion, out sha256, out _, isUI: true, onlyCheck: true);
+                (_, latestVersion, sha256, _) = await GetDownloadUrlFromMirrorAsync(localVersion, "MFAAvalonia", CDK(), isUI: true, onlyCheck: true).ConfigureAwait(false);
             var mirrocS = false;
             if (IsNewVersionAvailable(latestVersion, GetMaxVersion()))
             {
@@ -519,13 +519,9 @@ public static partial class VersionChecker
     }
 
 
-    private static void GetDownloadUrlFromMirror(string version,
+    private static async Task<(string Url, string LatestVersion, string Sha256, bool IsFull)> GetDownloadUrlFromMirrorAsync(string version,
         string resId,
         string cdk,
-        out string url,
-        out string latestVersion,
-        out string sha256,
-        out bool isFull,
         string userAgent = "MFA",
         bool isUI = false,
         bool onlyCheck = false,
@@ -570,9 +566,8 @@ public static partial class VersionChecker
 
         try
         {
-
-            var response = httpClient.GetAsync(releaseUrl).Result;
-            var jsonResponse = response.Content.ReadAsStringAsync().Result;
+            using var response = await httpClient.GetAsync(releaseUrl).ConfigureAwait(false);
+            var jsonResponse = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             var responseData = JObject.Parse(jsonResponse);
             if (!onlyCheck)
                 LoggerHelper.Info($"镜像接口原始响应摘要：长度={jsonResponse.Length}");
@@ -594,11 +589,11 @@ public static partial class VersionChecker
             var data = responseData["data"]!;
 
 
-            url = data["url"]?.ToString() ?? string.Empty;
-            latestVersion = data["version_name"]?.ToString() ?? string.Empty;
-            sha256 = data["sha256"]?.ToString() ?? string.Empty;
+            var url = data["url"]?.ToString() ?? string.Empty;
+            var latestVersion = data["version_name"]?.ToString() ?? string.Empty;
+            var sha256 = data["sha256"]?.ToString() ?? string.Empty;
             var updateType = data["update_type"]?.ToString() ?? string.Empty;
-            isFull = updateType.Equals("full", StringComparison.OrdinalIgnoreCase);
+            var isFull = updateType.Equals("full", StringComparison.OrdinalIgnoreCase);
             LoggerHelper.Info($"Mirror 更新响应：rid={resId}，平台={os}，架构={arch}，版本={latestVersion}，类型={updateType}，返回平台={data["os"]}，返回架构={data["arch"]}，APK={url.EndsWith(".apk", StringComparison.OrdinalIgnoreCase)}，SHA256={(string.IsNullOrWhiteSpace(sha256) ? "缺失" : "存在")}");
 
             if (OperatingSystem.IsAndroid() && isUI && !url.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
@@ -607,7 +602,8 @@ public static partial class VersionChecker
             // 解析并存储 CDK 过期时间戳
             if (data["cdk_expired_time"] != null && long.TryParse(data["cdk_expired_time"]?.ToString(), out var cdkExpiredTime))
             {
-                Instances.VersionUpdateSettingsUserControlModel.CdkExpiredTime = cdkExpiredTime;
+                await DispatcherHelper.RunOnMainThreadAsync(() =>
+                    Instances.VersionUpdateSettingsUserControlModel.CdkExpiredTime = cdkExpiredTime).ConfigureAwait(false);
                 LoggerHelper.Info($"CDK 过期时间戳：{cdkExpiredTime}");
             }
 
@@ -631,14 +627,12 @@ public static partial class VersionChecker
             }
             if (exception != null)
                 throw exception;
+
+            return (url, latestVersion, sha256, isFull);
         }
-        catch (AggregateException ex) when (ex.InnerException is HttpRequestException httpEx)
+        catch (HttpRequestException ex)
         {
-            throw new Exception($"NetworkError: {httpEx.Message}".ToLocalization());
-        }
-        catch (Exception ex)
-        {
-            throw new Exception(ex.Message);
+            throw new Exception($"NetworkError: {ex.Message}".ToLocalization(), ex);
         }
     }
 

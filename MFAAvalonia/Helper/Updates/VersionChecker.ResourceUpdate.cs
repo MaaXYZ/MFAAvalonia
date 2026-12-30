@@ -264,7 +264,7 @@ public static partial class VersionChecker
                     sha256 = result.sha256;
                 }
                 else
-                    GetDownloadUrlFromMirror(localVersion, GetResourceID(), CDK(), out downloadUrl, out latestVersion, out sha256, out isFull, currentVersion: localVersion);
+                    (downloadUrl, latestVersion, sha256, isFull) = await GetDownloadUrlFromMirrorAsync(localVersion, GetResourceID(), CDK(), currentVersion: localVersion);
             }
             catch (Exception ex)
             {

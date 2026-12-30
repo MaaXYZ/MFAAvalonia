@@ -97,7 +97,7 @@ public static partial class VersionChecker
                     sha256 = result.sha256;
                 }
                 else
-                    GetDownloadUrlFromMirror(GetLocalVersion(), "MFAAvalonia", CDK(), out downloadUrl, out latestVersion, out sha256, out _, isUI: true);
+                    (downloadUrl, latestVersion, sha256, _) = await GetDownloadUrlFromMirrorAsync(GetLocalVersion(), "MFAAvalonia", CDK(), isUI: true);
             }
             catch (Exception ex)
             {
@@ -488,7 +488,7 @@ public static partial class VersionChecker
             string downloadUrl = string.Empty, latestVersion = string.Empty, sha256 = string.Empty;
             try
             {
-                GetDownloadUrlFromMirror(currentVersion, resId, CDK(), out downloadUrl, out latestVersion, out sha256, out _, "MFA", true);
+                (downloadUrl, latestVersion, sha256, _) = await GetDownloadUrlFromMirrorAsync(currentVersion, resId, CDK(), isUI: true);
             }
             catch (Exception ex)
             {

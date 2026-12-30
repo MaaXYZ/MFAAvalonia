@@ -161,7 +161,7 @@ public static partial class VersionChecker
         }
     }
 
-    public static void CheckCDKAsync() => TaskManager.RunTaskAsync(() => CheckForCDK(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "查询CDK剩余时间");
+    public static void CheckCDKAsync() => TaskManager.RunTaskAsync(() => CheckForCdkAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "查询CDK剩余时间");
     public static void CheckMFAVersionAsync() => TaskManager.RunTaskAsync(async () => await CheckForMFAUpdatesAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "检测MFA版本");
     public static void CheckResourceVersionAsync() => TaskManager.RunTaskAsync(async () => await CheckForResourceUpdatesAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0), name: "检测资源版本");
     public static void UpdateResourceAsync(string
@@ -198,7 +198,7 @@ public static partial class VersionChecker
     {
         Queue.Enqueue(new ValueType.MFATask
         {
-            Action = async () => CheckForCDK(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0),
+            Action = () => CheckForCdkAsync(Instances.VersionUpdateSettingsUserControlModel.DownloadSourceIndex == 0),
             Name = "查询CDK"
         });
     }
