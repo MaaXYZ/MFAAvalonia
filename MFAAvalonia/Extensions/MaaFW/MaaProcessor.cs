@@ -2523,7 +2523,7 @@ public class MaaProcessor
         }
 
         if (definition?.DeferredBinding == true)
-            return PiNativeController.DeferredWindow(definition.Win32!, Config.DesktopWindow);
+            return PiControllerFactory.DeferredWindow(definition.Win32!, Config.DesktopWindow);
 
         // 对于 Win32 和 Gamepad 控制器，检查管理员权限
         if (OperatingSystem.IsWindows() && (controllerType == MaaControllerTypes.Win32 || controllerType == MaaControllerTypes.Gamepad))
@@ -2613,11 +2613,11 @@ public class MaaProcessor
                     Config.Gamepad.ScreenCap, link ?? Config.DesktopWindow.Link, Config.DesktopWindow.Check);
 
             case MaaControllerTypes.Custom:
-                return PiNativeController.Custom(definition?.Custom, AppPaths.DataRoot);
+                return PiControllerFactory.Custom(definition?.Custom, AppPaths.DataRoot);
             case MaaControllerTypes.Linux:
-                return PiNativeController.Linux(definition?.Linux ?? new(), (ViewModel?.CurrentDevice as WlRootsSocketInfo)?.SocketPath);
+                return PiControllerFactory.Linux(definition?.Linux ?? new(), ViewModel?.CurrentDevice as LinuxTargetInfo);
             case MaaControllerTypes.IOS:
-                return PiNativeController.IOS(definition?.IOS ?? new(), ViewModel?.CurrentDevice as IOSDeviceInfo);
+                return PiControllerFactory.IOS(definition?.IOS ?? new(), ViewModel?.CurrentDevice as IOSDeviceInfo);
             default:
                 throw new NotSupportedException($"不支持的控制器：{controllerType}");
             case MaaControllerTypes.Win32:

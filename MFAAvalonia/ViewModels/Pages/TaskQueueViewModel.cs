@@ -1530,7 +1530,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     }
 
     private static bool IsSelectableDevice(object? value) =>
-        value is AdbDeviceInfo or DesktopWindowInfo or MacOSWindowInfo or WlRootsSocketInfo or IOSDeviceInfo;
+        value is AdbDeviceInfo or DesktopWindowInfo or MacOSWindowInfo or WlRootsSocketInfo or LinuxTargetInfo or IOSDeviceInfo;
 
     private static EmptyDevicePlaceholder CreateEmptyDevicePlaceholder(MaaControllerTypes controllerType) =>
         controllerType == MaaControllerTypes.Adb
@@ -1809,14 +1809,22 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             Processor.InstanceConfiguration.SetValue("ios.udid", ios.Udid);
             if (!Processor.IsConnecting) ResetTaskerInBackground();
         }
-        else if (value is WlRootsSocketInfo socket && CurrentController is MaaControllerTypes.WlRoots or MaaControllerTypes.Linux)
+        else if (value is LinuxTargetInfo target && CurrentController == MaaControllerTypes.Linux)
+        {
+            if (target.SocketPath is { } path)
+                Processor.InstanceConfiguration.SetValue(LinuxSocketConfigKey(SelectedController?.Linux), path);
+            if (target.GamescopeDisplay is uint display)
+                Processor.InstanceConfiguration.SetValue(GamescopeDisplayConfigKey, (long)display);
+            if (!Processor.IsConnecting) ResetTaskerInBackground();
+        }
+        else if (value is WlRootsSocketInfo socket && CurrentController == MaaControllerTypes.WlRoots)
         {
             var isSameSocket = string.Equals(
                 Processor.Config.WlRoots.SocketPath,
                 socket.SocketPath,
                 StringComparison.Ordinal);
             Processor.Config.WlRoots.SocketPath = socket.SocketPath;
-            Processor.InstanceConfiguration.SetValue(SocketConfigKey, socket.SocketPath);
+            Processor.InstanceConfiguration.SetValue(ConfigurationKeys.WlRootsSocketPath, socket.SocketPath);
             if (!Processor.IsConnecting && !isSameSocket)
                 ResetTaskerInBackground();
         }
@@ -2061,8 +2069,9 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
                 || window.Handle == IntPtr.Zero,
             MaaControllerTypes.MacOS => CurrentDevice is not MacOSWindowInfo macOSWindow
                 || macOSWindow.WindowId == 0,
-            MaaControllerTypes.WlRoots or MaaControllerTypes.Linux => CurrentDevice is not WlRootsSocketInfo socket
+            MaaControllerTypes.WlRoots => CurrentDevice is not WlRootsSocketInfo socket
                 || string.IsNullOrWhiteSpace(socket.SocketPath),
+            MaaControllerTypes.Linux => CurrentDevice is not LinuxTargetInfo,
             _ => CurrentDevice == null,
         };
     }
@@ -2284,17 +2293,19 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (showToast)
             ToastHelper.Info(GetDetectionMessage(controllerType));
         token.ThrowIfCancellationRequested();
+        var definition = SelectedController;
         var (devices, index) = controllerType switch
         {
             MaaControllerTypes.Adb => DetectAdbDevices(strictLaunchTarget, token),
             MaaControllerTypes.MacOS => DetectMacOsWindows(controllerType),
-            MaaControllerTypes.WlRoots or MaaControllerTypes.Linux => DetectWlRootsSockets(),
-            MaaControllerTypes.IOS => DetectIOSDevices(),
+            MaaControllerTypes.WlRoots => DetectWlRootsSockets(),
+            MaaControllerTypes.Linux => DetectLinuxTargets(definition?.Linux ?? new(), token),
+            MaaControllerTypes.IOS => DetectIOSDevices(definition?.IOS ?? new(), token),
             _ => DetectDesktopWindows(controllerType)
         };
         if (controllerType != CurrentController) return;
         token.ThrowIfCancellationRequested();
-        if (!UpdateDeviceList(devices, index, selectionVersion, strictLaunchTarget, token))
+        if (!UpdateDeviceList(devices, index, controllerType, definition, selectionVersion, strictLaunchTarget, token))
             return;
         token.ThrowIfCancellationRequested();
         HandleControllerSettings(controllerType);
@@ -2482,33 +2493,55 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         return (new ObservableCollection<object>(macOSWindows), index);
     }
 
-    private (ObservableCollection<object> devices, int index) DetectIOSDevices()
+    private (ObservableCollection<object> devices, int index) DetectIOSDevices(
+        MaaInterface.MaaResourceControllerIOS options, CancellationToken token)
     {
-        var devices = PiNativeController.FindIOS(SelectedController?.IOS ?? new());
+        var devices = PiControllerFactory.FindIOS(options, token);
         var saved = Processor.InstanceConfiguration.GetValue("ios.udid", string.Empty);
         var index = devices.FindIndex(device => device.Udid == saved);
         return (new(devices), index < 0 && devices.Count == 1 ? 0 : index);
     }
 
-    private string SocketConfigKey => SelectedController?.Linux?.ScreenCap == "Weston"
+    private const string GamescopeDisplayConfigKey = "linux.gamescope_display";
+
+    private static string LinuxSocketConfigKey(MaaInterface.MaaResourceControllerLinux? options) => options?.ScreenCap == "Weston"
         ? "linux.weston_socket_path" : ConfigurationKeys.WlRootsSocketPath;
+
+    private (ObservableCollection<object> devices, int index) DetectLinuxTargets(
+        MaaInterface.MaaResourceControllerLinux options, CancellationToken token)
+    {
+        string?[] sockets = options.RequiresSocketSelection ? FindWaylandSockets(options.ScreenCap == "Weston") : [null];
+        token.ThrowIfCancellationRequested();
+        uint?[] displays = options.RequiresGamescope
+            ? MaaProcessor.Toolkit.FindGamescopeInstances().Where(options.CanUseGamescope)
+                .Select(instance => (uint?)instance.DisplayNumber).Distinct().ToArray()
+            : [null];
+        var targets = (from display in displays from socket in sockets select new LinuxTargetInfo(socket, display)).ToList();
+        var savedSocket = Processor.InstanceConfiguration.GetValue(LinuxSocketConfigKey(options), string.Empty);
+        var savedDisplay = Processor.InstanceConfiguration.GetValue(GamescopeDisplayConfigKey, -1L);
+        var index = targets.FindIndex(target => (!options.RequiresGamescope || target.GamescopeDisplay == savedDisplay)
+            && (!options.RequiresSocketSelection || target.SocketPath == savedSocket));
+        if (index < 0 && (!options.RequiresGamescope || (savedDisplay < 0 && targets.Count == 1))) index = 0;
+        return (new(targets), index);
+    }
+
+    private static string[] FindWaylandSockets(bool weston)
+    {
+        using var windows = MaaProcessor.Toolkit.Desktop.Window.Find();
+        return windows.Select(window => (weston ? window.ClassName : window.Name)?.Trim())
+            .OfType<string>()
+            .Where(socket => socket.Length != 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
 
     private (ObservableCollection<object> devices, int index) DetectWlRootsSockets()
     {
         Thread.Sleep(500);
-        var sockets = MaaProcessor.Toolkit.Desktop.Window.Find()
-            .Select(window => (SelectedController?.Linux?.ScreenCap == "Weston" ? window.ClassName : window.Name)?.Trim())
-            .Where(socket => !string.IsNullOrWhiteSpace(socket))
-            .Distinct(StringComparer.Ordinal)
-            .Select(socket => new WlRootsSocketInfo(socket!))
-            .Cast<object>()
-            .ToList();
-        var savedSocket = Processor.InstanceConfiguration.GetValue(
-            SocketConfigKey,
-            SelectedController?.Linux?.ScreenCap == "Weston" ? string.Empty : Processor.Config.WlRoots.SocketPath);
-        var index = sockets.FindIndex(socket => socket is WlRootsSocketInfo info
-            && string.Equals(info.SocketPath, savedSocket, StringComparison.Ordinal));
-        return (new ObservableCollection<object>(sockets), index >= 0 ? index : 0);
+        var sockets = FindWaylandSockets(weston: false).Select(socket => new WlRootsSocketInfo(socket)).ToList();
+        var savedSocket = Processor.InstanceConfiguration.GetValue(ConfigurationKeys.WlRootsSocketPath, Processor.Config.WlRoots.SocketPath);
+        var index = sockets.FindIndex(socket => string.Equals(socket.SocketPath, savedSocket, StringComparison.Ordinal));
+        return (new(sockets), index >= 0 ? index : 0);
     }
 
     private (int index, List<DesktopWindowInfo> afterFiltered) CalculateWindowIndex(List<DesktopWindowInfo> windows, MaaControllerTypes controllerType)
@@ -2630,7 +2663,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         return filtered;
     }
 
-    private bool UpdateDeviceList(ObservableCollection<object> devices, int index, long selectionVersion,
+    private bool UpdateDeviceList(ObservableCollection<object> devices, int index, MaaControllerTypes controllerType,
+        MaaInterface.MaaResourceController? definition, long selectionVersion,
         bool strictLaunchTarget = false, CancellationToken token = default)
     {
         // 使用同步方式更新设备列表，确保在 AutoDetectDevice 返回前设备已更新
@@ -2640,7 +2674,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         {
             // A newer refresh cancels this scan before starting its own. Re-check on the UI thread: this commit
             // may have waited behind that refresh (e.g. one running synchronously on the UI thread) and is stale.
-            if (!IsCurrentAdbSelectionVersion(selectionVersion) || token.IsCancellationRequested)
+            if (CurrentController != controllerType || SelectedController != definition
+                || !IsCurrentAdbSelectionVersion(selectionVersion) || token.IsCancellationRequested)
                 return false;
             SetConnected(false);
             _suppressAutoConnect = true;

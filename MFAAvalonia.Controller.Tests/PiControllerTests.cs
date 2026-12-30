@@ -53,6 +53,74 @@ public class PiControllerTests
     }
 
     [Fact]
+    public void GamescopePipeWireAndLibeiUseDiscoveredValuesOnlyAtRuntime()
+    {
+        var linux = JsonConvert.DeserializeObject<PiDefinition>("""
+            {"type":"Linux","linux":{"screencap":"PipeWire","input":"Libei"}}
+            """)!;
+        var instance = new GamescopeInstanceInfo(12, 71, "/run/gamescope-12-ei");
+        Assert.True(linux.SupportsHost("linux"));
+        Assert.False(linux.SupportsHost("windows"));
+        Assert.True(linux.RequiresTarget);
+        Assert.True(linux.Linux!.RequiresGamescope);
+        Assert.False(linux.Linux.RequiresSocketSelection);
+        Assert.True(linux.Linux.CanUseGamescope(instance));
+        var config = linux.Linux.CreateConfig(null, instance);
+        Assert.Equal((ulong)LinuxScreencapMethod.PipeWire, (ulong?)config["screencap_method"]);
+        Assert.Equal((ulong)LinuxInputMethod.Libei, (ulong?)config["input_method"]);
+        Assert.Equal(71u, (uint?)config["pw_node_id"]);
+        Assert.Equal(instance.EisSocketPath, (string?)config["eis_socket_path"]);
+        Assert.Null(config["pw_socket_fd"]);
+        Assert.Null(config["wlr_socket_path"]);
+        var manifest = JsonConvert.SerializeObject(linux);
+        Assert.DoesNotContain("pw_node_id", manifest);
+        Assert.DoesNotContain("eis_socket_path", manifest);
+    }
+
+    [Fact]
+    public void GamescopeRejectsMissingCaptureNodeOrInputSocket()
+    {
+        var linux = new MaaInterface.MaaResourceControllerLinux { ScreenCap = "PipeWire", Input = "Libei" };
+        Assert.Throws<InvalidDataException>(() => linux.CreateConfig(null));
+        Assert.Throws<InvalidDataException>(() => linux.CreateConfig(null, new(1, 0, "/run/gamescope-1-ei")));
+        Assert.Throws<InvalidDataException>(() => linux.CreateConfig(null, new(1, 42, "")));
+    }
+
+    [Fact]
+    public void PipeWireWithWlrInputAlsoNeedsAWaylandSocket()
+    {
+        var linux = new MaaInterface.MaaResourceControllerLinux { ScreenCap = "PipeWire" };
+        var instance = new GamescopeInstanceInfo(1, 42, "");
+        Assert.True(linux.RequiresSocketSelection);
+        Assert.True(linux.RequiresGamescope);
+        Assert.Throws<InvalidDataException>(() => linux.CreateConfig(null, instance));
+        Assert.Equal("wayland-1", (string?)linux.CreateConfig("wayland-1", instance)["wlr_socket_path"]);
+        linux.WlrSocketPath = "wayland-2";
+        Assert.False(linux.RequiresSocketSelection);
+        Assert.Equal("wayland-2", (string?)linux.CreateConfig("wayland-1", instance)["wlr_socket_path"]);
+    }
+
+    [Fact]
+    public void PortalDoesNotFallBackToGamescope()
+    {
+        var linux = new PiDefinition { Type = "Linux", Linux = new() { ScreenCap = "PipeWire", PipeWireSource = "Portal", Input = "None" } };
+        Assert.False(linux.SupportsHost("linux"));
+        Assert.Throws<NotSupportedException>(() => linux.Linux.CreateConfig(null, new(1, 42, "")));
+        linux.Linux.ScreenCap = "Wlr"; // pipewire_source is ignored outside PipeWire.
+        Assert.True(linux.SupportsHost("linux"));
+    }
+
+    [Fact]
+    public void IosManifestMapsToManagedBindingEnums()
+    {
+        var ios = new MaaInterface.MaaResourceControllerIOS { Connection = "WiFi", ScreenCap = "Stream | ScreenshotService" };
+        Assert.Equal(IosConnectionMethod.WiFi, ios.ConnectionMethod());
+        Assert.Equal(IosScreencapMethods.Stream | IosScreencapMethods.ScreenshotService, ios.CaptureMethods());
+        ios.ScreenCap = null;
+        Assert.Equal(IosScreencapMethods.Default, ios.CaptureMethods());
+    }
+
+    [Fact]
     public async System.Threading.Tasks.Task CancelledJobStopsEvenWhenFailuresWouldContinue()
     {
         var task = new MFAAvalonia.Helper.ValueType.MFATask
@@ -88,7 +156,7 @@ public class PiControllerTests
     {
         var controller = new PiDefinition { Type = "Win32", Win32 = new() { DeferredBinding = true, ClassRegex = "App" } };
         Assert.False(controller.RequiresTarget);
-        Assert.Throws<InvalidDataException>(() => PiNativeController.DeferredWindow(controller.Win32, new()));
+        Assert.Throws<InvalidDataException>(() => PiControllerFactory.DeferredWindow(controller.Win32, new()));
         controller.Win32.DeferredBinding = false;
         Assert.True(controller.RequiresTarget);
     }
@@ -97,7 +165,9 @@ public class PiControllerTests
     public void DeferredWindowCanConnectWithoutAnHwnd()
     {
         if (!OperatingSystem.IsWindows()) return;
-        using var controller = PiNativeController.DeferredWindow(new() { DeferredBinding = true }, new());
+        using var controller = PiControllerFactory.DeferredWindow(new() { DeferredBinding = true }, new());
+        Assert.IsType<MaaWin32Controller>(controller);
+        Assert.False(controller.IsConnected);
         Assert.Equal(MaaJobStatus.Succeeded, controller.LinkStart().Wait());
     }
 }
