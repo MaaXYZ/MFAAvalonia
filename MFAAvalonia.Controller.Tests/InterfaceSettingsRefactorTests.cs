@@ -246,7 +246,8 @@ public class InterfaceSettingsRefactorTests
     public async Task StartInternalReleasesTaskRunActiveWhenInitializeDataThrows()
     {
         var processor = (MaaProcessor)RuntimeHelpers.GetUninitializedObject(typeof(MaaProcessor));
-        typeof(MaaProcessor).GetField("<InstanceId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(processor, "default");
+        // An unregistered ID keeps this partial processor independent of the default UI instance.
+        typeof(MaaProcessor).GetField("<InstanceId>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(processor, "unregistered-task-start-test");
         var gate = new TaskRunGate();
         Assert.True(gate.TryBegin(out var runId));
         typeof(MaaProcessor).GetField("_taskRunGate", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(processor, gate);
@@ -258,7 +259,7 @@ public class InterfaceSettingsRefactorTests
         {
             interfaceField.SetValue(null, CreateTestInterface());
             var startInternal = typeof(MaaProcessor).GetMethod("StartInternal", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var task = (Task)startInternal.Invoke(processor, [runId, null, false, false, false, false])!;
+            var task = (Task)startInternal.Invoke(processor, [runId, null, false, false, false, false, false])!;
             await task;
         }
         finally

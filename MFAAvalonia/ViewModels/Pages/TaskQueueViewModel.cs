@@ -2047,7 +2047,6 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         {
             using var tokenSource = new CancellationTokenSource();
             await Processor.ReconnectAsync(tokenSource.Token);
-            await Processor.TestConnecting();
         }
         catch (Exception ex)
         {
@@ -2055,7 +2054,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private bool NeedsRefreshBeforeReconnect()
+    private bool NeedsRefreshBeforeReconnect(bool win32WindowValid)
     {
         if (!RequiresDeviceSelection) return false;
 
@@ -2064,7 +2063,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             MaaControllerTypes.PlayCover => false,
             MaaControllerTypes.Adb => CurrentDevice is not AdbDeviceInfo adbInfo
                 || string.IsNullOrWhiteSpace(adbInfo.AdbSerial),
-            MaaControllerTypes.Win32 => !IsCurrentWin32WindowValid(),
+            MaaControllerTypes.Win32 => !win32WindowValid,
             MaaControllerTypes.Gamepad => CurrentDevice is not DesktopWindowInfo window
                 || window.Handle == IntPtr.Zero,
             MaaControllerTypes.MacOS => CurrentDevice is not MacOSWindowInfo macOSWindow
@@ -2096,8 +2095,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
         try
         {
-            var liveWindow = MaaProcessor.Toolkit.Desktop.Window.Find()
-                .FirstOrDefault(window => window.Handle == selectedWindow.Handle);
+            using var windows = MaaProcessor.Toolkit.Desktop.Window.Find();
+            var liveWindow = windows.FirstOrDefault(window => window.Handle == selectedWindow.Handle);
             if (liveWindow == null
                 || !string.Equals(liveWindow.ClassName, selectedWindow.ClassName, StringComparison.Ordinal)
                 || !string.Equals(liveWindow.Name, selectedWindow.Name, StringComparison.Ordinal))
@@ -2143,23 +2142,26 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     private async Task<bool> RefreshConnectionTargetIfNeededAsync()
     {
-        var staleWin32Window = CurrentController == MaaControllerTypes.Win32
-            && CurrentDevice is DesktopWindowInfo
-            && !IsCurrentWin32WindowValid();
-        if (!NeedsRefreshBeforeReconnect())
-            return false;
-
-        if (CurrentController == MaaControllerTypes.PlayCover)
+        var controllerType = CurrentController;
+        var definition = SelectedController;
+        var device = CurrentDevice;
+        var win32WindowValid = controllerType != MaaControllerTypes.Win32 || !RequiresDeviceSelection
+            || await Task.Run(IsCurrentWin32WindowValid);
+        if (CurrentController != controllerType || !ReferenceEquals(definition, SelectedController)
+            || !ReferenceEquals(device, CurrentDevice) || !NeedsRefreshBeforeReconnect(win32WindowValid))
             return false;
 
         try
         {
+            var staleWin32Window = controllerType == MaaControllerTypes.Win32 && device is DesktopWindowInfo && !win32WindowValid;
             if (staleWin32Window)
-            {
                 InvalidateCurrentWin32Window();
-                Processor.SetTasker();
-            }
-            await Task.Run(() => AutoDetectDevice());
+
+            await Task.Run(() =>
+            {
+                if (staleWin32Window) Processor.SetTasker();
+                AutoDetectDevice();
+            });
         }
         catch (OperationCanceledException)
         {

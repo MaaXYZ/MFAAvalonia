@@ -1053,13 +1053,18 @@ public class MaaProcessor
         return (await GetTaskerAndBoolAsync(token)).Item1;
     }
 
-    public async Task<(MaaTasker?, bool, bool)> GetTaskerAndBoolAsync(CancellationToken token = default)
+    public Task<(MaaTasker?, bool, bool)> GetTaskerAndBoolAsync(CancellationToken token = default)
+    {
+        return GetTaskerAndBoolAsync(token, static (title, reason) => ToastHelper.Error(title, reason));
+    }
+
+    private async Task<(MaaTasker?, bool, bool)> GetTaskerAndBoolAsync(CancellationToken token, Action<string, string?>? onControllerFailure)
     {
         // Startup probes also run from within connection recovery, which can already own _connectionGate.
         await _mainTaskerConnectionGate.WaitAsync(token);
         try
         {
-            return await GetOrInitializeMainTaskerAsync(token);
+            return await GetOrInitializeMainTaskerAsync(token, onControllerFailure);
         }
         finally
         {
@@ -1067,7 +1072,7 @@ public class MaaProcessor
         }
     }
 
-    private async Task<(MaaTasker?, bool, bool)> GetOrInitializeMainTaskerAsync(CancellationToken token)
+    private async Task<(MaaTasker?, bool, bool)> GetOrInitializeMainTaskerAsync(CancellationToken token, Action<string, string?>? onControllerFailure)
     {
         // Selection can change during controller connection, agent startup or screenshot prewarm.
         // Never publish connection success for a controller whose parameters are now stale.
@@ -1109,7 +1114,7 @@ public class MaaProcessor
             {
                 tuple = existingTasker != null
                     ? (existingTasker, false, true)
-                    : await InitializeMaaTasker(initialization!.Token);
+                    : await InitializeMaaTasker(initialization!.Token, onControllerFailure);
                 if (tuple.Item1 == null)
                     return tuple;
 
@@ -1294,7 +1299,6 @@ public class MaaProcessor
     }
     private int _isConnecting;
     private readonly SemaphoreSlim _connectionGate = new(1, 1);
-    private bool _suppressConnectionAttemptErrorToast;
     public bool IsConnecting => _isConnecting != 0;
     // 测试夹具会绕过字段初始化创建实例（RuntimeHelpers.GetUninitializedObject），此时视为空闲。
     public bool IsTaskRunActive => _taskRunGate?.IsActive == true;
@@ -1795,7 +1799,7 @@ public class MaaProcessor
         return false;
     }
 
-    async private Task<(MaaTasker?, bool, bool)> InitializeMaaTasker(CancellationToken token) // 添加 async 和 token
+    async private Task<(MaaTasker?, bool, bool)> InitializeMaaTasker(CancellationToken token, Action<string, string?>? onControllerFailure)
     {
         var InvalidResource = false;
         var ShouldRetry = true;
@@ -1920,13 +1924,17 @@ public class MaaProcessor
             {
                 token.ThrowIfCancellationRequested();
                 return InitializeController(ViewModel?.CurrentController ?? MaaControllerTypes.Adb, logConfig: true, link: LinkOption.None);
-            }, token: token, name: "控制器检测", catchException: true, shouldLog: false, handleError: exception => HandleInitializationError(exception,
-                LangKeys.ConnectingEmulatorOrWindow.ToLocalization()
+            }, token: token, name: "控制器检测", catchException: true, shouldLog: false, handleError: exception =>
+            {
+                var title = LangKeys.ConnectingEmulatorOrWindow.ToLocalization()
                     .FormatWith((ViewModel?.CurrentController ?? MaaControllerTypes.Adb) == MaaControllerTypes.Adb
                         ? LangKeys.Emulator.ToLocalization()
-                        : LangKeys.Window.ToLocalization()), true,
-                LangKeys.InitControllerFailed.ToLocalization(),
-                showToast: !_suppressConnectionAttemptErrorToast));
+                        : LangKeys.Window.ToLocalization());
+                LoggerHelper.Warning(LangKeys.InitControllerFailed.ToLocalization());
+                LoggerHelper.Error($"初始化控制器失败：message={title}, reason={exception.Message}", exception);
+                if (!token.IsCancellationRequested)
+                    onControllerFailure?.Invoke(title, string.IsNullOrWhiteSpace(exception.Message) ? null : exception.Message.Trim());
+            });
 
             if (controller == null)
             {
@@ -2471,19 +2479,6 @@ public class MaaProcessor
                 focusImageBuffer?.Dispose();
             }
         }
-    }
-
-    private void HandleInitializationError(Exception e,
-        string message,
-        bool hasWarning = false,
-        string waringMessage = "",
-        bool showToast = true)
-    {
-        if (showToast)
-            ToastHelper.Error(message);
-        if (hasWarning)
-            LoggerHelper.Warning(waringMessage);
-        LoggerHelper.Error($"初始化控制器失败：message={message}, reason={e.Message}", e);
     }
 
     private void HandleInitializationError(Exception e,
@@ -3596,28 +3591,37 @@ public class MaaProcessor
         }
     }
 
-    public async Task TestConnecting(CancellationToken token = default)
+    // WaitAsync on a free semaphore completes synchronously. Explicitly enter the worker
+    // before enumerating windows, retiring a Tasker or waiting on a native controller.
+    public Task TestConnecting(CancellationToken token = default) =>
+        Task.Run(() => TestConnectingCoreAsync(token), token);
+
+    private async Task TestConnectingCoreAsync(CancellationToken token)
     {
         await _connectionGate.WaitAsync(token);
         Interlocked.Exchange(ref _isConnecting, 1);
         try
         {
             token.ThrowIfCancellationRequested();
-            if (ViewModel is { CurrentController: MaaControllerTypes.Win32, CurrentDevice: not null }
-                && !ViewModel.IsCurrentWin32WindowValid())
+            if (ViewModel is { CurrentController: MaaControllerTypes.Win32, CurrentDevice: not null } viewModel
+                && !viewModel.IsCurrentWin32WindowValid())
             {
                 LoggerHelper.Info("检测到 Win32 目标窗口已失效，释放旧控制器并重新发现窗口。");
-                ViewModel.InvalidateCurrentWin32Window();
+                viewModel.InvalidateCurrentWin32Window();
                 SetTasker();
-                await Task.Run(() => ViewModel.AutoDetectDevice(showToast: false));
+                viewModel.AutoDetectDevice(token, showToast: false);
             }
 
-            await GetTaskerAsync(token);
+            // Initialization already connects the controller. Posting another LinkStart here
+            // would reconnect a healthy device (and, for ADB, run another capture speed test).
+            var tasker = await GetTaskerAsync(token);
             token.ThrowIfCancellationRequested();
-            var task = MaaTasker?.Controller?.LinkStart();
-            task?.Wait();
-            ViewModel?.SetConnected(task?.Status == MaaJobStatus.Succeeded
-                && MatchesCurrentAdbSelection(MaaTasker?.Controller));
+            var controller = tasker?.Controller;
+            var connected = controller?.IsConnected == true && MatchesCurrentAdbSelection(controller);
+            await DispatcherHelper.RunOnMainThreadAsync(() =>
+            {
+                if (ReferenceEquals(tasker, MaaTasker)) ViewModel?.SetConnected(connected);
+            }, cancellationToken: token);
         }
         finally
         {
@@ -3626,11 +3630,10 @@ public class MaaProcessor
         }
     }
 
-
-    public async Task ReconnectAsync(CancellationToken token = default, bool showMessage = true)
-    {
-        await HandleDeviceConnectionAsync(token, showMessage);
-    }
+    // The interactive path can run synchronous ADB discovery and retry logic before
+    // its first incomplete await. Keep that path off the UI dispatcher.
+    public Task ReconnectAsync(CancellationToken token = default, bool showMessage = true) =>
+        Task.Run(() => HandleDeviceConnectionAsync(token, showMessage), token);
 
     public void Start(bool onlyStart = false, bool checkUpdate = false)
     {
@@ -4213,8 +4216,8 @@ public class MaaProcessor
         await _connectionGate.WaitAsync(token);
         Interlocked.Exchange(ref _isConnecting, 1);
 
-        var previousSuppressConnectionAttemptErrorToast = _suppressConnectionAttemptErrorToast;
-        _suppressConnectionAttemptErrorToast = true;
+        string? controllerFailureReason = null;
+        void RecordControllerFailure(string? reason) => controllerFailureReason = reason;
 
         try
         {
@@ -4236,7 +4239,7 @@ public class MaaProcessor
             if (ViewModel?.IsConnected == true && MaaTasker?.Controller?.IsConnected != true)
             {
                 LoggerHelper.Warning("检测到 UI 连接状态与底层控制器状态不一致，准备重新建立连接。");
-                ViewModel.SetConnected(false);
+                await DispatcherHelper.RunOnMainThreadAsync(() => ViewModel?.SetConnected(false), cancellationToken: token);
             }
 
             // Android interfaces commonly declare an ADB controller for compatibility,
@@ -4285,32 +4288,31 @@ public class MaaProcessor
                     ViewModel.TryReadAdbDeviceFromConfig(false, true, true, false, strictRecoveryTarget, token);
             }
 
-            var tuple = await TryConnectAsync(token);
+            var tuple = await TryConnectAsync(token, RecordControllerFailure);
             var connected = tuple.Item1;
             var shouldRetry = tuple.Item3;
 
             if (!connected && isAdb && !tuple.Item2 && shouldRetry)
             {
-                connected = await HandleAdbConnectionAsync(token, showMessage);
+                connected = await HandleAdbConnectionAsync(token, showMessage, RecordControllerFailure);
             }
             else if (!connected && controllerType == MaaControllerTypes.Win32 && !tuple.Item2 && shouldRetry)
             {
-                await RetryConnectionAsync(token, showMessage, StartSoftware, LangKeys.TryToStartGame,
+                connected = await RetryConnectionAsync(token, showMessage, StartSoftware, LangKeys.TryToStartGame,
                     InstanceConfiguration.GetValue(ConfigurationKeys.RetryOnDisconnectedWin32, false),
                     () =>
                     {
                         if (InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true))
                             ViewModel?.TryReadAdbDeviceFromConfig(false, true, true, false, token: token);
-                    });
+                    }, RecordControllerFailure);
             }
 
             token.ThrowIfCancellationRequested();
 
             if (!connected)
             {
-                _suppressConnectionAttemptErrorToast = previousSuppressConnectionAttemptErrorToast;
                 if (!tuple.Item2 && shouldRetry)
-                    HandleConnectionFailureAsync(controllerType, token);
+                    HandleConnectionFailure(controllerType, token, controllerFailureReason);
                 var connectionException = new InvalidOperationException(ConnectionFailedAfterAllRetriesMessage);
                 connectionException.Data["controller.type"] = controllerType.ToString();
                 // Exhausted connection retries are a user/device state, not an application
@@ -4326,12 +4328,15 @@ public class MaaProcessor
                     await viewModel.SyncCurrentAdbSelectionToActiveConfigAsync(token);
             }
 
-            ViewModel?.SetConnected(true);
+            var connectedTasker = MaaTasker;
+            await DispatcherHelper.RunOnMainThreadAsync(() =>
+            {
+                if (connectedTasker != null && ReferenceEquals(connectedTasker, MaaTasker)) ViewModel?.SetConnected(true);
+            }, cancellationToken: token);
         }
         finally
         {
             ViewModel?.SetAdbRecoverySelectionLock(false);
-            _suppressConnectionAttemptErrorToast = previousSuppressConnectionAttemptErrorToast;
             Interlocked.Exchange(ref _isConnecting, 0);
             _connectionGate.Release();
         }
@@ -4380,7 +4385,7 @@ public class MaaProcessor
         });
     }
 
-    async private Task<bool> HandleAdbConnectionAsync(CancellationToken token, bool showMessage = true)
+    async private Task<bool> HandleAdbConnectionAsync(CancellationToken token, bool showMessage, Action<string?> onControllerFailure)
     {
         bool connected = false;
         var strictRecoveryTarget = ShouldStrictMatchSavedAdbTarget();
@@ -4400,11 +4405,13 @@ public class MaaProcessor
                 LoggerHelper.Warning("ADB 连接失败，正在尝试启动模拟器并刷新设备目标。");
                 return await RetryConnectionAsync(t, showMessage, StartSoftware, LangKeys.TryToStartEmulator, true,
                     () => ViewModel?.TryReadAdbDeviceFromConfig(false, true,
-                        InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true), false, strictRecoveryTarget, t));
+                        InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true), false, strictRecoveryTarget, t), onControllerFailure);
             },
-            async t => await RetryConnectionAsync(t, showMessage, ReconnectByAdb, LangKeys.TryToReconnect),
-            async t => await RetryConnectionAsync(t, showMessage, RestartAdb, LangKeys.RestartAdb, InstanceConfiguration.GetValue(ConfigurationKeys.AllowAdbRestart, true)),
-            async t => await RetryConnectionAsync(t, showMessage, HardRestartAdb, LangKeys.HardRestartAdb, InstanceConfiguration.GetValue(ConfigurationKeys.AllowAdbHardRestart, true))
+            async t => await RetryConnectionAsync(t, showMessage, ReconnectByAdb, LangKeys.TryToReconnect, onControllerFailure: onControllerFailure),
+            async t => await RetryConnectionAsync(t, showMessage, RestartAdb, LangKeys.RestartAdb,
+                InstanceConfiguration.GetValue(ConfigurationKeys.AllowAdbRestart, true), onControllerFailure: onControllerFailure),
+            async t => await RetryConnectionAsync(t, showMessage, HardRestartAdb, LangKeys.HardRestartAdb,
+                InstanceConfiguration.GetValue(ConfigurationKeys.AllowAdbHardRestart, true), onControllerFailure: onControllerFailure)
         };
 
         foreach (var step in retrySteps)
@@ -4427,7 +4434,8 @@ public class MaaProcessor
             && CanStartSoftware(out _);
     }
 
-    async private Task<bool> RetryConnectionAsync(CancellationToken token, bool showMessage, Func<Task> action, string logKey, bool enable = true, Action? other = null)
+    async private Task<bool> RetryConnectionAsync(CancellationToken token, bool showMessage, Func<Task> action, string logKey,
+        bool enable = true, Action? other = null, Action<string?>? onControllerFailure = null)
     {
         if (!enable) return false;
         token.ThrowIfCancellationRequested();
@@ -4438,7 +4446,7 @@ public class MaaProcessor
         await action();
         token.ThrowIfCancellationRequested();
         other?.Invoke();
-        var tuple = await TryConnectAsync(token);
+        var tuple = await TryConnectAsync(token, onControllerFailure);
         // 如果不应该重试（Agent启动失败或资源加载失败），直接返回 false
         if (!tuple.Item3)
         {
@@ -4447,14 +4455,16 @@ public class MaaProcessor
         return tuple.Item1;
     }
 
-    async private Task<(bool, bool, bool)> TryConnectAsync(CancellationToken token)
+    async private Task<(bool, bool, bool)> TryConnectAsync(CancellationToken token, Action<string?>? onControllerFailure = null)
     {
         token.ThrowIfCancellationRequested();
-        var tuple = await GetTaskerAndBoolAsync(token);
+        // A retry may select a different target; do not display a reason from an earlier attempt.
+        onControllerFailure?.Invoke(null);
+        var tuple = await GetTaskerAndBoolAsync(token, onControllerFailure == null ? null : (_, reason) => onControllerFailure(reason));
         return (tuple.Item1 is { IsInitialized: true }, tuple.Item2, tuple.Item3);
     }
 
-    private void HandleConnectionFailureAsync(MaaControllerTypes controllerType, CancellationToken token)
+    private void HandleConnectionFailure(MaaControllerTypes controllerType, CancellationToken token, string? reason)
     {
         // 如果 token 已取消，不需要再调用 Stop，因为已经在其他地方处理了
         if (token.IsCancellationRequested)
@@ -4462,7 +4472,10 @@ public class MaaProcessor
             LoggerHelper.Info("处理连接失败时发现令牌已取消，跳过 Stop 调用。");
             return;
         }
-        AddLogByKey(LangKeys.ConnectFailed, UiLogLevel.Error, (IBrush?)null);
+        if (reason == null)
+            AddLogByKey(LangKeys.ConnectFailed, UiLogLevel.Error, (IBrush?)null);
+        else
+            AddLog($"{LangKeys.ConnectFailed.ToLocalization()}\n{reason}", UiLogLevel.Error, (IBrush?)null);
         ViewModel?.SetConnected(false);
         var targetKey = controllerType switch
         {
@@ -4471,7 +4484,7 @@ public class MaaProcessor
             MaaControllerTypes.PlayCover => LangKeys.TabPlayCover,
             _ => LangKeys.Window
         };
-        ToastHelper.Warn(LangKeys.Warning_CannotConnect.ToLocalizationFormatted(true, targetKey));
+        ToastHelper.Warn(LangKeys.Warning_CannotConnect.ToLocalizationFormatted(true, targetKey), reason);
         Stop(MFATask.MFATaskStatus.STOPPED);
     }
 
@@ -5161,57 +5174,47 @@ public class MaaProcessor
         };
         var deadline = DateTime.UtcNow + connectionWindow;
         var attempt = 0;
-        var previousSuppressConnectionAttemptErrorToast = _suppressConnectionAttemptErrorToast;
 
         AddLogByKey(LangKeys.WaitSoftwareTime, (IBrush?)null, true, true, targetKey, Math.Ceiling(connectionWindow.TotalSeconds).ToString("0"));
 
-        _suppressConnectionAttemptErrorToast = true;
-
-        try
+        while (DateTime.UtcNow <= deadline)
         {
-            while (DateTime.UtcNow <= deadline)
+            token.ThrowIfCancellationRequested();
+            attempt++;
+
+            if (ViewModel?.CurrentController != MaaControllerTypes.PlayCover)
             {
-                token.ThrowIfCancellationRequested();
-                attempt++;
-
-                if (ViewModel?.CurrentController != MaaControllerTypes.PlayCover)
-                {
-                    ViewModel?.TryReadAdbDeviceFromConfig(false, true,
-                        InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true), false, true, token);
-                }
-
-                var tuple = await TryConnectAsync(token);
-                if (tuple.Item1)
-                {
-                    ViewModel?.SetConnected(true);
-                    AddLogByKey(LangKeys.StartupConnectSucceededDelay, (IBrush?)null, true, true, targetKey);
-                    LoggerHelper.Info($"启动后连接在第 {attempt} 次尝试时成功，继续执行前等待 5 秒。");
-                    await Task.Delay(TimeSpan.FromSeconds(5), token);
-                    return;
-                }
-
-                if (!tuple.Item3)
-                {
-                    LoggerHelper.Warning($"启动后连接在第 {attempt} 次尝试后停止重试，因为当前错误不可重试。");
-                    return;
-                }
-
-                var remainingSeconds = Math.Max(0, (int)Math.Ceiling((deadline - DateTime.UtcNow).TotalSeconds));
-                if (attempt == 1 || remainingSeconds <= 3 || remainingSeconds % 5 == 0)
-                {
-                    AddLogByKey(LangKeys.StartupConnectRetrying, (IBrush?)null, true, true, targetKey, remainingSeconds.ToString());
-                }
-                LoggerHelper.Info($"启动后连接第 {attempt} 次尝试失败，剩余重试窗口：{remainingSeconds} 秒。");
-
-                if (DateTime.UtcNow >= deadline)
-                    break;
-
-                await Task.Delay(1000, token);
+                ViewModel?.TryReadAdbDeviceFromConfig(false, true,
+                    InstanceConfiguration.GetValue(ConfigurationKeys.AutoDetectOnConnectionFailed, true), false, true, token);
             }
-        }
-        finally
-        {
-            _suppressConnectionAttemptErrorToast = previousSuppressConnectionAttemptErrorToast;
+
+            var tuple = await TryConnectAsync(token);
+            if (tuple.Item1)
+            {
+                ViewModel?.SetConnected(true);
+                AddLogByKey(LangKeys.StartupConnectSucceededDelay, (IBrush?)null, true, true, targetKey);
+                LoggerHelper.Info($"启动后连接在第 {attempt} 次尝试时成功，继续执行前等待 5 秒。");
+                await Task.Delay(TimeSpan.FromSeconds(5), token);
+                return;
+            }
+
+            if (!tuple.Item3)
+            {
+                LoggerHelper.Warning($"启动后连接在第 {attempt} 次尝试后停止重试，因为当前错误不可重试。");
+                return;
+            }
+
+            var remainingSeconds = Math.Max(0, (int)Math.Ceiling((deadline - DateTime.UtcNow).TotalSeconds));
+            if (attempt == 1 || remainingSeconds <= 3 || remainingSeconds % 5 == 0)
+            {
+                AddLogByKey(LangKeys.StartupConnectRetrying, (IBrush?)null, true, true, targetKey, remainingSeconds.ToString());
+            }
+            LoggerHelper.Info($"启动后连接第 {attempt} 次尝试失败，剩余重试窗口：{remainingSeconds} 秒。");
+
+            if (DateTime.UtcNow >= deadline)
+                break;
+
+            await Task.Delay(1000, token);
         }
 
         LoggerHelper.Warning($"启动后连接等待窗口已超时：{Math.Max(0, waitTimeInSeconds):0.#} 秒。");
