@@ -2805,62 +2805,13 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             }
 
             var mouse = controller.Win32?.Mouse;
-            if (mouse != null)
-            {
-                var parsed = ParseWin32InputMethod(mouse);
-                if (parsed != null)
-                    Instances.ConnectSettingsUserControlModel.Win32ControlMouseType = parsed.Value;
-            }
             var keyboard = controller.Win32?.Keyboard;
-            if (keyboard != null)
-            {
-                var parsed = ParseWin32InputMethod(keyboard);
-                if (parsed != null)
-                    Instances.ConnectSettingsUserControlModel.Win32ControlKeyboardType = parsed.Value;
-            }
-            var input = controller.Win32?.Input;
-            if (keyboard == null && mouse == null && input != null)
-            {
-                var parsed = ParseWin32InputMethod(input);
-                if (parsed != null)
-                {
-                    Instances.ConnectSettingsUserControlModel.Win32ControlKeyboardType = parsed.Value;
-                    Instances.ConnectSettingsUserControlModel.Win32ControlMouseType = parsed.Value;
-                }
-            }
+            var shared = mouse == null && keyboard == null ? controller.Win32?.Input : null;
+            if (Win32InputCompatibility.Parse(mouse ?? shared, keyboard: false) is { } mouseMethod)
+                Instances.ConnectSettingsUserControlModel.Win32ControlMouseType = mouseMethod;
+            if (Win32InputCompatibility.Parse(keyboard ?? shared, keyboard: true) is { } keyboardMethod)
+                Instances.ConnectSettingsUserControlModel.Win32ControlKeyboardType = keyboardMethod;
         }
-    }
-
-    /// <summary>
-    /// 解析 Win32InputMethod，支持旧版 long 格式和新版 string 格式
-    /// </summary>
-    private static Win32InputMethod? ParseWin32InputMethod(object? value)
-    {
-        if (value == null) return null;
-
-        // 新版 string 格式（枚举名）
-        if (value is string strValue)
-        {
-            if (Enum.TryParse<Win32InputMethod>(strValue, ignoreCase: true, out var result))
-                return result;
-            return null;
-        }
-
-        // 旧版 long 格式
-        var longValue = Convert.ToInt64(value);
-        return longValue switch
-        {
-            1 => Win32InputMethod.Seize,
-            2 => Win32InputMethod.SendMessage,
-            4 => Win32InputMethod.PostMessage,
-            8 => Win32InputMethod.LegacyEvent,
-            16 => Win32InputMethod.PostThreadMessage,
-            32 => Win32InputMethod.SendMessageWithCursorPos,
-            64 => Win32InputMethod.PostMessageWithCursorPos,
-            128 => Win32InputMethod.SendMessageWithWindowPos,
-            256 => Win32InputMethod.PostMessageWithWindowPos,
-            _ => null
-        };
     }
 
     /// <summary>

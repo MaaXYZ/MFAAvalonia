@@ -218,7 +218,7 @@
                     <ComboBox
                         HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        ItemsSource="{Binding Win32ControlInputTypes}"
+                        ItemsSource="{Binding Win32ControlMouseTypes}"
                         SelectedValue="{Binding Win32ControlMouseType}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
                         <TextBlock TextWrapping="Wrap"
@@ -232,7 +232,7 @@
                     <ComboBox
                         HorizontalAlignment="Stretch"
                         IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
-                        ItemsSource="{Binding Win32ControlInputTypes}"
+                        ItemsSource="{Binding Win32ControlKeyboardTypes}"
                         SelectedValue="{Binding Win32ControlKeyboardType}" />
                     <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
                         <TextBlock TextWrapping="Wrap"

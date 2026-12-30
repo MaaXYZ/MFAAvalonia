@@ -9,7 +9,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit.v3" Version="3.0.1" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
-    <PackageReference Include="Maa.Framework" Version="5.10.0" />
+    <PackageReference Include="Maa.Framework" Version="6.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="14.0.1-beta2" />
   </ItemGroup>
   <!-- Exercise configuration snapshots without loading Avalonia or native controllers. -->

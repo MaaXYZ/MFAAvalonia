@@ -2186,27 +2186,8 @@ public class MaaProcessor
 //     }
 // }
 
-    internal static long CancelledTaskId(string message, string json)
-    {
-        // Compatibility runtimes may send the old message name with status=Cancelled.
-        if (message is not ("Tasker.Task.Cancelled" or "Tasker.Task.Failed" or "Tasker.Task.Succeeded")) return 0;
-        if (string.IsNullOrWhiteSpace(json)) return 0;
-        try
-        {
-            var details = JObject.Parse(json);
-            var status = details["status"]?.ToString();
-            if (message != "Tasker.Task.Cancelled" && status != "MaaStatus_Cancelled"
-                && (!int.TryParse(status, out var code) || code != (int)MFATask.CancelledStatus)) return 0;
-            return long.TryParse(details["task_id"]?.ToString(), out var id) && id > 0 && !IsQueueHoldCallback(details) ? id : 0;
-        }
-        catch (JsonException) { return 0; }
-    }
-
     public void HandleCallBack(object? sender, MaaCallbackEventArgs args)
     {
-        // Record this before dispatching the callback: job.Wait can return immediately afterwards.
-        var cancelled = CancelledTaskId(args.Message, args.Details);
-        if (cancelled > 0) Interlocked.Exchange(ref _lastCancelledTaskId, cancelled);
         if (OperatingSystem.IsAndroid())
         {
             // MaaFramework invokes callbacks synchronously while some native action
@@ -3367,19 +3348,9 @@ public class MaaProcessor
             new UniversalEnumConverter<Win32ScreencapMethods>());
     }
 
-    private Win32InputMethod ConfigureWin32MouseInputTypes()
-    {
-        return InstanceConfiguration.GetValue(ConfigurationKeys.Win32ControlMouseType,
-            Win32InputMethod.SendMessage, Win32InputMethod.None,
-            new UniversalEnumConverter<Win32InputMethod>());
-    }
+    private Win32InputMethod ConfigureWin32MouseInputTypes() => Win32InputCompatibility.Read(InstanceConfiguration, keyboard: false);
 
-    private Win32InputMethod ConfigureWin32KeyboardInputTypes()
-    {
-        return InstanceConfiguration.GetValue(ConfigurationKeys.Win32ControlKeyboardType,
-            Win32InputMethod.SendMessage, Win32InputMethod.None,
-            new UniversalEnumConverter<Win32InputMethod>());
-    }
+    private Win32InputMethod ConfigureWin32KeyboardInputTypes() => Win32InputCompatibility.Read(InstanceConfiguration, keyboard: true);
     private bool FirstTask = true;
     public const string NEW_SEPARATOR = "<|||>";
     public const string OLD_SEPARATOR = ":";
@@ -4521,8 +4492,6 @@ public class MaaProcessor
         }
     }
 
-    private long _lastCancelledTaskId;
-
     async private Task<MaaJobStatus> TryRunTasksAsync(MaaTasker? maa, string? task, string? param, CancellationToken token)
     {
         if (maa == null || task == null) return MaaJobStatus.Invalid;
@@ -4531,16 +4500,14 @@ public class MaaProcessor
         // real task. Later boundaries are already protected by the previous hold.
         if (ShouldUseQueueHold(maa) && _queueHold.Outstanding == null)
             _queueHold.Replace(PostQueueHold(maa, param));
-        Interlocked.Exchange(ref _lastCancelledTaskId, 0);
         var job = maa.AppendTask(task, param ?? "{}");
         // 先投真任务、再投它的占位、最后放行上一个占位：内核在任务之间看到的队列始终不空。
         // 真任务没投进去时保留上一个占位，由下一个真任务或队列收尾放行。
         if (job.Id != 0)
             _queueHold.Replace(ShouldUseQueueHold(maa) ? PostQueueHold(maa, param) : null);
         TelemetryService.SetActiveTaskId(InstanceId, job.Id);
-        var status = await TaskManager.RunTaskAsync(() => job.Wait(), token, (ex) => throw ex,
+        return await TaskManager.RunTaskAsync(() => job.Wait(), token, (ex) => throw ex,
             name: "队列任务", catchException: true, shouldLog: false);
-        return job.Id > 0 && Interlocked.Read(ref _lastCancelledTaskId) == job.Id ? MFATask.CancelledStatus : status;
     }
 
     #region 队列占位任务

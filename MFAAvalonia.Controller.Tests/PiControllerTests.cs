@@ -52,28 +52,35 @@ public class PiControllerTests
         Assert.DoesNotContain("/run/test", JsonConvert.SerializeObject(linux));
     }
 
-    [Theory]
-    [InlineData("Tasker.Task.Cancelled", "{}", 0)]
-    [InlineData("Tasker.Task.Cancelled", "{task_id:23}", 23)]
-    [InlineData("Tasker.Task.Succeeded", "{task_id:23,status:6000}", 23)]
-    [InlineData("Tasker.Task.Failed", "{task_id:23,status:'MaaStatus_Cancelled'}", 23)]
-    [InlineData("Tasker.Task.Failed", "{task_id:23,status:4000}", 0)]
-    [InlineData("Node.Action.Cancelled", "{task_id:23}", 0)]
-    [InlineData("Tasker.Task.Cancelled", "{task_id:'bad'}", 0)]
-    public void CancellationIsScopedToTaskId(string message, string details, long expected)
-        => Assert.Equal(expected, MaaProcessor.CancelledTaskId(message, details));
-
     [Fact]
     public async System.Threading.Tasks.Task CancelledJobStopsEvenWhenFailuresWouldContinue()
     {
         var task = new MFAAvalonia.Helper.ValueType.MFATask
         {
-            MaaAction = () => System.Threading.Tasks.Task.FromResult((MaaJobStatus)6000),
+            MaaAction = () => System.Threading.Tasks.Task.FromResult(MaaJobStatus.Cancelled),
             ContinueOnError = true
         };
-        var result = await task.Run(default);
+        var result = await task.Run(TestContext.Current.CancellationToken);
         Assert.Equal(MFAAvalonia.Helper.ValueType.MFATask.MFATaskStatus.STOPPED, result.Status);
         Assert.False(result.ContinueQueue);
+    }
+
+    [Theory]
+    [InlineData("PostThreadMessage")]
+    [InlineData(16L)]
+    public void RemovedWin32InputMapsToPostMessage(object value)
+    {
+        Assert.Equal(Win32InputMethod.PostMessage, Win32InputCompatibility.Parse(value, keyboard: false));
+        Assert.Equal(Win32InputMethod.PostMessage, Win32InputCompatibility.Parse(value, keyboard: true));
+    }
+
+    [Theory]
+    [InlineData("AnchoredTouch")]
+    [InlineData(1024L)]
+    public void AnchoredTouchIsMouseOnly(object value)
+    {
+        Assert.Equal(Win32InputMethod.AnchoredTouch, Win32InputCompatibility.Parse(value, keyboard: false));
+        Assert.Null(Win32InputCompatibility.Parse(value, keyboard: true));
     }
 
     [Fact]
