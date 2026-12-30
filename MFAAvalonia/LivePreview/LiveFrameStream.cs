@@ -55,10 +55,20 @@ public sealed class LiveFrameStream : IDisposable
     // A clipboard owner may read pixels long after the next frame or disconnect.
     internal static Bitmap Snapshot(Bitmap source)
     {
-        using var stream = new System.IO.MemoryStream();
-        source.Save(stream, new PngBitmapEncoderOptions());
-        stream.Position = 0;
-        return new Bitmap(stream);
+        // The live surface is reused between frames. Copy its pixels on the UI thread
+        // so encoding can run later without touching a changing or disposed bitmap.
+        var snapshot = new WriteableBitmap(source.PixelSize, source.Dpi, PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            using var buffer = snapshot.Lock();
+            source.CopyPixels(buffer);
+            return snapshot;
+        }
+        catch
+        {
+            snapshot.Dispose();
+            throw;
+        }
     }
 
     internal static bool IsValidSize(int width, int height) =>

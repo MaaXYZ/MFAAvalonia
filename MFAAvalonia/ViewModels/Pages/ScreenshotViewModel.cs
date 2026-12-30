@@ -1,4 +1,5 @@
 ﻿using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -7,8 +8,10 @@ using MFAAvalonia.Extensions;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Helper.ValueType;
+using MFAAvalonia.LivePreview;
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using Bitmap = Avalonia.Media.Imaging.Bitmap;
 
 namespace MFAAvalonia.ViewModels.Pages;
@@ -96,9 +99,9 @@ public partial class ScreenshotViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void SaveScreenshot()
+    private async Task SaveScreenshot()
     {
-        if (ScreenshotImage == null)
+        if (ScreenshotImage is not { } image)
         {
             ToastHelper.Warn(LangKeys.Warning.ToLocalization(), LangKeys.ScreenshotEmpty.ToLocalization());
             return;
@@ -122,10 +125,14 @@ public partial class ScreenshotViewModel : ViewModelBase
             return;
         }
 
-        if (storageProvider.SaveFilePickerAsync(options).Result is { } result && result.TryGetLocalPath() is { } path)
+        using var snapshot = LiveFrameStream.Snapshot(image);
+        var result = await storageProvider.SaveFilePickerAsync(options);
+        if (result?.TryGetLocalPath() is not { } path) return;
+
+        await Task.Run(() =>
         {
             using var stream = File.Create(path);
-            ScreenshotImage.Save(stream, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
-        }
+            snapshot.Save(stream, new PngBitmapEncoderOptions());
+        });
     }
 }

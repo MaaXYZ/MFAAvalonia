@@ -243,8 +243,11 @@ public partial class MonitorItemViewModel : ViewModelBase
         var result = await storageProvider.SaveFilePickerAsync(options);
         if (result?.TryGetLocalPath() is not { } path) return;
 
-        using var stream = File.Create(path);
-        snapshot.Save(stream, new PngBitmapEncoderOptions());
+        await Task.Run(() =>
+        {
+            using var stream = File.Create(path);
+            snapshot.Save(stream, new PngBitmapEncoderOptions());
+        });
     }
 
     [RelayCommand]
