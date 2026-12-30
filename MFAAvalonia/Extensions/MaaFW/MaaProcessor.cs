@@ -1762,17 +1762,21 @@ public class MaaProcessor
         }
     }
 
-    private static MaaResource CreateResource(IEnumerable<string> paths, Action<MaaResource>? configure = null)
+    private static MaaResource CreateResource(IEnumerable<string> paths)
     {
         var resource = new MaaResource();
         try
         {
+            // MaaFramework picks the inference backend while loading a bundle, and an option set
+            // afterwards only applies to the next load. The GPU setting has to come first.
+            var performance = Instances.PerformanceUserControlModel;
+            performance.ChangeGpuOption(resource, performance.GpuOption);
+
             // Loading in MaaResource(paths)'s constructor can throw after allocating a native
             // resource. Keep the reference first, including when GPU configuration fails.
             foreach (var path in paths)
                 resource.AppendBundle(path).Wait().ThrowIfNot(MaaJobStatus.Succeeded,
                     MaaJobStatusException.MaaResourceMessage, path);
-            configure?.Invoke(resource);
             return resource;
         }
         catch
@@ -1884,8 +1888,7 @@ public class MaaProcessor
             await TaskManager.RunTaskAsync(() =>
             {
                 token.ThrowIfCancellationRequested();
-                maaResource = CreateResource(resources, resource =>
-                    Instances.PerformanceUserControlModel.ChangeGpuOption(resource, Instances.PerformanceUserControlModel.GpuOption));
+                maaResource = CreateResource(resources);
             }, token: token, name: "资源检测", catchException: true, shouldLog: false, handleError: exception =>
             {
                 HandleInitializationError(exception, LangKeys.LoadResourcesFailed.ToLocalization(), LangKeys.LoadResourcesFailedDetail.ToLocalization());
