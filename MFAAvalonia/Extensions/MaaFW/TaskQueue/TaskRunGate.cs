@@ -9,8 +9,12 @@ namespace MFAAvalonia.Extensions.MaaFW;
 /// </summary>
 public sealed class TaskRunGate
 {
+    public delegate void RunHandoff(Action callback);
+
     private readonly object _completionLock = new();
-    private Action? _afterRun;
+    private Action<RunHandoff>? _afterRun;
+    private bool _handoffPending;
+    private int _handoffThreadId;
     private long _ownerRunId;
     private long _nextRunId;
 
@@ -22,8 +26,13 @@ public sealed class TaskRunGate
     /// <summary>尝试占用；成功时 runId 为新分配的运行号。</summary>
     public bool TryBegin(out long runId)
     {
-        runId = NextRunId();
-        return Interlocked.CompareExchange(ref _ownerRunId, runId, 0) == 0;
+        lock (_completionLock)
+        {
+            runId = NextRunId();
+            if (_handoffPending && _handoffThreadId != Environment.CurrentManagedThreadId)
+                return false;
+            return Interlocked.CompareExchange(ref _ownerRunId, runId, 0) == 0;
+        }
     }
 
     public bool IsCurrent(long runId)
@@ -34,15 +43,28 @@ public sealed class TaskRunGate
     /// <summary>仅当 runId 仍是持有者时释放。</summary>
     public bool TryEnd(long runId)
     {
-        Action? afterRun;
+        Action<RunHandoff>? afterRun;
         lock (_completionLock)
         {
             if (runId == 0 || Interlocked.CompareExchange(ref _ownerRunId, 0, runId) != runId)
                 return false;
             afterRun = _afterRun;
             _afterRun = null;
+            _handoffPending = afterRun != null;
         }
-        afterRun?.Invoke();
+        try
+        {
+            afterRun?.Invoke(InvokeHandoff);
+        }
+        catch
+        {
+            lock (_completionLock)
+            {
+                _handoffPending = false;
+                _handoffThreadId = 0;
+            }
+            throw;
+        }
         return true;
     }
 
@@ -53,8 +75,46 @@ public sealed class TaskRunGate
         {
             if (!IsCurrent(runId))
                 return false;
+            _afterRun += runHandoff => runHandoff(callback);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Registers a callback that may be dispatched asynchronously. Until it is invoked,
+    /// other threads cannot claim the gate; the callback may claim it during the handoff.
+    /// </summary>
+    public bool TryAfterRunDeferred(long runId, Action<RunHandoff> callback)
+    {
+        lock (_completionLock)
+        {
+            if (!IsCurrent(runId))
+                return false;
             _afterRun += callback;
             return true;
+        }
+    }
+
+    private void InvokeHandoff(Action callback)
+    {
+        lock (_completionLock)
+        {
+            if (!_handoffPending || _handoffThreadId != 0)
+                return;
+            _handoffThreadId = Environment.CurrentManagedThreadId;
+        }
+
+        try
+        {
+            callback();
+        }
+        finally
+        {
+            lock (_completionLock)
+            {
+                _handoffThreadId = 0;
+                _handoffPending = false;
+            }
         }
     }
 

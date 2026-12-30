@@ -4740,7 +4740,7 @@ public class MaaProcessor
                 ViewModel.ToggleEnable = false;
         });
 
-        if (!finished && runId != 0)
+        if ((!finished || holdTimeout) && runId != 0)
             _ = ReportSlowStopAsync(runId);
 
         try
@@ -4782,15 +4782,33 @@ public class MaaProcessor
 
             if (action is { } callback && runId != 0)
             {
-                action = () => _taskRunGate.TryAfterRun(runId, () => DispatcherHelper.PostOnMainThread(() =>
+                void InvokeAfterRun()
                 {
-                    if (!_isClosed && !IsTaskRunActive)
+                    DispatcherHelper.PostOnMainThread(() =>
                     {
-                        if (ViewModel != null)
-                            ViewModel.IsRunning = TaskQueue.Count > 0;
-                        callback();
-                    }
-                }));
+                        if (!_isClosed && !IsTaskRunActive)
+                        {
+                            if (ViewModel != null)
+                                ViewModel.IsRunning = TaskQueue.Count > 0;
+                            callback();
+                        }
+                    });
+                }
+
+                action = () =>
+                {
+                    if (!_taskRunGate.TryAfterRunDeferred(runId, runHandoff =>
+                            DispatcherHelper.PostOnMainThread(() => runHandoff(() =>
+                            {
+                                if (!_isClosed && !IsTaskRunActive)
+                                {
+                                    if (ViewModel != null)
+                                        ViewModel.IsRunning = TaskQueue.Count > 0;
+                                    callback();
+                                }
+                            }))))
+                        InvokeAfterRun();
+                };
             }
             HandleStopResult(status, stopResult, onlyStart, queueCompleted, action, isUpdateRelated, runSummary);
             DispatcherHelper.PostOnMainThread(() => Instances.RootViewModel.Idle = true);

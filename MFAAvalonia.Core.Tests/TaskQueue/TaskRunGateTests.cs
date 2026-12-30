@@ -104,5 +104,22 @@ namespace MFAAvalonia.Core.Tests
 
             Assert.Single(results, won => won);
         }
+        [Fact]
+        public void DeferredRestartOwnsGateUntilCallbackHandoffRuns()
+        {
+            var gate = new TaskRunGate();
+            Assert.True(gate.TryBegin(out var first));
+            TaskRunGate.RunHandoff? handoff = null;
+            Assert.True(gate.TryAfterRunDeferred(first, callback => { handoff = callback; }));
+            Assert.True(gate.TryEnd(first));
+
+            Assert.False(gate.TryBegin(out _));
+            long next = 0;
+            handoff!(() => { Assert.True(gate.TryBegin(out next)); });
+            Assert.True(gate.IsCurrent(next));
+            Assert.False(gate.TryBegin(out _));
+            Assert.True(gate.TryEnd(next));
+        }
+
     }
 }
