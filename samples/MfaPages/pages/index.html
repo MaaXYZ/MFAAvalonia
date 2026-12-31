@@ -2,22 +2,66 @@
 <meta charset="utf-8">
 <link rel="stylesheet" href="demo.css">
 <main>
-  <small>MFA / 01</small>
+  <small id="version">MFA / 01</small>
   <h1 data-i18n="demo.overview">数据概览</h1>
   <section>
     <p data-i18n="demo.notice">操作当前实例。启动、停止和截图需要确认。</p>
     <fieldset disabled>
+      <div class="row">
+        <select id="tabs" aria-label="侧栏页面" data-i18n-aria-label="demo.tabs"></select>
+        <button id="openTab" disabled data-i18n="demo.openTab">切换页面</button>
+      </div>
       <button id="refresh" data-i18n="demo.refresh">刷新状态和任务</button>
       <pre id="status"></pre>
+      <details>
+        <summary data-i18n="demo.devices">控制器和资源</summary>
+        <div class="row"><select id="controllers" aria-label="Controller"></select><button id="controller" data-i18n="demo.controller">选择控制器</button></div>
+        <div class="row"><select id="resources" aria-label="Resource"></select><button id="resource" data-i18n="demo.resource">切换资源</button></div>
+        <div class="row"><select id="devices" aria-label="Device"></select><button id="device" data-i18n="demo.device">选择设备</button></div>
+        <div class="row">
+          <button id="scan" data-i18n="demo.scan">刷新设备</button>
+          <button id="connect" data-i18n="demo.connect">连接</button>
+          <button id="disconnect" data-i18n="demo.disconnect">断开</button>
+        </div>
+      </details>
       <div class="row">
         <select id="tasks" aria-label="任务" data-i18n-aria-label="demo.taskLabel"></select>
         <button id="run" disabled data-i18n="demo.run">运行所选任务</button>
       </div>
       <div class="row">
+        <button id="check" data-i18n="demo.check" disabled>切换勾选</button>
+        <button id="options" data-i18n="demo.options" disabled>读取参数</button>
+      </div>
+      <div id="fields"></div>
+      <button id="apply" data-i18n="demo.apply" hidden>保存参数</button>
+      <div class="row">
         <button id="start" data-i18n="demo.start">启动已勾选任务</button>
         <button id="stop" data-i18n="demo.stop">停止任务</button>
         <button id="shot" data-i18n="demo.shot">获取控制器截图</button>
       </div>
+      <div class="row">
+        <button id="logs" data-i18n="demo.logs">最近日志</button>
+        <button id="save" data-i18n="demo.save">保存下方输入并通知</button>
+        <button id="load" data-i18n="demo.load">恢复输入</button>
+      </div>
+      <div class="row">
+        <select id="instances" aria-label="实例" data-i18n-aria-label="demo.instances"></select>
+        <button id="switchInstance" data-i18n="demo.switchInstance">切换实例</button>
+        <button id="newInstance" data-i18n="demo.newInstance">新建实例</button>
+        <button id="closeInstance" data-i18n="demo.closeInstance">关闭实例</button>
+      </div>
+      <div class="row">
+        <button id="runtime" data-i18n="demo.runtime">当前运行环境</button>
+        <button id="live" data-i18n="demo.live">实时预览</button>
+        <button id="endLive" data-i18n="demo.endLive">停止预览</button>
+      </div>
+      <div class="row">
+        <button id="recognize" data-i18n="demo.recognize">识别 Demo</button>
+        <button id="pipeline" data-i18n="demo.pipeline">运行 Demo 入口</button>
+        <button id="history" data-i18n="demo.history">历史统计</button>
+        <button id="message" data-i18n="demo.message">发送计数到角标页</button>
+      </div>
+      <pre id="events"></pre>
     </fieldset>
     <output aria-live="polite"></output>
     <img hidden alt="" id="preview">

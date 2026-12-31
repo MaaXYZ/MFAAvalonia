@@ -11,6 +11,12 @@
   function render() {
     document.querySelector('#value').textContent = window.mfa?.i18n.has('demo.clicks') ? mfa.i18n.t('demo.clicks', {n}) : n;
   }
-  window.addEventListener('mfa:ready', () => { render(); mfa.i18n.onChange(render); });
-  document.querySelector('button').onclick = () => { n++; render(); };
+  window.addEventListener('mfa:ready', () => {
+    render();
+    mfa.i18n.onChange(render);
+    mfa.on('tabs.message', ({from, data}) => {
+      if (from === 'page:Overview' && data?.increment === 1) document.querySelector('button').click();
+    });
+  });
+  document.querySelector('button').onclick = () => { n++; render(); window.mfa?.tabs.setBadge(n); };
 </script>

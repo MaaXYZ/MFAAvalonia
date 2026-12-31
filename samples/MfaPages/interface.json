@@ -24,7 +24,35 @@
     {
       "name": "Demo",
       "label": "$demo.task",
-      "entry": "Demo"
+      "entry": "Demo",
+      "option": [
+        "Mode",
+        "Count"
+      ]
     }
-  ]
+  ],
+  "option": {
+    "Mode": {
+      "type": "select",
+      "cases": [
+        {
+          "name": "Standard"
+        },
+        {
+          "name": "Quick"
+        }
+      ]
+    },
+    "Count": {
+      "type": "input",
+      "inputs": [
+        {
+          "name": "count",
+          "default": "1",
+          "pipeline_type": "int",
+          "verify": "^[1-9][0-9]?$"
+        }
+      ]
+    }
+  }
 }

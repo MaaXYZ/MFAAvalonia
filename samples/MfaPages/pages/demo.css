@@ -11,3 +11,8 @@ fieldset button, select { padding:12px; border-radius:10px; margin-top:12px; fon
 button:disabled { opacity:.5; cursor:default; }
 output, pre { display:block; white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0; }
 img { max-width:100%; margin-top:16px; }
+details, #fields > div { display:block; margin-top:14px; }
+summary { cursor:pointer; }
+#fields select { display:block; width:100%; }
+#fields input { border:1px solid currentColor; padding:8px; margin:4px 0; }
+pre { max-height:220px; overflow:auto; }

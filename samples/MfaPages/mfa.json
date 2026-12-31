@@ -12,7 +12,12 @@
         "tint": true
       },
       "source": "./pages/index.html",
-      "permissions": ["task.read", "task.control", "screenshot"],
+      "permissions": ["task.read", "task.control", "screenshot", "navigation",
+        "controller.read", "controller.control", "resource.read", "resource.control",
+        "task.write", "option.read", "option.write", "ui", "storage", "instance.read", "log.read",
+        "instance.control", "tasker.read", "preview", "badge", "messaging", "history.read", "recognition", "pipeline"],
+      "recognition_nodes": ["Demo"],
+      "pipeline_entries": ["Demo"],
       "keep_alive": true
     },
     {
@@ -23,6 +28,7 @@
     },
     {
       "name": "Counter",
+      "permissions": ["badge", "messaging"],
       "label": "$demo.count",
       "icon": "./icons/counter.ico",
       "source": "./pages/counter.html"
