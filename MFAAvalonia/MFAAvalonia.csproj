@@ -18,6 +18,7 @@
         <InternalsVisibleTo Include="MFAAvalonia.OptionDefaults.Tests" />
         <InternalsVisibleTo Include="MFAAvalonia.Controller.Tests" />
         <Folder Include="Assets\Sound\" />
+        <EmbeddedResource Include="Extensions/MfaUI/page.js" LogicalName="MfaUI.page.js" />
         <AvaloniaResource Include="Assets\logo.ico" />
         <AvaloniaResource Include="Assets\Sound\**" />
         <Folder Include="resource\base\pipeline\" />
@@ -45,6 +46,7 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
         <PackageReference Include="Avalonia" Version="$(MfaAvaloniaVersion)" />
         <PackageReference Include="Avalonia.Controls.ColorPicker" Version="$(MfaAvaloniaVersion)" />
         <PackageReference Include="Avalonia.Controls.DataGrid" Version="$(MfaDataGridVersion)" />

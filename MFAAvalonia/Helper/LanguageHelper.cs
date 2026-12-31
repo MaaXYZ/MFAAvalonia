@@ -236,6 +236,16 @@ public static class LanguageHelper
         return null;
     }
 
+    internal static IReadOnlyDictionary<string, string> ProjectMessages(string? fallbackLanguage)
+    {
+        var current = GetLocalizedStrings();
+        if (fallbackLanguage == null || NormalizeLangCode(fallbackLanguage) is not { } fallback ||
+            fallback == _currentLanguage || !Langs.TryGetValue(fallback, out var defaults)) return current;
+        var merged = new Dictionary<string, string>(defaults);
+        foreach (var (key, value) in current) merged[key] = value;
+        return merged;
+    }
+
     private static Dictionary<string, string> GetLocalizedStrings()
     {
         return Langs.TryGetValue(_currentLanguage,

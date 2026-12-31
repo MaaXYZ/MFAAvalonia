@@ -27,11 +27,15 @@ public partial class RootViewContent : UserControl
         InitializeComponent();
     }
 
+    private Extensions.MfaUI.ExtensionMenu? _extensionMenu;
+
     internal void ShowHome()
     {
         HomeHost.Content = App.Services.GetRequiredService<InstanceContainerView>();
+        _extensionMenu ??= new Extensions.MfaUI.ExtensionMenu(Navigation);
         Navigation.IsEnabled = true;
-        StartTutorialIfNeeded();
+        if (Navigation.SelectedItem is not SukiSideMenuItem { PageContent: Extensions.MfaUI.PageHost })
+            StartTutorialIfNeeded();
     }
 
     private void StartTutorialIfNeeded()
@@ -77,10 +81,7 @@ public partial class RootViewContent : UserControl
 
     private void NavigateToHome()
     {
-        var sideMenu = GetSideMenu();
-        var homeItem = sideMenu?.Items.OfType<SukiSideMenuItem>().FirstOrDefault();
-        if (homeItem != null && sideMenu != null)
-            sideMenu.SelectedItem = homeItem;
+        Navigation.SelectedItem = TaskHomeItem;
     }
 
     private void SwitchToDarkTheme(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

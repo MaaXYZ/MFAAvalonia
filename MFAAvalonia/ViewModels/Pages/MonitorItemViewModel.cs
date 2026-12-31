@@ -113,7 +113,7 @@ public partial class MonitorItemViewModel : ViewModelBase
             Instances.InstanceTabBarViewModel.ActiveTab = tab;
             // 导航到主页
             var sideMenu = Instances.TopLevel?.GetVisualDescendants().OfType<SukiSideMenu>().FirstOrDefault();
-            var homeItem = sideMenu?.Items.OfType<SukiSideMenuItem>().FirstOrDefault();
+            var homeItem = sideMenu?.Items.OfType<SukiSideMenuItem>().FirstOrDefault(item => item.Name == "TaskHomeItem");
             if (homeItem != null)
                 sideMenu!.SelectedItem = homeItem;
         }

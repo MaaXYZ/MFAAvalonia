@@ -59,7 +59,7 @@
                         </Style>
                     </suki:SukiSideMenu.Styles>
                     <suki:SukiSideMenu.Items>
-                        <suki:SukiSideMenuItem IsContentMovable="False"
+                        <suki:SukiSideMenuItem x:Name="TaskHomeItem" IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Home}}"
                                                Icon="{fluent:FluentIcon Icon=TasksApp,
                                                                 IconVariant=Regular}">
