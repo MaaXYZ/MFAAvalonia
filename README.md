@@ -51,6 +51,7 @@ MFAAvalonia 本身不包含具体业务资源。通常应将它集成到基于 M
 - 支持将符合条件的本地资源压缩包拖入窗口，经确认后更新；任务运行期间不会执行拖放更新。
 - 支持钉钉、飞书、Telegram、Discord、SMTP、WxPusher、QMsg、OneBot、Server酱和自定义 Webhook 等外部通知方式。
 - 支持可配置的任务面板布局，详见[自定义布局](./docs/zh/自定义布局.md)。
+- 可通过 `mfa.json` 添加侧边栏页面、指定默认主页，并授权本地 HTML 控制任务和获取截图。详见[自定义侧边栏](./docs/zh/自定义侧边栏.md)。
 - 资源可在 PI 中配置 Sentry 遥测；只有资源提供遥测配置且用户未关闭“帮助改进软件”时才会发送诊断信息。
 
 ## 界面预览
@@ -155,6 +156,7 @@ MFAAvalonia.exe [参数]
 - [MaaPracticeBoilerplate](https://github.com/MaaXYZ/MaaPracticeBoilerplate)
 - [Android 资源项目接入](./docs/zh/Android资源项目构建.md)
 - [自定义布局](./docs/zh/自定义布局.md)
+- [自定义侧边栏](./docs/zh/自定义侧边栏.md)
 - [外部通知配置](./docs/zh/外部通知.md)
 
 旧版 `Advanced` 配置已废弃。现有资源应迁移到 Project Interface V2，不应继续依赖旧字段。
