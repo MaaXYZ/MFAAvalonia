@@ -170,7 +170,7 @@ public partial class TimerScheduleConfig : ObservableObject
 
         // 检查是否是连续的天数
         var sortedDays = SelectedDaysOfWeek.OrderBy(d => ((int)d + 6) % 7).ToList(); // 周一为0
-        if (IsConsecutive(sortedDays))
+        if (sortedDays.Count > 1 && IsConsecutive(sortedDays))
         {
             var first = GetShortDayName(sortedDays.First());
             var last = GetShortDayName(sortedDays.Last());
