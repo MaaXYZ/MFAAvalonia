@@ -948,7 +948,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
         await AddInstanceCoreAsync(preset);
     }
 
-    private async Task AddInstanceCoreAsync(MaaInterface.MaaInterfacePreset? preset)
+    internal async Task AddInstanceCoreAsync(MaaInterface.MaaInterfacePreset? preset)
     {
         using var _ = BeginInstanceLogScope("AddInstance");
         var lastTab = Tabs.LastOrDefault();
@@ -1038,7 +1038,7 @@ public partial class InstanceTabBarViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task CloseInstance(InstanceTabViewModel? tab)
+    internal async Task CloseInstance(InstanceTabViewModel? tab)
     {
         if (tab == null) return;
         using var _ = BeginInstanceLogScope("CloseInstance", tab.InstanceId, tab.Name);

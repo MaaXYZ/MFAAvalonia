@@ -1,13 +1,7 @@
 ﻿using System;
-using System.IO;
-using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
-using Avalonia.Media.Imaging;
 using MFAAvalonia.Helper;
-using MFAAvalonia.Helper.ValueType;
-using SukiUI.Controls;
-using SukiUI.MessageBox;
 
 namespace MFAAvalonia.Extensions.MfaUI;
 
@@ -17,7 +11,7 @@ internal sealed class PageBridge(ExtensionPage page, Func<bool> active, Func<str
     public string Token { get; } = Guid.NewGuid().ToString("N");
     private bool _busy;
 
-    public async Task<string?> ReceiveAsync(string? body)
+    public async Task<string?> ReceiveAsync(string? body, Action<Action>? afterReply = null)
     {
         if (body is not { Length: > 0 and <= 8192 }) return null;
         try
@@ -40,7 +34,15 @@ internal sealed class PageBridge(ExtensionPage page, Func<bool> active, Func<str
                 {
                     var name = message.TryGetProperty("name", out var value) ? value.GetString() : null;
                     result = await execute(method, name);
+                    // A tab switch can destroy the calling WebView. Acknowledge it before navigating.
+                    if (result is Action navigate)
+                    {
+                        afterReply?.Invoke(navigate);
+                        result = afterReply != null;
+                    }
                 }
+                catch (PageError ex) { error = ex.Message; }
+                catch (JsonException) { error = "invalid_arguments"; }
                 catch (Exception ex)
                 {
                     LoggerHelper.Warning($"MFA Pages {page.Name} {method}: {ex.Message}");
@@ -59,72 +61,4 @@ internal sealed class PageBridge(ExtensionPage page, Func<bool> active, Func<str
     }
 }
 
-internal sealed class PageActions(ExtensionPage page, Func<bool> active)
-{
-    public async Task<object> ExecuteAsync(string method, string? name)
-    {
-        var tab = Instances.InstanceTabBarViewModel.ActiveTab;
-        var vm = tab?.TaskQueueViewModel ?? throw new InvalidOperationException("No active instance");
-        var processor = vm.Processor;
-        bool Current() => active() && Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel == vm;
-        var tasks = vm.TaskItemViewModels.Where(t => !t.IsResourceOptionItem && t.InterfaceItem != null);
-        if (method == "status") return new
-        {
-            instance = tab.Name, resource = vm.CurrentResource, controller = vm.GetCurrentControllerName(),
-            connected = processor.IsMainControllerConnected(), running = vm.IsRunning || processor.IsTaskRunActive
-        };
-        if (method == "task.list") return tasks.Select(t => new
-        {
-            name = t.InterfaceItem!.Name, label = t.Name, enabled = t.IsChecked, supported = t.IsTaskSupported
-        }).ToArray();
-
-        DragItemViewModel? selected = null;
-        if (method == "task.run")
-        {
-            if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Missing task name");
-            selected = tasks.Single(t => t.InterfaceItem!.Name == name);
-            if (!selected.IsTaskSupported) return false;
-        }
-        var chinese = LanguageHelper.CurrentLanguage.StartsWith("zh");
-        var action = method switch
-        {
-            "task.run" => (chinese ? "运行任务：" : "Run task: ") + selected!.Name,
-            "task.start" => chinese ? "启动已勾选的任务队列" : "Start checked tasks",
-            "task.stop" => chinese ? "停止当前任务" : "Stop current tasks",
-            "screenshot" => chinese ? "将当前控制器截图发送给此页面（页面可能联网）" : "Share the controller screenshot with this page (it may access the network)",
-            _ => throw new InvalidOperationException(method)
-        };
-        var answer = await SukiMessageBox.ShowDialog(new SukiMessageBoxHost
-        {
-            Content = $"{page.Name} · {tab.Name}\n{action}",
-            ActionButtonsPreset = SukiMessageBoxButtons.YesNo,
-            IconPreset = SukiMessageBoxIcons.Warning
-        }, new SukiMessageBoxOptions { Title = chinese ? "允许页面执行此操作？" : "Allow this page action?" });
-        if (answer is not SukiMessageBoxResult.Yes || !Current()) return false;
-        switch (method)
-        {
-            case "task.run":
-                if (!vm.TaskItemViewModels.Contains(selected!) || !selected!.IsTaskSupported || selected.InterfaceItem?.Name != name) return false;
-                return vm.StartTaskCore(false, selected);
-            case "task.start":
-                return vm.StartTaskCore(true);
-            case "task.stop":
-                if (!vm.IsRunning && !processor.IsTaskRunActive) return false;
-                vm.StopTask();
-                return true;
-            case "screenshot":
-                if (!processor.IsMainControllerConnected()) return false;
-                var data = await Task.Run(() =>
-                {
-                    using var bitmap = processor.GetBitmapImage(false);
-                    if (bitmap == null) return null;
-                    using var stream = new MemoryStream();
-                    bitmap.Save(stream, new PngBitmapEncoderOptions());
-                    return "data:image/png;base64," + Convert.ToBase64String(stream.GetBuffer(), 0, (int)stream.Length);
-                });
-                if (!Current() || data == null) return false;
-                return data;
-            default: throw new InvalidOperationException(method);
-        }
-    }
-}
+internal sealed class PageError(string code) : Exception(code);

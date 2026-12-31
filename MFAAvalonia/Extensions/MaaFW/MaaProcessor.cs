@@ -40,7 +40,7 @@ namespace MFAAvalonia.Extensions.MaaFW;
 #pragma warning  disable CS4014 // 由于此调用不会等待，因此在此调用完成之前将会继续执行当前方法.
 #pragma warning  disable CS1998 // 此异步方法缺少 "await" 运算符，将以同步方式运行。
 #pragma warning disable CA1416 //  可在 'linux', 'macOS/OSX', 'windows' 上访问此调用站点。
-public class MaaProcessor
+public partial class MaaProcessor
 {
     #region 属性
 
@@ -3660,8 +3660,8 @@ public class MaaProcessor
         TryStart(dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState, reconnect: false);
     }
 
-    internal bool StartFromQueue(bool resume, DragItemViewModel? selected = null) =>
-        TryStart(selected == null ? null : [selected], onlyStart: false, checkUpdate: false,
+    internal bool StartFromQueue(bool resume, List<DragItemViewModel>? selected = null) =>
+        TryStart(selected, onlyStart: false, checkUpdate: false,
             ignoreCheckedState: selected != null, reconnect: false, resume: resume);
 
     private bool TryStart(List<DragItemViewModel>? tasks, bool onlyStart, bool checkUpdate, bool ignoreCheckedState, bool reconnect, bool resume = true)
@@ -4713,6 +4713,17 @@ public class MaaProcessor
         lock (_commandThreadLock)
         {
             var runId = _taskRunGate.ActiveRunId;
+            if (runId != 0 && runId == _pageRun)
+            {
+                if (_pageSession != null)
+                {
+                    lock (_mainTaskerInitLock)
+                        _pageStop ??= _pageSession.StopAsync();
+                }
+                if (action != null) _taskRunGate.TryAfterRunDeferred(runId, handoff =>
+                    DispatcherHelper.PostOnMainThread(() => handoff(action)));
+                return;
+            }
             EnqueueCommand(() => StopInternal(runId, status, finished, onlyStart, queueCompleted, action, runSummary));
         }
     }

@@ -71,14 +71,14 @@
                                 </ContentControl>
                             </suki:SukiSideMenuItem.PageContent>
                         </suki:SukiSideMenuItem>
-                        <suki:SukiSideMenuItem IsContentMovable="False"
+                        <suki:SukiSideMenuItem x:Name="MonitorItem" IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Monitor}}"
                                                PageContent="{extensions:ServiceProvider ServiceType={x:Type pages:MonitorView}, DeferView=True}">
                             <suki:SukiSideMenuItem.Icon>
                                 <PathIcon Data="{StaticResource AppsGeometry}" Width="16" Height="16" />
                             </suki:SukiSideMenuItem.Icon>
                         </suki:SukiSideMenuItem>
-                        <suki:SukiSideMenuItem IsContentMovable="False"
+                        <suki:SukiSideMenuItem x:Name="ScreenshotPageItem" IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.ScreenshotPage}}"
                                                Icon="{fluent:FluentIcon Icon=Screenshot,
                                                                IconVariant=Regular}"
@@ -146,7 +146,7 @@
                     </suki:SukiSideMenu.FooterActionsContent>
 
                     <suki:SukiSideMenu.FooterMenuItems>
-                        <suki:SukiSideMenuItem IsContentMovable="False"
+                        <suki:SukiSideMenuItem x:Name="SettingsItem" IsContentMovable="False"
                                                Header="{markup:I18n {x:Static helper:LangKeys.Settings}}"
                                                Icon="{fluent:FluentIcon Icon=Settings,
                                                                    IconVariant=Regular}"

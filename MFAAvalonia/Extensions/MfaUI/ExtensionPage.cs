@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace MFAAvalonia.Extensions.MfaUI;
@@ -23,13 +24,51 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
     public bool IsHome { get; init; }
     public IReadOnlySet<string> Permissions { get; init; } = new HashSet<string>();
 
-    public bool Allows(string method) => Type == "webview" && !IsRemote && method switch
+    public IReadOnlySet<string> RecognitionNodes { get; init; } = new HashSet<string>();
+    public IReadOnlySet<string> PipelineEntries { get; init; } = new HashSet<string>();
+
+    private static HashSet<string> Names(JToken? value) => value is JArray names
+        ? names.OfType<JValue>().Where(n => n.Type == JTokenType.String).Select(n => n.ToString())
+            .Where(n => n.Length is > 0 and <= 256 && !n.Any(char.IsControl)).ToHashSet(StringComparer.Ordinal) : [];
+
+    internal bool CanInvoke(string method, string? name) => name != null && Allows(method) && method switch
     {
-        "task.list" or "status" => Permissions.Contains("task.read"),
-        "task.start" or "task.stop" or "task.run" => Permissions.Contains("task.control"),
-        "screenshot" => Permissions.Contains("screenshot"),
+        "recognition.run" => RecognitionNodes.Contains(name),
+        "pipeline.run" => PipelineEntries.Contains(name),
         _ => false
     };
+
+    // The host and the JS capability probe use the same allow-list. Never dispatch by reflection.
+    internal static readonly IReadOnlyDictionary<string, string[]> Capabilities = new Dictionary<string, string[]>
+    {
+        ["task.read"] = ["status", "task.list", "task.get", "task.progress", "task.current"],
+        ["task.control"] = ["task.start", "task.stop", "task.run", "task.runMany"],
+        ["task.write"] = ["task.check", "task.checkAll", "task.reorder"],
+        ["option.read"] = ["option.schema", "option.get", "option.validate"],
+        ["option.write"] = ["option.setMany", "option.reset"],
+        ["controller.read"] = ["controller.list", "controller.current", "controller.devices", "controller.isConnected"],
+        ["controller.control"] = ["controller.select", "controller.selectDevice", "controller.refresh",
+            "controller.connect", "controller.disconnect", "controller.reconnect"],
+        ["resource.read"] = ["resource.list", "resource.current"],
+        ["resource.control"] = ["resource.select"],
+        ["instance.read"] = ["instance.list", "instance.current"],
+        ["instance.control"] = ["instance.switch", "instance.create", "instance.close"],
+        ["tasker.read"] = ["tasker.current"],
+        ["preview"] = ["preview.start", "preview.stop", "preview.frame"],
+        ["messaging"] = ["tabs.send"],
+        ["badge"] = ["tabs.setBadge"],
+        ["history.read"] = ["history.list", "history.stats"],
+        ["recognition"] = ["recognition.run"],
+        ["pipeline"] = ["pipeline.run"],
+        ["log.read"] = ["log.list"],
+        ["navigation"] = ["tabs.list", "tabs.open", "tabs.current", "tabs.home"],
+        ["screenshot"] = ["screenshot"],
+        ["ui"] = ["ui.toast", "ui.alert", "ui.confirm"],
+        ["storage"] = ["storage.get", "storage.set", "storage.remove"]
+    };
+
+    public bool Allows(string method) => Type == "webview" && !IsRemote && Capabilities.Any(group =>
+        Permissions.Contains(group.Key) && Array.IndexOf(group.Value, method) >= 0);
 
     public static List<ExtensionPage> Load(string root, Action<string> warn)
     {
@@ -70,6 +109,8 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
                         icon, type, source, item.Value<bool>("keep_alive"), fallback)
                     {
                         IsHome = type != "link" && string.Equals(home, name, StringComparison.OrdinalIgnoreCase),
+                        RecognitionNodes = Names(item["recognition_nodes"]),
+                        PipelineEntries = Names(item["pipeline_entries"]),
                         Permissions = item["permissions"] is JArray permissions && !remote && type == "webview"
                             ? new HashSet<string>(permissions.Values<string>()!, StringComparer.Ordinal) : new HashSet<string>()
                     };

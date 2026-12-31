@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Styling;
@@ -23,6 +25,7 @@ internal sealed class ExtensionMenu
     {
         _menu = menu;
         var pages = ExtensionPage.Load(AppPaths.DataRoot, msg => LoggerHelper.Warning($"mfa.json: {msg}"));
+        PageHistory.Enabled = pages.Any(p => p.Allows("history.list"));
         if (pages.Count == 0) return;
         _fallbackLanguage = pages[0].FallbackLanguage;
         _messages = LanguageHelper.ProjectMessages(_fallbackLanguage);
@@ -32,10 +35,21 @@ internal sealed class ExtensionMenu
             var item = new SukiSideMenuItem { IsContentMovable = false };
             // An in-window overlay would be hidden behind the WebView child HWND.
             ToolTip.SetShouldUseOverlayLayer(item, false);
-            ToolTip.SetPlacement(item, PlacementMode.Right);
-            ToolTip.SetHorizontalOffset(item, 4);
+            // The collapsed rail clips the label, but the row still measures at the expanded width.
+            ToolTip.SetPlacement(item, PlacementMode.Custom);
+            ToolTip.SetCustomPopupPlacementCallback(item, placement =>
+            {
+                // AnchorRectangle is already relative to the popup parent, not the menu item.
+                // Keep its vertical center (including title bar and scroll offset) intact.
+                var rect = placement.AnchorRectangle;
+                if (!menu.IsMenuExpanded && item.Icon is Control icon && icon.TranslatePoint(default, item) is { } origin)
+                    placement.AnchorRectangle = rect.WithWidth(origin.X + icon.Bounds.Width + 12);
+                placement.Anchor = PopupAnchor.Right;
+                placement.Gravity = PopupGravity.Right;
+            });
+            ToolTip.SetHorizontalOffset(item, 0);
             ToolTip.SetVerticalOffset(item, 0);
-            if (page.Type != "link") item.PageContent = new PageHost(page, () => menu.SelectedItem == item);
+            if (page.Type != "link") item.PageContent = new PageHost(page, () => menu.SelectedItem == item, this);
             _items.Add(item, page);
             Update(item, page);
             if (page.IsHome)
@@ -51,6 +65,77 @@ internal sealed class ExtensionMenu
         menu.Loaded += (_, _) => Attach();
         menu.Unloaded += (_, _) => Detach();
         if (menu.IsLoaded) Attach();
+    }
+
+    private IEnumerable<(string Id, SukiSideMenuItem Item)> Tabs()
+    {
+        foreach (var item in _menu.Items.OfType<SukiSideMenuItem>().Concat(_menu.FooterMenuItems))
+        {
+            if (!item.IsVisible || !item.IsEnabled) continue;
+            if (_items.TryGetValue(item, out var page))
+            {
+                if (page.Type != "link") yield return ("page:" + page.Name, item);
+                continue;
+            }
+            var id = item.Name switch
+            {
+                "TaskHomeItem" => "tasks",
+                "MonitorItem" => "monitor",
+                "ScreenshotPageItem" => "screenshot",
+                "SettingsItem" => "settings",
+                _ => null
+            };
+            if (id != null) yield return (id, item);
+        }
+    }
+
+    internal object ListTabs() => Tabs().Select(tab => new
+    {
+        id = tab.Id, label = tab.Item.Header?.ToString(), selected = tab.Item == _menu.SelectedItem
+    }).ToArray();
+
+    internal string? CurrentTab => Tabs().FirstOrDefault(t => t.Item == _menu.SelectedItem).Id;
+    internal string? HomeTab => Tabs().FirstOrDefault().Id;
+
+    internal Action? PrepareNavigation(string? id)
+    {
+        var target = Tabs().FirstOrDefault(t => string.Equals(t.Id, id, StringComparison.OrdinalIgnoreCase)).Item;
+        if (target == null) return null;
+        var source = _menu.SelectedItem;
+        return () =>
+        {
+            if (_menu.IsLoaded && _menu.SelectedItem == source && Tabs().Any(t => t.Item == target))
+                _menu.SelectedItem = target;
+        };
+    }
+
+    private readonly Dictionary<string, Queue<object>> _inbox = new();
+    private readonly Dictionary<string, int> _badges = new();
+
+    internal bool Send(ExtensionPage from, string? id, System.Text.Json.JsonElement data)
+    {
+        var target = Tabs().FirstOrDefault(t => t.Id == id).Item;
+        if (target == null || !_items.TryGetValue(target, out var page) || page == from || !page.Allows("tabs.send"))
+            return false;
+        if (!_inbox.TryGetValue(page.Name, out var messages)) _inbox[page.Name] = messages = new();
+        if (messages.Count >= 16) throw new PageError("inbox_full");
+        messages.Enqueue(new { from = "page:" + from.Name, data = data.Clone() });
+        return true;
+    }
+
+    internal void Deliver(ExtensionPage page, Action<object> send)
+    {
+        if (_inbox.Remove(page.Name, out var messages))
+            foreach (var message in messages) send(message);
+    }
+
+    internal bool SetBadge(ExtensionPage page, int count)
+    {
+        if (count < 0) throw new PageError("invalid_arguments");
+        var item = _items.Single(pair => pair.Value == page).Key;
+        _badges[page.Name] = count;
+        UpdateIcon(item, page);
+        return true;
     }
 
     private void Attach()
@@ -108,9 +193,21 @@ internal sealed class ExtensionMenu
     {
         var source = page.Icon.Choose(_menu.ActualThemeVariant == ThemeVariant.Dark, item == _menu.SelectedItem);
         if (source?.StartsWith('$') == true) source = ExtensionPage.Text(_messages, source, "");
-        var cacheKey = (source, source?.Contains("{locale}") == true ? LanguageHelper.CurrentLanguage : null);
+        var count = _badges.GetValueOrDefault(page.Name);
+        var cacheKey = (count, source, source?.Contains("{locale}") == true ? LanguageHelper.CurrentLanguage : null);
         if (item.Icon != null && Equals(item.Tag, cacheKey)) return;
         item.Tag = cacheKey;
-        item.Icon = PageIconFactory.Create(source, page);
+        var icon = PageIconFactory.Create(source, page);
+        if (count == 0) { item.Icon = icon; return; }
+        var badge = new Border
+        {
+            Background = Avalonia.Media.Brushes.Crimson, CornerRadius = new CornerRadius(8),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+            Padding = new Thickness(3, 0), Margin = new Thickness(0, -4, -5, 0),
+            Child = new TextBlock { Text = count > 99 ? "99+" : count.ToString(), FontSize = 10,
+                Foreground = Avalonia.Media.Brushes.White }
+        };
+        item.Icon = new Grid { Width = 24, Height = 24, Children = { icon, badge } };
     }
 }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using MFAAvalonia.Extensions.MfaUI;
+using MFAAvalonia.Extensions.MaaFW;
 using Xunit;
 
 namespace MFAAvalonia.Controller.Tests;
@@ -124,6 +125,38 @@ public sealed class ExtensionPageTests : IDisposable
     }
 
     [Fact]
+    public async Task NavigationRequiresSeparatePermissionAndWaitsForTheReply()
+    {
+        var pages = Load("""
+            {"version":1,"pages":[
+                {"name":"Panel","source":"index.html","permissions":["navigation"]},
+                {"name":"Remote","source":"https://example.org","permissions":["navigation"]},
+                {"name":"Read","source":"read.html","permissions":["task.read"]}
+            ]}
+            """);
+        Assert.False(pages[0].Allows("screenshot"));
+        Assert.False(pages[0].Allows("task.run"));
+        foreach (var method in new[] { "tabs.list", "tabs.open" })
+        {
+            Assert.True(pages[0].Allows(method));
+            Assert.False(pages[1].Allows(method));
+            Assert.False(pages[2].Allows(method));
+        }
+        string? selected = null;
+        Action? afterReply = null;
+        var bridge = new PageBridge(pages[0], () => true, (_, id) =>
+            Task.FromResult<object>((Action)(() => selected = id)));
+        var request = JsonSerializer.Serialize(new { id = 1, token = bridge.Token, method = "tabs.open", name = "tasks" });
+        var reply = await bridge.ReceiveAsync(request, action => afterReply = action);
+        Assert.Null(selected);
+        using var response = JsonDocument.Parse(reply!);
+        Assert.True(response.RootElement.GetProperty("result").GetBoolean());
+        Assert.NotNull(afterReply);
+        afterReply();
+        Assert.Equal("tasks", selected);
+    }
+
+    [Fact]
     public async Task BridgeChecksDocumentPermissionAndVisibilityBeforeReturningData()
     {
         var page = Assert.Single(Load("""
@@ -153,6 +186,103 @@ public sealed class ExtensionPageTests : IDisposable
         active = true;
         using var response = JsonDocument.Parse((await bridge.ReceiveAsync(Request("status")))!);
         Assert.Equal("Demo", response.RootElement.GetProperty("result").GetProperty("instance").GetString());
+    }
+
+    [Fact]
+    public void PageStorageIsScopedAndNeverUsesKeysAsPaths()
+    {
+        var args = JsonSerializer.SerializeToElement(new { key = "../task.json", value = new { count = 7 } });
+        object Read(string page) => PageStorage.Execute(_root, page, "storage.get", args);
+        Assert.True((bool)PageStorage.Execute(_root, "A", "storage.set", args));
+        Assert.Null(Read("B"));
+        Assert.Equal(7, ((JsonElement)Read("a")).GetProperty("count").GetInt32());
+        Assert.False(File.Exists(Path.Combine(_root, "task.json")));
+        var huge = JsonSerializer.SerializeToElement(new { key = "../task.json", value = new string('X', 262144) });
+        Assert.Throws<PageError>(() => PageStorage.Execute(_root, "A", "storage.set", huge));
+        Assert.Equal(7, ((JsonElement)Read("A")).GetProperty("count").GetInt32());
+        Assert.True((bool)PageStorage.Execute(_root, "A", "storage.remove", args));
+        Assert.Null(Read("A"));
+    }
+
+    [Fact]
+    public void OptionValuesRejectInvalidChoicesAndResetToProjectDefaults()
+    {
+        var def = new MaaInterface.MaaInterfaceOption { Type = "switch", Cases = [new() { Name = "No" }, new() { Name = "Yes" }] };
+        var selection = new MaaInterface.MaaInterfaceSelectOption();
+        Assert.Equal("No", PageOptions.Value(def, selection));
+        PageOptions.Set(def, selection, JsonSerializer.SerializeToElement(true));
+        Assert.Equal("Yes", PageOptions.Value(def, selection));
+        Assert.Throws<PageError>(() => PageOptions.Set(def, selection, JsonSerializer.SerializeToElement("unknown")));
+        PageOptions.Set(def, selection, JsonSerializer.SerializeToElement<string?>(null));
+        Assert.Equal("No", PageOptions.Value(def, selection));
+        def.Type = "checkbox";
+        PageOptions.Set(def, selection, JsonSerializer.SerializeToElement(new[] { "Yes" }));
+        Assert.Equal("Yes", Assert.Single(selection.SelectedCases!));
+        Assert.Throws<PageError>(() => PageOptions.Set(def, selection, JsonSerializer.SerializeToElement(new[] { "No", "No" })));
+    }
+
+    [Fact]
+    public void PageInputOnlyExposesDeclaredNonSensitiveFields()
+    {
+        var def = new MaaInterface.MaaInterfaceOption { Type = "input", Inputs = [new() { Name = "count", Default = "1" }] };
+        var selection = new MaaInterface.MaaInterfaceSelectOption { Data = new() { ["stale"] = "hidden" } };
+        PageOptions.Set(def, selection, JsonSerializer.SerializeToElement(3));
+        var fields = Assert.IsType<Dictionary<string, string>>(PageOptions.Value(def, selection));
+        Assert.Equal("3", Assert.Single(fields).Value);
+        def.Inputs[0].Password = true;
+        Assert.Throws<PageError>(() => PageOptions.Value(def, selection));
+        Assert.Throws<PageError>(() => PageOptions.Set(def, selection, JsonSerializer.SerializeToElement(5)));
+        def.Inputs[0].Password = false;
+        def.Inputs[0].InputType = "file";
+        Assert.False(PageOptions.Safe(def));
+    }
+
+    [Fact]
+    public void EachSdkMethodRequiresItsOwnDeclaredCapability()
+    {
+        var page = Assert.Single(Load("""{"version":1,"pages":[{"name":"Local","source":"local.html"}]}"""));
+        var all = ExtensionPage.Capabilities.SelectMany(group => group.Value).ToArray();
+        Assert.Equal(all.Length, all.Distinct().Count());
+        foreach (var (key, methods) in ExtensionPage.Capabilities)
+        {
+            var granted = page with { Permissions = new HashSet<string> { key } };
+            Assert.Equal(methods, all.Where(granted.Allows));
+            Assert.DoesNotContain(all, (granted with { Source = "https://example.org" }).Allows);
+        }
+    }
+
+    [Fact]
+    public void PageNodesNeedLocalPermissionAndExactEntry()
+    {
+        var pages = Load("""
+            {"version":1,"pages":[
+              {"name":"Panel","source":"a.html","permissions":["recognition","pipeline"],"recognition_nodes":["Read"],"pipeline_entries":["Run"]},
+              {"name":"Untrusted","source":"https://example.org","permissions":["pipeline"],"pipeline_entries":["Run"]},
+              {"name":"Missing","source":"b.html","pipeline_entries":["Run"]}]}
+            """);
+        Assert.True(pages[0].CanInvoke("recognition.run", "Read"));
+        Assert.True(pages[0].CanInvoke("pipeline.run", "Run"));
+        Assert.False(pages[0].CanInvoke("pipeline.run", "Read"));
+        Assert.False(pages[0].CanInvoke("pipeline.run", "run"));
+        Assert.False(pages[0].CanInvoke("recognition.run", null));
+        Assert.False(pages[1].CanInvoke("pipeline.run", "Run"));
+        Assert.False(pages[2].CanInvoke("pipeline.run", "Run"));
+    }
+
+    [Fact]
+    public async Task PageHistoryIsBoundedNewestFirstAndCountsOutcomes()
+    {
+        var path = Path.Combine(_root, "history.json");
+        var row = new PageHistory.Entry("Demo", "task", "succeeded", DateTimeOffset.UtcNow, 42);
+        File.WriteAllText(path, JsonSerializer.Serialize(Enumerable.Repeat(row, 500)));
+        PageHistory.Append(path, row with { status = "failed" });
+        PageHistory.Append(path, row with { status = "stopped" });
+        var rows = await PageHistory.Read(path);
+        Assert.Equal(500, rows.Length);
+        Assert.Equal("stopped", rows[0].status);
+        var stats = JsonSerializer.SerializeToElement(PageHistory.Stats(rows));
+        Assert.Equal(498, stats.GetProperty("succeeded").GetInt32());
+        Assert.Equal(21000, stats.GetProperty("durationMs").GetInt32());
     }
 
     [Fact]

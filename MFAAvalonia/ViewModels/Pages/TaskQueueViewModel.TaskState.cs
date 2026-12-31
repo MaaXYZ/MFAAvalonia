@@ -78,6 +78,31 @@ public partial class TaskQueueViewModel
         return true;
     }
 
+    internal MaaInterface? TaskCatalogue => TaskEditing.Interface();
+    internal event Action? OptionsSaved;
+    internal int DefinitionRevision { get; private set; }
+
+    // Commit detached task definitions before updating live rows. Keep row identity, selection
+    // and run state, and never create temporary view models subscribed to language changes.
+    internal bool TryUpdateDefinitions(Dictionary<DragItemViewModel, MaaInterface.MaaInterfaceTask> changes)
+    {
+        if (changes.Count == 0 || IsPublishingTaskState || TaskEditing.IsSwitching() || !IsTaskConfigurationValid
+            || changes.Keys.Any(row => row.IsResourceOptionItem || !TaskItemViewModels.Contains(row))) return false;
+        if (!TryCommitTaskItems(TaskItemViewModels.ToList(), changes: changes)) return false;
+        using (SuppressTaskStateSaving())
+        {
+            foreach (var (row, definition) in changes)
+            {
+                TaskEditing.UpdateRow(row, definition);
+                TaskEditing.RefreshSupport(row);
+            }
+        }
+        DefinitionRevision++;
+        OnPropertyChanged(nameof(DefinitionRevision));
+        OptionsSaved?.Invoke();
+        return true;
+    }
+
     public bool TrySaveTaskItems()
     {
         // 已删除的实例没有可保存的东西。启动时会先删掉构造用的临时实例再切到上次的实例，
@@ -86,7 +111,9 @@ public partial class TaskQueueViewModel
             return true;
         if (!IsTaskConfigurationValid)
             return false;
-        return TryCommitTaskItems(TaskItemViewModels.ToList(), restoreOnFailure: true);
+        if (!TryCommitTaskItems(TaskItemViewModels.ToList(), restoreOnFailure: true)) return false;
+        OptionsSaved?.Invoke();
+        return true;
     }
 
     private void ApplyTaskCheckState(bool isChecked)
@@ -105,7 +132,7 @@ public partial class TaskQueueViewModel
 
     private bool TryCommitTaskItems(List<DragItemViewModel> items, string? deletedName = null,
         bool resetHistory = false, bool setPreset = false, string? presetKey = null,
-        bool restoreOnFailure = false)
+        bool restoreOnFailure = false, Dictionary<DragItemViewModel, MaaInterface.MaaInterfaceTask>? changes = null)
     {
         var configuration = TaskEditing.Configuration();
         if (!configuration.TryReadTaskState(out var saved, out var error))
@@ -119,7 +146,7 @@ public partial class TaskQueueViewModel
         {
             var next = TaskQueueEditPlanner.Build(saved,
                 items.Where(item => !item.IsResourceOptionItem && item.InterfaceItem != null)
-                    .Select(item => item.InterfaceItem!), deletedName, resetHistory, setPreset, presetKey);
+                    .Select(item => changes?.GetValueOrDefault(item) ?? item.InterfaceItem!), deletedName, resetHistory, setPreset, presetKey);
             CaptureOptionState(next, items);
             NormalizeOptionState(next, TaskEditing.Interface());
             if (configuration.TryCommitTaskState(next, out error))

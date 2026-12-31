@@ -225,7 +225,7 @@
         <windows:RootViewModel />
     </Design.DataContext>
     <suki:SukiWindow.Hosts>
-        <suki:SukiToastHost Manager="{x:Static helper:Instances.ToastManager}" />
+        <controls:DesktopToastLayer Manager="{x:Static helper:Instances.ToastManager}" />
         <suki:SukiDialogHost
             Margin="6,44,6,6"
             Manager="{x:Static helper:Instances.DialogManager}"

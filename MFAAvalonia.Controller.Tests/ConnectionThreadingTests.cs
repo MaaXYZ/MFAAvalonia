@@ -63,7 +63,36 @@ public sealed class ConnectionThreadingTests(ControllerTestSession fixture) : IC
         }
     }, TestContext.Current.CancellationToken);
 
-    // Only connection operations are used; the native custom-controller bridge is exercised without a real device.
+    [Fact]
+    public Task PageNodeUsesSyntheticFrameAndReleasesQueueGate() => fixture.Session.Dispatch(async () =>
+    {
+        var id = Guid.NewGuid().ToString("N");
+        var config = new InstanceConfiguration(id, Path.Combine(Path.GetTempPath(), id + ".json"),
+            new MFAConfiguration(id, "unused", new()));
+        var api = DispatchProxy.Create<IMaaCustomController, ConnectionProbeController>();
+        using var controller = new MaaCustomController(api);
+        using var resource = new MaaResource();
+        Assert.True(resource.OverridePipeline("""{"Demo":{"recognition":"DirectHit","action":"DoNothing"}}"""));
+        using var tasker = new MaaTasker(controller, resource, DisposeOptions.None);
+        var processor = new MaaProcessor(id, config);
+        try
+        {
+            processor.SetTasker(tasker);
+            var snapshot = System.Text.Json.JsonSerializer.SerializeToElement(processor.PageTaskerSnapshot());
+            Assert.Equal(id, snapshot.GetProperty("instanceId").GetString());
+            Assert.True(snapshot.GetProperty("connected").GetBoolean());
+            var result = await processor.RunPageNode(tasker, "Demo", true);
+            Assert.True(System.Text.Json.JsonSerializer.SerializeToElement(result).GetProperty("hit").GetBoolean());
+            Assert.False(processor.IsTaskRunActive);
+            Assert.Equal(true, await processor.RunPageNode(tasker, "Demo", false));
+            Assert.False(processor.IsTaskRunActive);
+            await Assert.ThrowsAsync<MFAAvalonia.Extensions.MfaUI.PageError>(() => processor.RunPageNode(tasker, "Missing", true));
+            Assert.False(processor.IsTaskRunActive);
+        }
+        finally { processor.Dispose(); }
+    }, TestContext.Current.CancellationToken);
+
+    // Exercise the native custom-controller bridge without a real device.
     public class ConnectionProbeController : DispatchProxy
     {
         internal int ConnectCalls;
@@ -75,6 +104,9 @@ public sealed class ConnectionThreadingTests(ControllerTestSession fixture) : IC
             switch (method?.Name)
             {
                 case "get_Name": return "Connection probe test";
+                case nameof(IMaaCustomController.Screencap):
+                    return ((IMaaImageBuffer)args![0]!).TrySetEncodedData(Convert.FromBase64String(
+                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
                 case nameof(IMaaCustomController.Connect):
                     Interlocked.Increment(ref ConnectCalls);
                     return true;

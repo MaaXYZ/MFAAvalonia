@@ -149,6 +149,7 @@ public partial class TaskQueueView : UserControl
         UpdateTopToolbarLayout();
     }
 
+    private int _definitionRevision;
     private TaskQueueViewModel? _subscribedViewModel;
     private INotifyCollectionChanged? _subscribedTaskItems;
 
@@ -171,6 +172,7 @@ public partial class TaskQueueView : UserControl
         {
             _subscribedViewModel.PropertyChanged += OnTaskQueueViewModelPropertyChanged;
             _subscribedViewModel.SetOptionRequested += OnSetOptionRequested;
+            RefreshReplacedDefinitions(_subscribedViewModel);
             _subscribedTaskItems = _subscribedViewModel.TaskItemViewModels;
             _subscribedTaskItems.CollectionChanged += OnTaskItemsCollectionChanged;
             RequestSelectionRefresh();
@@ -2296,8 +2298,19 @@ public partial class TaskQueueView : UserControl
 
     #region 实时图像
 
+    // SDK edits may replace option objects while this view is detached and unsubscribed.
+    private void RefreshReplacedDefinitions(TaskQueueViewModel vm)
+    {
+        if (vm.DefinitionRevision == _definitionRevision) return;
+        _definitionRevision = vm.DefinitionRevision;
+        ClearOptionPanelCaches();
+        Dispatcher.UIThread.Post(ReopenActiveTaskPanel, DispatcherPriority.Background);
+    }
+
     private void OnTaskQueueViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(TaskQueueViewModel.DefinitionRevision) && sender is TaskQueueViewModel vm)
+            RefreshReplacedDefinitions(vm);
         if (e.PropertyName == nameof(TaskQueueViewModel.TaskItemViewModels))
         {
             if (_subscribedTaskItems != null)

@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Linq;
+using MFAAvalonia.Controls;
+using SukiUI.Controls;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -16,19 +19,28 @@ namespace MFAAvalonia.Extensions.MfaUI;
 internal sealed class PageHost : ContentControl
 {
     private readonly ExtensionPage _page;
+    private readonly ExtensionMenu? _menu;
     private readonly Func<bool>? _selected;
     private string? _path;
     private IDisposable? _reparenting;
     private PageBridge? _bridge;
+    private PageEvents? _events;
+    private PageActions? _actions;
+    private static readonly Lazy<string?> FrameworkVersion = new(() =>
+    {
+        try { return MaaFramework.Binding.Interop.Native.MaaUtility.MaaVersion(); }
+        catch (Exception) { return null; }
+    });
     private static readonly Lazy<string> Script = new(() =>
     {
         using var reader = new StreamReader(typeof(PageHost).Assembly.GetManifestResourceStream("MfaUI.page.js")!);
         return reader.ReadToEnd();
     });
 
-    public PageHost(ExtensionPage page, Func<bool>? selected = null)
+    public PageHost(ExtensionPage page, Func<bool>? selected = null, ExtensionMenu? menu = null)
     {
         _page = page;
+        _menu = menu;
         _selected = selected;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -38,7 +50,11 @@ internal sealed class PageHost : ContentControl
             _reparenting = null;
             Refresh();
         };
-        Unloaded += (_, _) => { if (!_page.KeepAlive) ClearPage(); };
+        Unloaded += (_, _) =>
+        {
+            if (_page.KeepAlive) StopEvents();
+            else ClearPage();
+        };
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -47,11 +63,33 @@ internal sealed class PageHost : ContentControl
         base.OnDetachedFromVisualTree(e);
     }
 
+    private void StopEvents()
+    {
+        _actions?.StopPreview();
+        if (_events == null) return;
+        _events.Dispose();
+        _events = null;
+        if (_bridge != null && Content is NativeWebView web) SendEvent(web, _bridge, "page.hide", null);
+    }
+
+    private async void SendEvent(NativeWebView web, PageBridge document, string type, object? data)
+    {
+        if (_bridge != document || Content != web) return;
+        if (type != "page.hide" && (!IsLoaded || !IsEffectivelyVisible || _selected?.Invoke() == false)) return;
+        try
+        {
+            await web.InvokeScript($"window.mfa?.event('{document.Token[..12]}', '{type}', {JsonSerializer.Serialize(data)})");
+        }
+        catch (Exception ex) { LoggerHelper.Warning($"MFA Pages {_page.Name}: {ex.Message}"); }
+    }
+
     public void ClearPage()
     {
+        StopEvents();
         _reparenting?.Dispose();
         _reparenting = null;
         _bridge = null;
+        _actions = null;
         _path = null;
         var previous = Content;
         Content = null;
@@ -81,22 +119,36 @@ internal sealed class PageHost : ContentControl
             }
             var uri = new Uri(file);
             var web = CreateWebView();
+            web.AttachedToVisualTree += (_, _) =>
+            {
+                if (TopLevel.GetTopLevel(web) is SukiWindow window)
+                    window.Hosts.OfType<DesktopToastLayer>().FirstOrDefault()?.Track(web);
+            };
             web.NewWindowRequested += (_, e) => e.Handled = true;
             if (!_page.IsRemote && _page.Permissions.Count > 0)
             {
                 web.WebMessageReceived += async (_, e) =>
                 {
                     if (Content != web || _bridge is not { } document) return;
-                    var reply = await document.ReceiveAsync(e.Body);
+                    var body = e.Body;
+                    // Leave the native message callback before opening dialogs or changing tabs.
+                    await System.Threading.Tasks.Task.Yield();
+                    if (_bridge != document) return;
+                    Action? navigate = null;
+                    var reply = await document.ReceiveAsync(body, action => navigate = action);
                     if (reply == null || _bridge != document) return;
-                    try { await web.InvokeScript($"window.mfa?.receive({reply})"); }
+                    try
+                    {
+                        await web.InvokeScript($"window.mfa?.receive({reply})");
+                        if (_bridge == document && IsLoaded && IsEffectivelyVisible) navigate?.Invoke();
+                    }
                     catch (Exception ex) { LoggerHelper.Warning($"MFA Pages {_page.Name}: {ex.Message}"); }
                 };
             }
             web.NavigationStarted += (_, e) =>
             {
                 e.Cancel = !_page.AllowsNavigation(uri, e.Request);
-                if (!e.Cancel && Content == web) _bridge = null;
+                if (!e.Cancel && Content == web) { StopEvents(); _bridge = null; }
             };
             web.NavigationCompleted += (_, e) =>
             {
@@ -107,7 +159,8 @@ internal sealed class PageHost : ContentControl
                 PageBridge? document = null;
                 bool Active() => _bridge == document && Content == web && IsLoaded && IsEffectivelyVisible
                     && (_selected?.Invoke() ?? true);
-                document = new PageBridge(_page, Active, new PageActions(_page, Active).ExecuteAsync);
+                _actions = new PageActions(_page, Active, _menu);
+                document = new PageBridge(_page, Active, _actions.ExecuteAsync);
                 _bridge = document;
                 UpdateWeb(web);
             };
@@ -180,10 +233,16 @@ internal sealed class PageHost : ContentControl
     {
         try
         {
+            if (_bridge is not { } document) return;
             var dark = ActualThemeVariant == ThemeVariant.Dark;
             var state = JsonSerializer.Serialize(new
             {
-                token = _bridge?.Token, permissions = _page.Permissions,
+                token = document.Token, permissions = _page.Permissions.Where(ExtensionPage.Capabilities.ContainsKey),
+                capabilities = ExtensionPage.Capabilities,
+                app = new { version = ViewModels.Windows.RootViewModel.Version, frameworkVersion = FrameworkVersion.Value,
+                    platform = System.Runtime.InteropServices.RuntimeInformation.OSDescription,
+                    architecture = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString() },
+                project = new { name = MaaFW.MaaProcessor.Interface?.Name, version = MaaFW.MaaProcessor.Interface?.Version },
                 locale = LanguageHelper.CurrentLanguage, messages = LanguageHelper.ProjectMessages(_page.FallbackLanguage),
                 theme = new
                 {
@@ -198,6 +257,12 @@ internal sealed class PageHost : ContentControl
                 }
             });
             await web.InvokeScript($"{Script.Value}(JSON.parse({JsonSerializer.Serialize(state)}))");
+            if (_bridge != document || !IsLoaded || _events != null) return;
+            _events = new PageEvents(_page, (type, data) => SendEvent(web, document, type, data), () => _actions?.StopPreview());
+            _events.Start();
+            SendEvent(web, document, "page.show", null);
+            if (_selected?.Invoke() != false && IsEffectivelyVisible)
+                _menu?.Deliver(_page, data => SendEvent(web, document, "tabs.message", data));
         }
         catch (Exception ex) { FailWeb(web, ex.Message); }
     }

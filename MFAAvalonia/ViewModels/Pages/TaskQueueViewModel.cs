@@ -346,11 +346,13 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         });
     }
 
-    private static void CompleteTaskRunCore(DragItemViewModel item, TaskRunState state, string? errorMessage)
+    private void CompleteTaskRunCore(DragItemViewModel item, TaskRunState state, string? errorMessage)
     {
         if (item.RunStartedAt is { } startedAt)
             item.RunElapsed = DateTimeOffset.UtcNow - startedAt;
 
+        if (item.RunStartedAt != null && item.InterfaceItem?.Name is { } taskName)
+            Extensions.MfaUI.PageHistory.Record(Processor.InstanceId, taskName, "task", state.ToString().ToLowerInvariant(), item.RunElapsed);
         item.RunStartedAt = null;
         item.RunCompletedAt = state is TaskRunState.Succeeded or TaskRunState.Failed or TaskRunState.Stopped
             ? DateTimeOffset.UtcNow
@@ -481,7 +483,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     /// </summary>
     public string? GetCurrentControllerName()
     {
-        if (MaaProcessor.Interface == null)
+        if (TaskCatalogue == null)
             return NormalizeControllerName(_savedControllerName) ?? SelectedController?.Name;
 
         return GetSelectedControllerDefinition(CurrentController)?.Name
@@ -747,7 +749,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     public void StartTask() => StartTaskCore(true);
 
-    internal bool StartTaskCore(bool resume, DragItemViewModel? selected = null)
+    internal bool StartTaskCore(bool resume, List<DragItemViewModel>? selected = null)
     {
         using var _ = BeginUiLogScope("StartTask");
         LoggerHelper.UserAction("启动任务", $"{DescribeCurrentSelection()}, {Processor.DescribeAdbConnectionTarget()}, {DescribeSelectedTasks()}",
@@ -815,7 +817,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         foreach (var task in TaskItemViewModels)
         {
             task.HasValidationError = false;
-            var included = selected != null && !task.IsResourceOptionItem ? task == selected : task.IsChecked;
+            var included = selected != null && !task.IsResourceOptionItem ? selected.Contains(task) : task.IsChecked;
             if (!included || !task.IsTaskSupported) continue;
 
             var options = task.IsResourceOptionItem
@@ -898,13 +900,14 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         Processor.Stop(MFATask.MFATaskStatus.STOPPED, action: action);
     }
 
-    private string? ValidateOptionsRecursive(IEnumerable<MaaInterface.MaaInterfaceSelectOption> options)
+    internal string? ValidateOptionsRecursive(IEnumerable<MaaInterface.MaaInterfaceSelectOption> options)
     {
-        if (MaaProcessor.Interface?.Option == null) return null;
+        var catalogue = TaskCatalogue;
+        if (catalogue?.Option == null) return null;
         var controllerName = GetCurrentControllerName();
-        OptionSelection.ValidateActive(MaaProcessor.Interface.Option, options, out var error,
+        OptionSelection.ValidateActive(catalogue.Option, options, out var error,
             definition => MaaInterfaceActivationHelper.IsOptionApplicable(
-                MaaProcessor.Interface, definition, controllerName, CurrentResource),
+                catalogue, definition, controllerName, CurrentResource),
             (definition, selection) =>
             {
                 if (!definition.IsInput) return null;
@@ -2775,7 +2778,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     public MaaInterface.MaaResourceController? GetSelectedControllerDefinition(MaaControllerTypes controllerType)
     {
         return MaaInterfaceActivationHelper.ResolveControllerDefinition(
-            MaaProcessor.Interface?.Controller?.Where(IsControllerSupportedOnCurrentSystem), controllerType, _savedControllerName);
+            TaskCatalogue?.Controller?.Where(IsControllerSupportedOnCurrentSystem), controllerType, _savedControllerName);
     }
 
     private void HandleControllerSettings(MaaControllerTypes controllerType)

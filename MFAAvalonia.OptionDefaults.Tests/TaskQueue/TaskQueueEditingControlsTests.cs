@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions.MaaFW;
+using MFAAvalonia.Extensions.MfaUI;
+using System.Text.Json;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.ViewModels.Pages;
 using System;
@@ -270,6 +272,57 @@ public partial class OptionControlsTests
         fixture.Configuration.SetValue(ConfigurationKeys.TaskItems, new List<MaaInterface.MaaInterfaceTask>());
         Assert.False(prepared.Matches(fixture.Configuration, fixture.Catalogue));
     }
+
+    [Fact]
+    public Task PageQueueEditsKeepRowIdentityAndRejectAmbiguousTaskNames() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var fixture = new TaskEditFixture();
+        var vm = fixture.ViewModel;
+        var original = vm.TaskItemViewModels[0];
+        original.IsDefinitionAvailable = true;
+        var id = PageTasks.Id(original);
+        Assert.True(PageTasks.Check(vm, original, false));
+        Assert.Same(original, PageTasks.Find(vm, id));
+        Assert.False(original.IsChecked);
+        Assert.True(fixture.OpenConfiguration().TryReadTaskState(out var saved, out _));
+        Assert.False(Assert.Single(saved.Tasks).Check);
+        var second = TaskEditFixture.CreateRow(new() { Name = "A", Entry = "EntryA" });
+        using (vm.SuppressTaskStateSaving()) vm.TaskItemViewModels.Add(second);
+        Assert.Throws<PageError>(() => PageTasks.Find(vm, "A"));
+        var order = JsonSerializer.SerializeToElement(new[] { PageTasks.Id(second), id });
+        var rows = PageTasks.ResolveMany(vm, order);
+        Assert.Same(second, rows[0]);
+        Assert.Same(original, vm.TaskItemViewModels[0]);
+        Assert.Throws<PageError>(() => PageTasks.ResolveMany(vm, JsonSerializer.SerializeToElement(new[] { id, id })));
+        Assert.True(PageTasks.Reorder(vm, rows));
+        Assert.Same(second, vm.TaskItemViewModels[0]);
+    });
+
+    [Fact]
+    public Task PageBatchValidatesBeforeSavingAndKeepsOriginalOnFailure() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var fixture = new TaskEditFixture();
+        var vm = fixture.ViewModel;
+        var row = vm.TaskItemViewModels[0];
+        fixture.Catalogue.Option!["count"] = new()
+        {
+            Type = "input", Inputs = [new() { Name = "value", Default = "1", Verify = "^[1-9]$" }]
+        };
+        row.InterfaceItem!.Option = [new() { Name = "mode", SelectedCase = "B" }, new() { Name = "count" }];
+        var original = File.ReadAllText(fixture.Path);
+        object Set(int count) => PageOptions.Execute(vm, row, "option.setMany",
+            JsonSerializer.SerializeToElement(new { values = new { mode = "A", count } }));
+        Assert.Equal("validation_failed", Assert.Throws<PageError>(() => Set(20)).Message);
+        Assert.Equal(original, File.ReadAllText(fixture.Path));
+        Assert.Equal("B", row.InterfaceItem.Option[0].SelectedCase);
+        Assert.True((bool)Set(3));
+        Assert.Equal(1, vm.DefinitionRevision);
+        Assert.Equal("3", row.InterfaceItem.Option[1].Data!["value"]);
+        Assert.True(fixture.OpenConfiguration().TryReadTaskState(out var saved, out _));
+        Assert.Equal("3", Assert.Single(saved.Tasks).Option![1].Data!["value"]);
+    });
 
     private sealed class TaskEditFixture : IDisposable
     {
