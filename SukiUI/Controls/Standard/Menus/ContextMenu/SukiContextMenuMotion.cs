@@ -27,6 +27,9 @@ namespace SukiUI.ControlsAnimation
             {
                 if (popup.Child is ContextMenu or ToolTip && e.NewValue is Control target)
                 {
+                    // ToolTip.Open has already applied an explicit preference (e.g. over a native WebView).
+                    if (popup.Child is ToolTip && target.IsSet(ToolTip.ShouldUseOverlayLayerProperty))
+                        return;
                     bool useOverlay = TopLevel.GetTopLevel(target) is not PopupRoot;
                     popup.SetCurrentValue(Popup.ShouldUseOverlayLayerProperty, useOverlay);
                 }

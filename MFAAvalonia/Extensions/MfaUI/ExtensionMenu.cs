@@ -30,6 +30,11 @@ internal sealed class ExtensionMenu
         foreach (var page in pages)
         {
             var item = new SukiSideMenuItem { IsContentMovable = false };
+            // An in-window overlay would be hidden behind the WebView child HWND.
+            ToolTip.SetShouldUseOverlayLayer(item, false);
+            ToolTip.SetPlacement(item, PlacementMode.Right);
+            ToolTip.SetHorizontalOffset(item, 4);
+            ToolTip.SetVerticalOffset(item, 0);
             if (page.Type != "link") item.PageContent = new PageHost(page);
             _items.Add(item, page);
             Update(item, page);
