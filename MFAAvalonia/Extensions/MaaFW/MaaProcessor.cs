@@ -3660,8 +3660,9 @@ public class MaaProcessor
         TryStart(dragItemViewModels, onlyStart, checkUpdate, ignoreCheckedState, reconnect: false);
     }
 
-    internal void StartFromQueue(bool resume) =>
-        TryStart(null, onlyStart: false, checkUpdate: false, ignoreCheckedState: false, reconnect: false, resume: resume);
+    internal bool StartFromQueue(bool resume, DragItemViewModel? selected = null) =>
+        TryStart(selected == null ? null : [selected], onlyStart: false, checkUpdate: false,
+            ignoreCheckedState: selected != null, reconnect: false, resume: resume);
 
     private bool TryStart(List<DragItemViewModel>? tasks, bool onlyStart, bool checkUpdate, bool ignoreCheckedState, bool reconnect, bool resume = true)
     {

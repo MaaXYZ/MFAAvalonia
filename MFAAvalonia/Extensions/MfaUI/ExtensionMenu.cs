@@ -35,7 +35,7 @@ internal sealed class ExtensionMenu
             ToolTip.SetPlacement(item, PlacementMode.Right);
             ToolTip.SetHorizontalOffset(item, 4);
             ToolTip.SetVerticalOffset(item, 0);
-            if (page.Type != "link") item.PageContent = new PageHost(page);
+            if (page.Type != "link") item.PageContent = new PageHost(page, () => menu.SelectedItem == item);
             _items.Add(item, page);
             Update(item, page);
             if (page.IsHome)

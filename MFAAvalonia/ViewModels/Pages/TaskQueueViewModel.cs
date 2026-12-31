@@ -747,7 +747,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
 
     public void StartTask() => StartTaskCore(true);
 
-    private void StartTaskCore(bool resume)
+    internal bool StartTaskCore(bool resume, DragItemViewModel? selected = null)
     {
         using var _ = BeginUiLogScope("StartTask");
         LoggerHelper.UserAction("启动任务", $"{DescribeCurrentSelection()}, {Processor.DescribeAdbConnectionTarget()}, {DescribeSelectedTasks()}",
@@ -757,7 +757,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         {
             ToastHelper.Warn(LangKeys.ConfirmExitTitle.ToLocalization());
             LoggerHelper.Warning(LangKeys.ConfirmExitTitle.ToLocalization());
-            return;
+            return false;
         }
 
         if (CurrentController == MaaControllerTypes.None)
@@ -765,7 +765,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             const string reason = "该项目没有可用于当前平台和 MaaFramework 版本的控制器。";
             ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), reason);
             LogStartBlocked(reason);
-            return;
+            return false;
         }
 
         if (CurrentResources.Count == 0 || string.IsNullOrWhiteSpace(CurrentResource)
@@ -773,7 +773,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         {
             ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), LangKeys.ResourceNotSelected.ToLocalization());
             LogStartBlocked("启动任务被拒绝：未选择有效资源");
-            return;
+            return false;
         }
 
         var beforeTask = Processor.InstanceConfiguration.GetValue(ConfigurationKeys.BeforeTask, "None");
@@ -788,7 +788,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             {
                 ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), LangKeys.DeviceNotSelected.ToLocalization());
                 LogStartBlocked("启动任务被拒绝：未选择连接目标");
-                return;
+                return false;
             }
 
             if (CurrentController == MaaControllerTypes.Adb
@@ -797,7 +797,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             {
                 ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), LangKeys.AdbAddressEmpty.ToLocalization());
                 LogStartBlocked("启动任务被拒绝：ADB 序列号为空");
-                return;
+                return false;
             }
         }
 
@@ -806,7 +806,7 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         {
             ToastHelper.Warn(LangKeys.CannotStart.ToLocalization(), LangKeys.PlayCoverAddressEmpty.ToLocalization());
             LogStartBlocked("启动任务被拒绝：PlayCover 地址为空");
-            return;
+            return false;
         }
 
         // 验证所有已勾选任务的 input 选项
@@ -815,7 +815,8 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         foreach (var task in TaskItemViewModels)
         {
             task.HasValidationError = false;
-            if (!task.IsChecked || !task.IsTaskSupported) continue;
+            var included = selected != null && !task.IsResourceOptionItem ? task == selected : task.IsChecked;
+            if (!included || !task.IsTaskSupported) continue;
 
             var options = task.IsResourceOptionItem
                 ? task.ResourceItem?.SelectOptions
@@ -864,17 +865,17 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
         if (failedTasks.Count > 0)
         {
             ToastHelper.Warn(LangKeys.Tip.ToLocalization(), string.Join("\n", failedTasks));
-            if (hasSharedValidationError)
+            if (hasSharedValidationError || selected != null)
             {
                 LogStartBlocked($"启动任务被拒绝：任务参数校验失败 [{string.Join("; ", failedTasks)}]");
-                return;
+                return false;
             }
         }
 
         if (PlatformControllerFactory.CanInitializeWithoutDevice && Processor.MaaTasker?.Controller == null)
             LoggerHelper.Info("平台控制器尚未初始化，将在任务启动时自动创建。");
 
-        Processor.StartFromQueue(resume);
+        return Processor.StartFromQueue(resume, selected);
     }
 
     private bool HasApplicablePreTask()

@@ -21,6 +21,16 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
     string Type, string Source, bool KeepAlive, string? FallbackLanguage)
 {
     public bool IsHome { get; init; }
+    public IReadOnlySet<string> Permissions { get; init; } = new HashSet<string>();
+
+    public bool Allows(string method) => Type == "webview" && !IsRemote && method switch
+    {
+        "task.list" or "status" => Permissions.Contains("task.read"),
+        "task.start" or "task.stop" or "task.run" => Permissions.Contains("task.control"),
+        "screenshot" => Permissions.Contains("screenshot"),
+        _ => false
+    };
+
     public static List<ExtensionPage> Load(string root, Action<string> warn)
     {
         var result = new List<ExtensionPage>();
@@ -59,7 +69,9 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
                     var page = new ExtensionPage(name, item.Value<string>("label"), item.Value<string>("description"),
                         icon, type, source, item.Value<bool>("keep_alive"), fallback)
                     {
-                        IsHome = type != "link" && string.Equals(home, name, StringComparison.OrdinalIgnoreCase)
+                        IsHome = type != "link" && string.Equals(home, name, StringComparison.OrdinalIgnoreCase),
+                        Permissions = item["permissions"] is JArray permissions && !remote && type == "webview"
+                            ? new HashSet<string>(permissions.Values<string>()!, StringComparer.Ordinal) : new HashSet<string>()
                     };
                     if (!names.Add(name)) throw new InvalidDataException($"Duplicate name: {name}");
                     result.Add(page);

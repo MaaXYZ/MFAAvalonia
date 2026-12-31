@@ -16,18 +16,20 @@ namespace MFAAvalonia.Extensions.MfaUI;
 internal sealed class PageHost : ContentControl
 {
     private readonly ExtensionPage _page;
+    private readonly Func<bool>? _selected;
     private string? _path;
     private IDisposable? _reparenting;
-    private bool _ready;
+    private PageBridge? _bridge;
     private static readonly Lazy<string> Script = new(() =>
     {
         using var reader = new StreamReader(typeof(PageHost).Assembly.GetManifestResourceStream("MfaUI.page.js")!);
         return reader.ReadToEnd();
     });
 
-    public PageHost(ExtensionPage page)
+    public PageHost(ExtensionPage page, Func<bool>? selected = null)
     {
         _page = page;
+        _selected = selected;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         Loaded += (_, _) =>
@@ -49,7 +51,7 @@ internal sealed class PageHost : ContentControl
     {
         _reparenting?.Dispose();
         _reparenting = null;
-        _ready = false;
+        _bridge = null;
         _path = null;
         var previous = Content;
         Content = null;
@@ -64,7 +66,7 @@ internal sealed class PageHost : ContentControl
             var file = _page.IsRemote ? _page.Source : _page.ResolveFile(AppPaths.DataRoot, _page.Source, LanguageHelper.CurrentLanguage);
             if (_path == file)
             {
-                if (_ready && Content is NativeWebView current) UpdateWeb(current);
+                if (_bridge != null && Content is NativeWebView current) UpdateWeb(current);
                 return;
             }
             ClearPage();
@@ -80,10 +82,21 @@ internal sealed class PageHost : ContentControl
             var uri = new Uri(file);
             var web = CreateWebView();
             web.NewWindowRequested += (_, e) => e.Handled = true;
+            if (!_page.IsRemote && _page.Permissions.Count > 0)
+            {
+                web.WebMessageReceived += async (_, e) =>
+                {
+                    if (Content != web || _bridge is not { } document) return;
+                    var reply = await document.ReceiveAsync(e.Body);
+                    if (reply == null || _bridge != document) return;
+                    try { await web.InvokeScript($"window.mfa?.receive({reply})"); }
+                    catch (Exception ex) { LoggerHelper.Warning($"MFA Pages {_page.Name}: {ex.Message}"); }
+                };
+            }
             web.NavigationStarted += (_, e) =>
             {
                 e.Cancel = !_page.AllowsNavigation(uri, e.Request);
-                if (!e.Cancel && Content == web) _ready = false;
+                if (!e.Cancel && Content == web) _bridge = null;
             };
             web.NavigationCompleted += (_, e) =>
             {
@@ -91,7 +104,11 @@ internal sealed class PageHost : ContentControl
                 if (!e.IsSuccess) { FailWeb(web, "WebView: " + _page.Source); return; }
                 // Remote sites never receive the project dictionary or the local page SDK.
                 if (_page.IsRemote) return;
-                _ready = true;
+                PageBridge? document = null;
+                bool Active() => _bridge == document && Content == web && IsLoaded && IsEffectivelyVisible
+                    && (_selected?.Invoke() ?? true);
+                document = new PageBridge(_page, Active, new PageActions(_page, Active).ExecuteAsync);
+                _bridge = document;
                 UpdateWeb(web);
             };
             web.ProcessTerminated += (_, e) => FailWeb(web, e.Reason.ToString());
@@ -166,6 +183,7 @@ internal sealed class PageHost : ContentControl
             var dark = ActualThemeVariant == ThemeVariant.Dark;
             var state = JsonSerializer.Serialize(new
             {
+                token = _bridge?.Token, permissions = _page.Permissions,
                 locale = LanguageHelper.CurrentLanguage, messages = LanguageHelper.ProjectMessages(_page.FallbackLanguage),
                 theme = new
                 {

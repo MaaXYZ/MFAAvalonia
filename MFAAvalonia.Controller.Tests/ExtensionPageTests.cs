@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
 using MFAAvalonia.Extensions.MfaUI;
 using Xunit;
 
@@ -95,6 +97,62 @@ public sealed class ExtensionPageTests : IDisposable
             """);
         Assert.False(pages[0].IsHome);
         Assert.Equal(expected, pages[1].IsHome);
+    }
+
+    [Fact]
+    public void OnlyLocalHtmlReceivesExplicitCapabilities()
+    {
+        var pages = Load("""
+            {"version":1,"pages":[
+                {"name":"Read","source":"read.html","permissions":["task.read","unknown"]},
+                {"name":"Control","source":"control.html","permissions":["task.control","screenshot"]},
+                {"name":"Default","source":"index.html"},
+                {"name":"Remote","source":"https://example.org","permissions":["task.control"]},
+                {"name":"Guide","source":"guide.md","permissions":["task.read"]}
+            ]}
+            """);
+        Assert.True(pages[0].Allows("status"));
+        Assert.True(pages[0].Allows("task.list"));
+        Assert.False(pages[0].Allows("unknown"));
+        Assert.False(pages[1].Allows("task.list"));
+        foreach (var method in new[] { "task.start", "task.stop", "task.run", "screenshot" })
+        {
+            Assert.False(pages[0].Allows(method));
+            Assert.True(pages[1].Allows(method));
+        }
+        Assert.All(pages.Skip(2), p => Assert.Empty(p.Permissions));
+    }
+
+    [Fact]
+    public async Task BridgeChecksDocumentPermissionAndVisibilityBeforeReturningData()
+    {
+        var page = Assert.Single(Load("""
+            {"version":1,"pages":[{"name":"Test","source":"index.html","permissions":["task.read"]}]}
+            """));
+        var active = true;
+        var calls = 0;
+        var pending = new TaskCompletionSource<object>();
+        var bridge = new PageBridge(page, () => active, (method, _) =>
+        {
+            calls++;
+            return pending.Task;
+        });
+        string Request(string method) => JsonSerializer.Serialize(new { id = 1, token = bridge.Token, method });
+        Assert.Null(await bridge.ReceiveAsync(Request("status").Replace(bridge.Token, "previous")));
+        Assert.Contains("permission_denied", await bridge.ReceiveAsync(Request("task.start")));
+        Assert.Equal(0, calls);
+        var first = bridge.ReceiveAsync(Request("status"));
+        Assert.Contains("busy", await bridge.ReceiveAsync(Request("status")));
+        active = false;
+        pending.SetResult(new { instance = "Demo" });
+        var reply = await first;
+        Assert.Contains("inactive_page", reply);
+        Assert.DoesNotContain("Demo", reply);
+        Assert.Contains("inactive_page", await bridge.ReceiveAsync(Request("status")));
+        Assert.Equal(1, calls);
+        active = true;
+        using var response = JsonDocument.Parse((await bridge.ReceiveAsync(Request("status")))!);
+        Assert.Equal("Demo", response.RootElement.GetProperty("result").GetProperty("instance").GetString());
     }
 
     [Fact]
