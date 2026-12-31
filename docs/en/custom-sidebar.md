@@ -29,7 +29,7 @@ No device is needed to check the UI. Type in **Overview**, visit **Test guide**,
       "description": "$demo.hint",
       "icon": { "source": "./icons/chart.svg", "tint": true },
       "source": "./pages/index.html",
-      "permissions": ["task.read", "task.control", "screenshot"],
+      "permissions": ["task.read", "task.control", "screenshot", "navigation"],
       "keep_alive": true
     },
     {
@@ -97,7 +97,7 @@ The native WebView requires WebView2 on Windows. Local documents load from `file
 
 ## Current instance API
 
-Only the selected, visible local HTML page can call these methods. Declare `permissions` per page; none are granted by default. The example grants all three permissions for testing. Request only what your page needs. Remote URLs and Markdown cannot use the API.
+Only the selected, visible local HTML page can call these methods. Declare `permissions` per page; none are granted by default. The example grants four permissions for testing. Request only what your page needs. Remote URLs and Markdown cannot use the API.
 
 | Permission | Method (returns a Promise) | Result |
 | --- | --- | --- |
@@ -107,6 +107,10 @@ Only the selected, visible local HTML page can call these methods. Declare `perm
 | `task.control` | `mfa.task.run(name)` | Run one supported task by exact, unique name, even if unchecked. Arbitrary Pipeline entries are not accepted. |
 | `task.control` | `mfa.task.stop()` | Request a stop for the current instance. |
 | `screenshot` | `mfa.screenshot()` | A PNG data URL for `img.src`, or `false` if cancelled or unavailable. Requires a connected controller. |
+| `navigation` | `mfa.tabs.list()` | Available sidebar pages as an array of `{ id, label, selected }`. |
+| `navigation` | `mfa.tabs.open(id)` | `true` if the request was accepted; `false` if the target is unavailable. |
+
+Use `await mfa.tabs.open('tasks')` to return to the task page or `await mfa.tabs.open('page:Guide')` to open a custom page. Built-in IDs are `tasks`, `monitor`, `screenshot` and `settings`. Custom IDs use `page:` followed by the manifest `name`. Use IDs from `list()`, not translated labels. Hidden, disabled and external `link` entries are excluded. Navigation does not switch instances or grant task or screenshot access. Leaving a page without `keep_alive` releases it.
 
 ```js
 window.addEventListener('mfa:ready', () => {
@@ -120,6 +124,100 @@ window.addEventListener('mfa:ready', () => {
 });
 ```
 
-MFA asks for confirmation before every task control action or screenshot. Switching instances during confirmation does not redirect an action to the new instance. Task controls return `true` when submitted, not when completed, and `false` on cancellation or failed startup checks. Await calls sequentially and handle errors such as `permission_denied`, `inactive_page`, `busy` and `operation_failed`. A timeout does not stop a task. See [demo.js](../../samples/MfaPages/pages/demo.js) for working button handlers.
+MFA asks for confirmation before every task control action or screenshot. Switching instances during confirmation does not redirect an action to the new instance. Task controls return `true` when submitted, not when completed, and `false` on cancellation or failed startup checks. The SDK queues calls sequentially. Handle errors such as `permission_denied`, `inactive_page`, `busy` and `operation_failed`. A timeout does not stop a task. See [demo.js](../../samples/MfaPages/pages/demo.js) for working button handlers.
 
 **Use trusted resource packages only.** Local scripts can read project translations and may access the network. Navigation restrictions are not a network sandbox. Do not load untrusted scripts in a privileged page.
+
+## SDK 1.1: custom dashboards
+
+Include the [TypeScript declarations](../../sdk/mfa.d.ts) in `tsconfig.json` or reference a local copy with `/// <reference path="./mfa.d.ts" />`. No extra script is needed. The manifest version remains `1`. `mfa.sdk.version` identifies the SDK. `mfa.sdk.supports(method)` checks availability, not authorization. `mfa.permissions.list()` and `.has(permission)` report known permissions declared by this page. `mfa.app.info()` and `mfa.app.project()` return host and project metadata synchronously.
+
+| Permission | Methods (omit the `mfa.` prefix here) |
+| --- | --- |
+| `task.read` | `task.get(id)`, `task.current()`, `task.progress()`, `task.status()` |
+| `task.control` | `task.runMany(ids)` runs in the supplied order without changing stored order or checkboxes |
+| `task.write` | `task.check(id, enabled)`, `task.checkAll(enabled)`, `task.reorder(ids)` requires a full permutation |
+| `option.read` | `option.schema(id)`, `option.list(id)`, `option.get(id, key)`, `option.validate(id)` |
+| `option.write` | `option.set(id, key, value)`, `option.setMany(id, values)`, `option.reset(id, key)` |
+| `controller.read` | `controller.list()`, `controller.current()`, `controller.status()`, `controller.devices()` |
+| `controller.control` | `controller.select(name)`, `controller.selectDevice(id)`, `controller.refresh()`, `controller.connect()`, `controller.reconnect()`, `controller.disconnect()` |
+| `resource.read` / `resource.control` | `resource.list()`, `resource.current()` / `resource.select(name)` |
+| `instance.read` / `instance.control` | `instance.list()`, `instance.current()` / `instance.switch(id)` for open instances |
+| `navigation` | `tabs.current()` returns an ID; `tabs.home()` opens the default home |
+| `log.read` | `log.list()` returns up to 100 recent runtime entries, not log files |
+| `ui` | `ui.toast({message, title?, type?, duration?})` (milliseconds), `ui.alert({message})`, `ui.confirm({message})` |
+| `storage` | `storage.get(key, options?)`, `storage.set(key, value, options?)`, `storage.remove(key, options?)` |
+
+Identify tasks by unique PI name or by row ID from `task.list()`. Refresh IDs after a queue reload, instance switch or device discovery. `controller.screenshot()` aliases `screenshot()` and requires the same separate permission. Device, resource, instance, task and option mutations require native confirmation. `ui.confirm()` does not grant permission. Cancellation returns `false`; rejected calls expose `error.code`. Refresh state when returning to a page or switching instances.
+
+Options support applicable top-level select, switch, checkbox and plain input definitions. Pass a case name, an array of case names or a field/value object. A single input accepts a scalar; Yes/No switches also accept booleans. `null` resets to the project default. Batch updates validate before committing. Password, file, directory, hotkey and nested options are excluded.
+
+`options.scope` can be `page` (default, private), `instance` (shared within an instance) or `project` (shared across the project). Each scope holds up to 256 KiB. Requests including the JSON envelope are limited to 8192 characters. Storage is plaintext; do not save secrets. Logs and device labels may include local system information.
+
+Try this from a button in the standalone sample with `task.read`, `option.write` and `ui`:
+
+```js
+window.addEventListener('mfa:ready', () => {
+  const unsubscribe = mfa.on('task.progress', ({ completed, total }) => {
+    console.log(`${completed}/${total}`);
+  });
+  document.querySelector('#apply').onclick = async () => {
+    try {
+      const task = await mfa.task.get('Demo');
+      if (await mfa.option.setMany(task.id, { Mode: 'Quick', Count: 3 })) {
+        await mfa.ui.toast({ type: 'success', message: 'Saved' });
+      }
+    } catch (error) { console.warn(error.code); }
+  };
+});
+```
+
+`mfa.on(event, callback)` returns an unsubscribe function. Alternatively use `mfa.off(event, callback)`. Data events require the corresponding read permission and are not replayed after a page was hidden. `option.changed` invalidates cached values; re-read the options. `queue.completed` means the queue became idle, not that every task succeeded.
+
+- `page.show`, `page.hide`, `app.languageChanged`, `app.themeChanged`
+- `instance.changed`, `controller.changed`, `controller.connected`, `controller.disconnected`, `resource.changed`
+- `queue.started`, `queue.completed`, `task.changed`, `task.progress`, `task.started`, `task.completed`, `task.failed`, `task.stopped`
+- `option.changed`, `log.appended`
+
+## SDK 1.2: runtime, monitoring and page communication
+
+After `mfa:ready`, query the active instance with the following methods. They require `instance.read`, `tasker.read`, `controller.read` and `controller.read`, respectively. They return snapshots without connecting to a device or exposing native handles. `tasker.current()` returns `null` when there is no main Tasker, even if a controller is selected. `tasker.running` describes native execution; use `task.progress()` for queue state.
+
+```js
+const instance = await mfa.instance.current();
+const tasker = await mfa.tasker.current();
+const controller = await mfa.controller.current();
+const connected = await mfa.controller.isConnected();
+```
+
+| Permission | Methods and behavior (omit `mfa.`) |
+| --- | --- |
+| `instance.control` | `instance.create()` copies the last instance configuration like the native UI. `instance.switch(id)` activates a tab. `instance.close(id)` refuses the last or a running instance. All require confirmation. |
+| `log.read` | `log.list()` returns the latest 100 entries; subscribe to new entries with `on('log.appended', fn)`. |
+| `preview` | `preview.start(500)` requests continuous screen sharing. The interval is in milliseconds, minimum 250. The `preview.frame` event carries a PNG data URL. Call `preview.stop()` to stop. Hiding the page, switching instances or disconnecting revokes sharing. Restarting requires confirmation. `preview.stopped` reports polling errors. |
+| `badge` | `tabs.setBadge(3)` updates this page’s badge. Zero clears it; values above 99 display as `99+`. |
+| `messaging` | `tabs.send('page:Counter', {increment: 1})` sends JSON to another local HTML page. Both pages need permission. The recipient receives `tabs.message` with `{from, data}` when next shown. Each inbox holds up to 16 messages in memory. Success means queued, not processed. Switching tabs also requires `navigation`. |
+| `history.read` | `history.list()` returns the latest 500 task and Pipeline runs, newest first. `history.stats()` returns `total/succeeded/failed/stopped/durationMs` for this window. Recording starts when a local page declares this permission. History is stored by project and instance, excluding inputs, logs and screenshots. |
+
+```js
+mfa.on('preview.frame', url => { document.querySelector('img').src = url; });
+mfa.on('tabs.message', ({from, data}) => {
+  if (from === 'page:Overview' && data?.increment === 1) console.log('Received');
+});
+```
+
+### Recognition nodes and Pipeline entries
+
+Declare both permissions and exact, case-sensitive names on the local page in `mfa.json`. Do not load untrusted scripts in a privileged page.
+
+```json
+{
+  "name": "Panel", "source": "./pages/panel.html",
+  "permissions": ["recognition", "pipeline"],
+  "recognition_nodes": ["ReadScore"], "pipeline_entries": ["Collect"]
+}
+```
+
+- `await mfa.recognition.run('ReadScore')` uses a fresh device screenshot and the resource node’s recognition settings without executing its action or successors. The result is `{name, algorithm, hit, box, detail}`. `box` is `[x,y,width,height]`; oversized raw details return `null`.
+- `await mfa.pipeline.run('Collect')` runs the full flow including successors. Pages cannot supply Pipeline overrides. `true` means submitted, not completed. Use `task.stop()` with `task.control` to stop it.
+- Both require a connected, idle instance and confirmation on each call. Cancellation returns `false`; unlisted names fail with `node_not_allowed`. The Debug sample uses `Demo` with `DirectHit` and `DoNothing` and does not click the device.

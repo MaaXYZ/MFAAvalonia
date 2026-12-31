@@ -51,7 +51,7 @@ MFAAvalonia does not include application-specific resources. It is normally inte
 - Accepts compatible local resource archives through drag and drop, then asks for confirmation before updating. Drag-and-drop updates are disabled while tasks are running.
 - Supports DingTalk, Lark, Telegram, Discord, SMTP, WxPusher, QMsg, OneBot, ServerChan, and custom webhook notifications.
 - Supports resource-configurable task dashboard layouts. See [Custom Layout](./docs/en/custom-layout.md).
-- Use `mfa.json` to add sidebar pages, choose a home page, and grant local HTML pages access to task controls and screenshots. See [Custom Sidebar Pages](./docs/en/custom-sidebar.md).
+- Use `mfa.json` to add sidebar pages, choose a home page, and grant local HTML pages access to instances, devices, tasks, options, live previews, run history, and allowlisted recognition nodes and Pipeline entries through the MFA Pages SDK. See [Custom Sidebar Pages](./docs/en/custom-sidebar.md).
 - Resources can configure Sentry telemetry through PI. Diagnostic data is sent only when the resource provides telemetry settings and the user has not disabled "Help improve software."
 
 ## Preview
