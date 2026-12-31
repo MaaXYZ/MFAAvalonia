@@ -1,0 +1,13 @@
+body { background:var(--mfa-background); color:var(--mfa-foreground); font:16px system-ui; }
+main { max-width:660px; margin:6% auto; padding:0 6%; }
+small { color:var(--mfa-primary); letter-spacing:.12em; }
+section, input, button { border:0; border-radius:16px; padding:24px; color:inherit; background:var(--mfa-card-background); }
+input, button { font:inherit; margin-top:16px; width:100%; box-sizing:border-box; }
+button { cursor:pointer; background:var(--mfa-primary); color:white; }
+fieldset { border:0; padding:0; margin:0; min-width:0; }
+.row { display:flex; flex-wrap:wrap; gap:10px; }
+.row > * { flex:1 1 130px; min-width:0; }
+fieldset button, select { padding:12px; border-radius:10px; margin-top:12px; font:inherit; }
+button:disabled { opacity:.5; cursor:default; }
+output, pre { display:block; white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0; }
+img { max-width:100%; margin-top:16px; }

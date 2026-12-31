@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="demo.css">
+<main>
+  <small>MFA / 02</small>
+  <h1 data-i18n="demo.count">计数器</h1>
+  <section><h2 id="value">0</h2><button>+ 1</button></section>
+</main>
+<script>
+  let n = 0;
+  function render() {
+    document.querySelector('#value').textContent = window.mfa?.i18n.has('demo.clicks') ? mfa.i18n.t('demo.clicks', {n}) : n;
+  }
+  window.addEventListener('mfa:ready', () => { render(); mfa.i18n.onChange(render); });
+  document.querySelector('button').onclick = () => { n++; render(); };
+</script>

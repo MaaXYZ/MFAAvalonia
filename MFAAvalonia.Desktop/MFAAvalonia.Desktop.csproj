@@ -35,6 +35,11 @@
         <DebugSymbols>false</DebugSymbols>
     </PropertyGroup>
 
+    <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+        <Content Include="../samples/MfaPages/**" Link="MfaPages/%(RecursiveDir)%(Filename)%(Extension)"
+                 CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    </ItemGroup>
+
     <!-- Keep large dependencies used after startup in IL to limit package growth. -->
     <ItemGroup Condition="'$(PublishReadyToRun)' == 'true'">
         <PublishReadyToRunExclude Include="Microsoft.CodeAnalysis.dll;Microsoft.CodeAnalysis.CSharp.dll;BouncyCastle.Cryptography.dll;MimeKit.dll;MailKit.dll;SoundFlow.dll;SharpCompress.dll" />

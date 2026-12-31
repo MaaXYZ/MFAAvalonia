@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "home": "Overview",
+  "fallback_language": "en-US",
+  "pages": [
+    {
+      "name": "Overview",
+      "label": "$demo.overview",
+      "description": "$demo.hint",
+      "icon": {
+        "source": "./icons/chart.svg",
+        "tint": true
+      },
+      "source": "./pages/index.html",
+      "permissions": ["task.read", "task.control", "screenshot"],
+      "keep_alive": true
+    },
+    {
+      "name": "Guide",
+      "label": "$demo.guide",
+      "icon": "./icons/book.png",
+      "source": "./pages/{locale}.md"
+    },
+    {
+      "name": "Counter",
+      "label": "$demo.count",
+      "icon": "./icons/counter.ico",
+      "source": "./pages/counter.html"
+    },
+    {
+      "name": "Project",
+      "label": "$demo.project",
+      "icon": "fluent:Globe",
+      "source": "https://github.com/MaaXYZ/MFAAvalonia"
+    }
+  ]
+}

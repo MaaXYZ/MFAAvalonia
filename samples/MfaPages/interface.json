@@ -1,0 +1,30 @@
+{
+  "interface_version": 2,
+  "name": "MFA Pages Demo",
+  "version": "1.0.0",
+  "languages": {
+    "zh-CN": "./i18n/zh-CN.json",
+    "en-US": "./i18n/en-US.json"
+  },
+  "controller": [
+    {
+      "name": "ADB",
+      "type": "Adb"
+    }
+  ],
+  "resource": [
+    {
+      "name": "Demo",
+      "path": [
+        "{PROJECT_DIR}/resource/base"
+      ]
+    }
+  ],
+  "task": [
+    {
+      "name": "Demo",
+      "label": "$demo.task",
+      "entry": "Demo"
+    }
+  ]
+}

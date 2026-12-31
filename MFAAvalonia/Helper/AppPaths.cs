@@ -46,7 +46,16 @@ public static class AppPaths
             return;
 
         DataRoot = InstallRoot;
-        _configDirectory = ResolveConfigDirectory();
+#if DEBUG
+        if (Environment.GetEnvironmentVariable("MFA_PAGES_SAMPLE") == "1" &&
+            File.Exists(Path.Combine(InstallRoot, "MfaPages", "interface.json")))
+        {
+            DataRoot = Path.Combine(InstallRoot, "MfaPages");
+            _configDirectory = Path.Combine(DataRoot, "config");
+        }
+#endif
+        if (string.IsNullOrEmpty(_configDirectory))
+            _configDirectory = ResolveConfigDirectory();
         _logsDirectory = ResolveLogsDirectory();
         _tempDirectory = ResolveTempDirectory();
 

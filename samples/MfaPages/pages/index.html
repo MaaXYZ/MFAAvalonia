@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="demo.css">
+<main>
+  <small>MFA / 01</small>
+  <h1 data-i18n="demo.overview">数据概览</h1>
+  <section>
+    <p data-i18n="demo.notice">操作当前实例。启动、停止和截图需要确认。</p>
+    <fieldset disabled>
+      <button id="refresh" data-i18n="demo.refresh">刷新状态和任务</button>
+      <pre id="status"></pre>
+      <div class="row">
+        <select id="tasks" aria-label="任务" data-i18n-aria-label="demo.taskLabel"></select>
+        <button id="run" disabled data-i18n="demo.run">运行所选任务</button>
+      </div>
+      <div class="row">
+        <button id="start" data-i18n="demo.start">启动已勾选任务</button>
+        <button id="stop" data-i18n="demo.stop">停止任务</button>
+        <button id="shot" data-i18n="demo.shot">获取控制器截图</button>
+      </div>
+    </fieldset>
+    <output aria-live="polite"></output>
+    <img hidden alt="" id="preview">
+  </section>
+  <input data-i18n-placeholder="demo.input" placeholder="输入文字，切换页面后再回来">
+</main>
+<script src="demo.js"></script>

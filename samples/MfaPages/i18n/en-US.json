@@ -1,0 +1,19 @@
+{
+  "demo.task": "Sample task",
+  "demo.overview": "Overview",
+  "demo.hint": "Switch tabs to check retained input",
+  "demo.guide": "Test guide",
+  "demo.count": "Counter",
+  "demo.project": "Project",
+  "demo.input": "Type here, switch tabs and come back",
+  "demo.clicks": "Clicks: {n}",
+  "demo.notice": "Actions target the current instance. Starting, stopping and sharing screenshots require confirmation.",
+  "demo.refresh": "Refresh status and tasks",
+  "demo.taskLabel": "Task",
+  "demo.run": "Run selected task",
+  "demo.start": "Start checked tasks",
+  "demo.stop": "Stop tasks",
+  "demo.shot": "Get controller screenshot",
+  "demo.cancel": "Cancelled or unavailable",
+  "demo.accepted": "Request submitted. Refresh to check status."
+}

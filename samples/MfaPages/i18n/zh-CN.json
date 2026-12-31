@@ -1,0 +1,19 @@
+{
+  "demo.task": "示例任务",
+  "demo.overview": "数据概览",
+  "demo.hint": "在页面间切换，检查输入是否保留",
+  "demo.guide": "测试指南",
+  "demo.count": "计数器",
+  "demo.project": "项目主页",
+  "demo.input": "输入文字，切换页面后再回来",
+  "demo.clicks": "点击了 {n} 次",
+  "demo.notice": "操作当前实例。启动、停止和截图需要确认。",
+  "demo.refresh": "刷新状态和任务",
+  "demo.taskLabel": "任务",
+  "demo.run": "运行所选任务",
+  "demo.start": "启动已勾选任务",
+  "demo.stop": "停止任务",
+  "demo.shot": "获取控制器截图",
+  "demo.cancel": "已取消或当前无法执行",
+  "demo.accepted": "请求已提交，请刷新状态"
+}
