@@ -258,7 +258,7 @@ internal sealed class PageHost : ContentControl
             });
             await web.InvokeScript($"{Script.Value}(JSON.parse({JsonSerializer.Serialize(state)}))");
             if (_bridge != document || !IsLoaded || _events != null) return;
-            _events = new PageEvents(_page, (type, data) => SendEvent(web, document, type, data), () => _actions?.StopPreview());
+            _events = new PageEvents(_page, (type, data) => SendEvent(web, document, type, data), () => _actions?.StopPreview(), name => _actions?.AcceptNode(name) == true);
             _events.Start();
             SendEvent(web, document, "page.show", null);
             if (_selected?.Invoke() != false && IsEffectivelyVisible)

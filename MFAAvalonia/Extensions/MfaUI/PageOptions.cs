@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using System.Text.Json;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
@@ -10,7 +11,7 @@ using Selection = MFAAvalonia.Extensions.MaaFW.MaaInterface.MaaInterfaceSelectOp
 
 namespace MFAAvalonia.Extensions.MfaUI;
 
-// Only expose supported top-level task options. Never serialize PI definitions or saved data wholesale.
+// Only expose supported task options. Never serialize PI definitions or saved data wholesale.
 internal static class PageOptions
 {
     private static Definition? Resolve(TaskQueueViewModel vm, Selection item)
@@ -83,34 +84,96 @@ internal static class PageOptions
         _ => throw new PageError("invalid_value")
     };
 
+    // SubOptions are owned by the parent selection, even when multiple cases reference one child.
+    private sealed record Node(Selection Item, Definition Def, string Path, Node? Parent, bool Active)
+    {
+        internal List<Node> Children { get; } = [];
+        internal bool Selected(string? name) => Def.IsCheckbox
+            ? name != null && OptionValues.GetSelectedCases(Def, Item).Contains(name)
+            : !Def.IsInput && name != null && Equals(Value(Def, Item), name);
+
+        internal object Describe() => new
+        {
+            name = Item.Name, path = Path, active = Active, label = LanguageHelper.GetLocalizedString(Def.DisplayName),
+            type = Def.OptionType, value = Value(Def, Item), @default = Value(Def, new Selection()),
+            choices = Def.Cases?.Select(c => new { name = c.Name, label = LanguageHelper.GetLocalizedDisplayName(c.Label, c.Name),
+                selected = Selected(c.Name), options = Children.Where(n => c.Option?.Contains(n.Item.Name!) == true).Select(n => n.Path) }),
+            fields = Def.Inputs?.Select(f => new { name = f.Name, type = f.PipelineType, label = LanguageHelper.GetLocalizedString(f.DisplayName) }),
+            children = Children.Select(n => n.Describe())
+        };
+
+        internal void Attach()
+        {
+            if (Parent == null) return;
+            Parent.Attach();
+            var list = Parent.Item.SubOptions ??= [];
+            if (!list.Contains(Item)) list.Add(Item);
+        }
+    }
+
+    private static List<Node> Tree(TaskQueueViewModel vm, IEnumerable<Selection> options)
+    {
+        var nodes = new List<Node>();
+        var ancestors = new HashSet<string>();
+        void Visit(Selection item, Node? parent, bool active)
+        {
+            if (item.Name is not { } name || Resolve(vm, item) is not { } def || !ancestors.Add(name)) return;
+            if (nodes.Count >= 2048 || ancestors.Count > 28) throw new PageError("option_tree_too_large");
+            var path = (parent?.Path ?? "") + "/" + name.Replace("~", "~0").Replace("/", "~1");
+            var node = new Node(item, def, path, parent, active);
+            nodes.Add(node);
+            parent?.Children.Add(node);
+            var branches = (def.Cases ?? []).SelectMany(c => (c.Option ?? []).Select(child => (child, c.Name)));
+            foreach (var group in branches.GroupBy(b => b.child))
+            {
+                var child = item.SubOptions?.FirstOrDefault(o => o.Name == group.Key) ?? new Selection { Name = group.Key };
+                Visit(child, node, active && group.Any(b => node.Selected(b.Name)));
+            }
+            ancestors.Remove(name);
+        }
+        foreach (var root in options) Visit(root, null, true);
+        return nodes;
+    }
+
+    private static Node Find(List<Node> nodes, string? key)
+    {
+        var found = nodes.Where(n => n.Path == key || n.Item.Name == key).Take(2).ToArray();
+        return found.Length switch
+        {
+            1 => found[0], 0 => throw new PageError("unknown_option"), _ => throw new PageError("ambiguous_option")
+        };
+    }
+
+    internal static string ActivePath(TaskQueueViewModel vm, DragItemViewModel task, string key)
+    {
+        var node = Find(Tree(vm, task.InterfaceItem!.Option ?? []), key);
+        return node.Active ? node.Path : throw new PageError("inactive_option");
+    }
+
     internal static object Execute(TaskQueueViewModel vm, DragItemViewModel task, string method, JsonElement request)
     {
         var options = task.InterfaceItem!.Option ?? [];
         if (method == "option.validate") return vm.ValidateOptionsRecursive(options) == null;
-        if (method == "option.schema") return options.Select(item => (item, def: Resolve(vm, item)))
-            .Where(pair => pair.def != null).Select(pair =>
-            {
-                var def = pair.def!;
-                return new { name = pair.item.Name, label = LanguageHelper.GetLocalizedString(def.DisplayName),
-                    type = def.OptionType, value = Value(def, pair.item), @default = Value(def, new Selection()),
-                    choices = def.Cases?.Select(c => new { name = c.Name, label = LanguageHelper.GetLocalizedDisplayName(c.Label, c.Name) }),
-                    fields = def.Inputs?.Select(f => new { name = f.Name, type = f.PipelineType, label = LanguageHelper.GetLocalizedString(f.DisplayName) }) };
-            }).ToArray();
+        if (method == "option.schema") return Tree(vm, options).Where(n => n.Parent == null).Select(n => n.Describe()).ToArray();
         if (method == "option.get")
         {
-            var key = request.GetProperty("key").GetString();
-            var item = options.SingleOrDefault(o => o.Name == key) ?? throw new PageError("unknown_option");
-            return Value(Resolve(vm, item) ?? throw new PageError("unsupported_option"), item)!;
+            var node = Find(Tree(vm, options), request.GetProperty("key").GetString());
+            return Value(node.Def, node.Item)!;
         }
         if (method is not ("option.setMany" or "option.reset")) throw new PageError("unknown_method");
         var clone = task.InterfaceItem.Clone();
+        var nodes = Tree(vm, clone.Option ?? []);
+        var changed = new HashSet<string>();
         foreach (var change in request.GetProperty("values").EnumerateObject())
         {
-            var item = clone.Option?.SingleOrDefault(o => o.Name == change.Name) ?? throw new PageError("unknown_option");
+            var node = Find(nodes, change.Name);
+            if (!changed.Add(node.Path)) throw new PageError("duplicate_option");
             if (method == "option.reset" && change.Value.ValueKind != JsonValueKind.Null) throw new PageError("invalid_value");
-            Set(Resolve(vm, item) ?? throw new PageError("unsupported_option"), item, change.Value);
-            TaskLoader.PrepareOption(vm.TaskCatalogue, item);
+            node.Attach();
+            Set(node.Def, node.Item, change.Value);
+            TaskLoader.PrepareOption(vm.TaskCatalogue, node.Item);
         }
+        if (Tree(vm, clone.Option ?? []).Any(n => changed.Contains(n.Path) && !n.Active)) throw new PageError("inactive_option");
         if (vm.ValidateOptionsRecursive(clone.Option ?? []) != null) throw new PageError("validation_failed");
         return vm.TryUpdateDefinitions(new() { [task] = clone });
     }

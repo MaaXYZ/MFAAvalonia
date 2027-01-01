@@ -324,6 +324,36 @@ public partial class OptionControlsTests
         Assert.Equal("3", Assert.Single(saved.Tasks).Option![1].Data!["value"]);
     });
 
+    [Fact]
+    public Task PageNestedOptionsFollowFinalCasesAndPersistAtomically() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var fixture = new TaskEditFixture();
+        var vm = fixture.ViewModel;
+        var row = vm.TaskItemViewModels[0];
+        var defs = fixture.Catalogue.Option!;
+        defs["mode"].Cases![0].Option = ["group"];
+        defs["group"] = new() { Type = "checkbox", Cases = [new() { Name = "on", Option = ["count", "mode"] }] };
+        defs["count"] = new() { Type = "input", Inputs = [new() { Name = "n", Default = "1", Verify = "^[1-9]$" }] };
+        row.InterfaceItem!.Option = [new() { Name = "mode", SelectedCase = "B" }];
+        JsonElement Schema() => JsonSerializer.SerializeToElement(PageOptions.Execute(vm, row, "option.schema", default))[0];
+        var schema = Schema();
+        Assert.Equal("/mode/group", schema.GetProperty("choices")[0].GetProperty("options")[0].GetString());
+        Assert.False(schema.GetProperty("children")[0].GetProperty("active").GetBoolean());
+        Assert.Null(row.InterfaceItem.Option[0].SubOptions);
+        object Update(int n, string mode) => PageOptions.Execute(vm, row, "option.setMany",
+            JsonSerializer.SerializeToElement(new { values = new { count = n, group = new[] { "on" }, mode } }));
+        var original = File.ReadAllText(fixture.Path);
+        Assert.Equal("inactive_option", Assert.Throws<PageError>(() => Update(3, "B")).Message);
+        Assert.Equal("validation_failed", Assert.Throws<PageError>(() => Update(30, "A")).Message);
+        Assert.Equal(original, File.ReadAllText(fixture.Path));
+        Assert.True((bool)Update(3, "A"));
+        Assert.True(Schema().GetProperty("children")[0].GetProperty("children")[0].GetProperty("active").GetBoolean());
+        Assert.Equal("/mode/group/count", PageOptions.ActivePath(vm, row, "/mode/group/count"));
+        Assert.True(fixture.OpenConfiguration().TryReadTaskState(out var saved, out _));
+        Assert.Equal("3", Assert.Single(saved.Tasks).Option![0].SubOptions![0].SubOptions![0].Data!["n"]);
+    });
+
     private sealed class TaskEditFixture : IDisposable
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(),

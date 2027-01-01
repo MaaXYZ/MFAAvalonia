@@ -286,6 +286,46 @@ public sealed class ExtensionPageTests : IDisposable
     }
 
     [Fact]
+    public void PageDataUsesDeclaredRootsAndTypedFilesOnly()
+    {
+        var page = Assert.Single(Load("""
+          {"version":1,"pages":[{"name":"Panel","source":"a.html","permissions":["data.read"],
+            "data_roots":{"stats":"{PI_USER_DATA_DIR}/stats","assets":"{PROJECT_DIR}/resource/demo","bad":"{PI_USER_DATA_DIR}/config"}}]}
+          """));
+        var stats = Directory.CreateDirectory(Path.Combine(_root, "stats"));
+        File.WriteAllText(Path.Combine(stats.FullName, "result.json"), "{\"ok\":true}");
+        File.WriteAllText(Path.Combine(stats.FullName, "private.ini"), "secret");
+        File.WriteAllText(Path.Combine(stats.FullName, "report.md"), "report");
+        Directory.CreateDirectory(Path.Combine(_root, "resource", "demo"));
+        object Read(string method, string root, string path) => PageData.Read(_root, page, method,
+            JsonSerializer.SerializeToElement(new { root, path }));
+        Assert.Equal(2, JsonSerializer.SerializeToElement(Read("data.list", "stats", "")).GetArrayLength());
+        Assert.Equal(0, JsonSerializer.SerializeToElement(Read("data.list", "assets", "")).GetArrayLength());
+        File.WriteAllBytes(Path.Combine(_root, "resource", "demo", "item.png"), [137, 80, 78, 71]);
+        Assert.Equal("data:image/png;base64,iVBORw==", Read("data.image", "assets", "item.png"));
+        Assert.True(((JsonElement)Read("data.readJson", "stats", "result.json")).GetProperty("ok").GetBoolean());
+        Assert.Equal("report", Read("data.openReport", "stats", "report.md"));
+        foreach (var path in new[] { "../mfa.json", @"..\\mfa.json", "/mfa.json", "private.ini", "report.md", "result.json:other" })
+            Assert.Throws<PageError>(() => Read("data.readJson", "stats", path));
+        Assert.Throws<PageError>(() => Read("data.list", "bad", ""));
+        Assert.Throws<PageError>(() => Read("data.list", "unknown", ""));
+    }
+
+    [Fact]
+    public async Task NodeFilterCanNarrowOrSuspendEvents()
+    {
+        var page = Assert.Single(Load("""{"version":1,"pages":[{"name":"Test","source":"a.html","permissions":["node.read"]}]}"""));
+        var actions = new PageActions(page, () => true, null);
+        await actions.ExecuteAsync("node.subscribe", "[\"Demo\"]");
+        Assert.True(actions.AcceptNode("Demo"));
+        Assert.False(actions.AcceptNode("demo"));
+        await actions.ExecuteAsync("node.subscribe", "[]");
+        Assert.False(actions.AcceptNode("Demo"));
+        await actions.ExecuteAsync("node.subscribe", "null");
+        Assert.True(actions.AcceptNode("Demo"));
+    }
+
+    [Fact]
     public void InvalidIconDoesNotDiscardPage()
     {
         var page = Assert.Single(Load("""

@@ -108,7 +108,7 @@ public class FocusHandler
     /// <param name="detail">详情</param>
     /// <param name="imageBuffer">当前截图的 MaaImageBuffer，用于新协议中 {image} 占位符替换为 base64</param>
     /// <param name="onAborted">中止回调</param>
-    public void DisplayFocus(JObject taskModel, string message, string detail, MaaImageBuffer? imageBuffer = null, Action? onAborted = null)
+    public void DisplayFocus(JObject taskModel, string message, string detail, MaaImageBuffer? imageBuffer = null, Action? onAborted = null, Action<string>? onText = null)
     {
         try
         {
@@ -157,11 +157,11 @@ public class FocusHandler
             // 1. 处理新协议（不依赖 detail 是否为空，node.action.starting 的 detail 通常为空）
             if (newProtocolFocus is { HasValues: true } && newProtocolFocus.TryGetValue(message, out var templateToken))
             {
-                ProcessNewProtocol(templateToken, taskModel, detailsObj, imageBuffer);
+                ProcessNewProtocol(templateToken, taskModel, detailsObj, imageBuffer, onText);
             }
 
             // 2. 处理旧协议（如果有）
-            ProcessOldProtocol(focus, message, onAborted);
+            ProcessOldProtocol(focus, message, onAborted, onText);
         }
         catch (Exception e)
         {
@@ -176,7 +176,7 @@ public class FocusHandler
     /// 2. 字符串数组: ["c1","c2"] → 每项 display=log
     /// 3. 对象: { "content": "...", "display": "toast" | ["log","toast"] }
     /// </summary>
-    private void ProcessNewProtocol(JToken templateToken, JObject taskModel, JObject? detailsObj, MaaImageBuffer? imageBuffer)
+    private void ProcessNewProtocol(JToken templateToken, JObject taskModel, JObject? detailsObj, MaaImageBuffer? imageBuffer, Action<string>? onText)
     {
         List<string> displays = new List<string> { "log" };
 
@@ -196,6 +196,7 @@ public class FocusHandler
             if (content != null)
             {
                 var displayText = ResolveFocusContent(content, detailsObj, imageBuffer);
+                onText?.Invoke(displayText);
                 DispatchToChannels(displayText, displays);
             }
         }
@@ -208,6 +209,7 @@ public class FocusHandler
                 {
                     var template = item.Value<string>();
                     var displayText = ResolveFocusContent(template, detailsObj, imageBuffer);
+                    onText?.Invoke(displayText);
                     DispatchToChannels(displayText, new List<string> { "log" });
                 }
             }
@@ -217,6 +219,7 @@ public class FocusHandler
             // 字符串形式：display=log
             var template = templateToken.Value<string>();
             var displayText = ResolveFocusContent(template, detailsObj, imageBuffer);
+            onText?.Invoke(displayText);
             DispatchToChannels(displayText, new List<string> { "log" });
         }
     }
@@ -294,7 +297,7 @@ public class FocusHandler
     /// <summary>
     /// 处理旧协议消息
     /// </summary>
-    private void ProcessOldProtocol(Focus? focus, string message, Action? onAborted)
+    private void ProcessOldProtocol(Focus? focus, string message, Action? onAborted, Action<string>? onText)
     {
         if (focus == null) return;
 
@@ -306,7 +309,9 @@ public class FocusHandler
                     foreach (var line in focus.Succeeded)
                     {
                         var (text, color) = ParseColorText(line);
-                        _viewModel.AddLog(HandleStringsWithVariables(text), color == null ? null : BrushHelper.ConvertToBrush(color));
+                        var resolved = HandleStringsWithVariables(text);
+                        onText?.Invoke(resolved);
+                        _viewModel.AddLog(resolved, color == null ? null : BrushHelper.ConvertToBrush(color));
                     }
                 }
                 break;
@@ -317,7 +322,9 @@ public class FocusHandler
                     foreach (var line in focus.Failed)
                     {
                         var (text, color) = ParseColorText(line);
-                        _viewModel.AddLog(HandleStringsWithVariables(text), color == null ? null : BrushHelper.ConvertToBrush(color));
+                        var resolved = HandleStringsWithVariables(text);
+                        onText?.Invoke(resolved);
+                        _viewModel.AddLog(resolved, color == null ? null : BrushHelper.ConvertToBrush(color));
                     }
                 }
                 break;
@@ -331,6 +338,7 @@ public class FocusHandler
                 {
                     var title = ResolveLegacyFocusText(focus.Toast[0]);
                     var content = focus.Toast.Count >= 2 ? ResolveLegacyFocusText(focus.Toast[1]) : "";
+                    onText?.Invoke(title + " " + content);
                     DispatcherHelper.RunOnMainThread(() => _showNotification(
                         CreateFocusMarkdownContent(title, NotificationTitleMarkdownMaxHeight),
                         CreateFocusMarkdownContent(content, NotificationMarkdownMaxHeight)));
@@ -340,7 +348,9 @@ public class FocusHandler
                     foreach (var line in focus.Start)
                     {
                         var (text, color) = ParseColorText(line);
-                        _viewModel.AddLog(HandleStringsWithVariables(text), color == null ? null : BrushHelper.ConvertToBrush(color));
+                        var resolved = HandleStringsWithVariables(text);
+                        onText?.Invoke(resolved);
+                        _viewModel.AddLog(resolved, color == null ? null : BrushHelper.ConvertToBrush(color));
                     }
                 }
                 break;

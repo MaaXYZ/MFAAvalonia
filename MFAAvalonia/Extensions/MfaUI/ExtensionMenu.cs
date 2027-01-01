@@ -5,6 +5,11 @@ using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
+using MFAAvalonia.Helper.ValueType;
+using MFAAvalonia.ViewModels.Pages;
+using MFAAvalonia.Views.Pages;
+using MFAAvalonia.Views.Mobile;
 using Avalonia.Threading;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Utilities;
@@ -136,6 +141,52 @@ internal sealed class ExtensionMenu
         _badges[page.Name] = count;
         UpdateIcon(item, page);
         return true;
+    }
+
+    private static string OptionPath(Control control) => "/" + string.Join("/",
+        control.GetVisualAncestors().Prepend(control).OfType<Control>()
+            .Select(c => c.GetValue(TaskOptionGenerator.OptionTargetProperty)).OfType<string>()
+            .Reverse().Select(name => name.Replace("~", "~0").Replace("/", "~1")));
+
+    internal Action? PrepareTask(TaskQueueViewModel vm, DragItemViewModel row, string? option)
+    {
+        var navigate = PrepareNavigation("tasks");
+        if (navigate == null || !row.IsTaskSupported) return null;
+        return () =>
+        {
+            navigate();
+            _ = RevealAsync();
+        };
+
+        async System.Threading.Tasks.Task RevealAsync()
+        {
+            try
+            {
+                // The side menu transitions asynchronously and the desktop panel builds rows in batches.
+                Control? view = null;
+                for (var attempt = 0; attempt < 40; attempt++)
+                {
+                    await System.Threading.Tasks.Task.Delay(50);
+                    if (!_menu.IsLoaded || CurrentTab != "tasks" || !vm.TaskItemViewModels.Contains(row)
+                        || Instances.InstanceTabBarViewModel.ActiveTab?.TaskQueueViewModel != vm) return;
+                    if (view == null)
+                    {
+                        view = _menu.GetVisualDescendants().OfType<Control>().FirstOrDefault(v =>
+                            v is TaskQueueView or MobileTaskQueueView && v.DataContext == vm && v.IsEffectivelyVisible);
+                        if (view is TaskQueueView desktop) desktop.RevealTask(row);
+                        else if (view is MobileTaskQueueView mobile) mobile.RevealTask(row);
+                        else continue;
+                        if (option == null) return;
+                    }
+                    var control = view.GetVisualDescendants().OfType<Control>().FirstOrDefault(c =>
+                        c.IsEffectivelyVisible && c.GetValue(TaskOptionGenerator.OptionTargetProperty) != null && OptionPath(c) == option);
+                    if (control == null) continue;
+                    control.BringIntoView();
+                    return;
+                }
+            }
+            catch (Exception ex) { LoggerHelper.Warning($"MFA task navigation: {ex.Message}"); }
+        }
     }
 
     private void Attach()

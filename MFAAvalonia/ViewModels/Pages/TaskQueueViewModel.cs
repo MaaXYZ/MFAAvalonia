@@ -989,9 +989,11 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void ApplyPreset(MaaInterface.MaaInterfacePreset preset)
+    private void ApplyPreset(MaaInterface.MaaInterfacePreset preset) => TryApplyPreset(preset);
+
+    internal bool TryApplyPreset(MaaInterface.MaaInterfacePreset preset)
     {
-        if (preset?.Task == null) return;
+        if (preset?.Task == null) return false;
         using var _ = BeginUiLogScope("ApplyPreset");
         LoggerHelper.UserAction("应用预设",
             $"preset={preset.DisplayName ?? preset.Name}, taskCount={preset.Task.Count}",
@@ -999,8 +1001,10 @@ public partial class TaskQueueViewModel : ViewModelBase, IDisposable
             instanceId: Processor.InstanceId,
             instanceName: InstanceName);
 
-        if (TryApplyTaskEdit(BuildPresetCandidate(preset), resetHistory: true, setPreset: true, presetKey: preset.Name))
-            OnPropertyChanged(nameof(ResetTasksTip));
+        if (!TryApplyTaskEdit(BuildPresetCandidate(preset), resetHistory: true, setPreset: true, presetKey: preset.Name))
+            return false;
+        OnPropertyChanged(nameof(ResetTasksTip));
+        return true;
     }
 
     /// <summary>

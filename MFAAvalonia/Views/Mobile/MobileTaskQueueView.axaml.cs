@@ -269,6 +269,12 @@ public partial class MobileTaskQueueView : UserControl
         if (sender is not Button { CommandParameter: DragItemViewModel item } || ViewModel == null)
             return;
 
+        RevealTask(item);
+    }
+
+    internal void RevealTask(DragItemViewModel item)
+    {
+        if (ViewModel == null) return;
         MobileOptionPanel.Children.Clear();
         var generator = new TaskOptionGenerator(ViewModel, SaveConfiguration);
         if (item.IsResourceOptionItem)

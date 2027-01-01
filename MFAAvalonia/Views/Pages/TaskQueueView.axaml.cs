@@ -201,6 +201,13 @@ public partial class TaskQueueView : UserControl
         }
     }
 
+    internal void RevealTask(DragItemViewModel item)
+    {
+        if (TaskListBox.SelectedItem == item) SetOption(item, true);
+        else TaskListBox.SelectedItem = item;
+        TaskListBox.ScrollIntoView(item);
+    }
+
     private bool _selectionRefreshPending;
 
     private void RequestSelectionRefresh()

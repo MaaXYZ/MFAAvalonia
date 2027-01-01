@@ -225,6 +225,9 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
         Classes = { "OptionSurface" }
     };
 
+    internal static readonly AttachedProperty<string?> OptionTargetProperty =
+        AvaloniaProperty.RegisterAttached<TaskOptionGenerator, Control, string?>("OptionTarget");
+
     private void AddOption(Panel panel, MaaInterface.MaaInterfaceSelectOption option)
     {
         if (MaaProcessor.Interface?.Option?.TryGetValue(option.Name ?? string.Empty, out var interfaceOption) != true) return;
@@ -259,6 +262,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
 
         // Multi-field inputs already group their editors under a separate heading.
         var item = control.Classes.Contains("OptionGroup") ? control : CreateOptionSurface(control);
+        item.SetValue(OptionTargetProperty, option.Name);
         item.Margin = new Thickness(0, 4);
         panel.Children.Add(item);
     }
@@ -379,6 +383,7 @@ public partial class TaskOptionGenerator(TaskQueueViewModel viewModel, Action sa
          else
             control = CreateComboBoxControl(subOption, subInterfaceOption);
 
+         control.SetValue(OptionTargetProperty, subOption.Name);
          container.Children.Add(control);
     }
 

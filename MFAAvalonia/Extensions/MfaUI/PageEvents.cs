@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Linq;
 using Avalonia.Threading;
 using MFAAvalonia.Helper;
+using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.ViewModels.Other;
 using MFAAvalonia.ViewModels.Pages;
@@ -12,7 +13,7 @@ using MFAAvalonia.ViewModels.Pages;
 namespace MFAAvalonia.Extensions.MfaUI;
 
 // Subscriptions exist only for a visible local document. Rebind after instance/queue replacement.
-internal sealed class PageEvents(ExtensionPage page, Action<string, object?> emit, Action stopPreview) : IDisposable
+internal sealed class PageEvents(ExtensionPage page, Action<string, object?> emit, Action stopPreview, Func<string, bool> acceptNode) : IDisposable
 {
     private InstanceTabBarViewModel? _bar;
     private TaskQueueViewModel? _vm;
@@ -23,7 +24,7 @@ internal sealed class PageEvents(ExtensionPage page, Action<string, object?> emi
 
     public void Start()
     {
-        if (App.Services == null || !new[] { "task.list", "controller.current", "resource.current", "instance.current", "log.list", "option.schema", "preview.start" }.Any(page.Allows)) return;
+        if (App.Services == null || !new[] { "task.list", "controller.current", "resource.current", "instance.current", "log.list", "option.schema", "preview.start", "node.subscribe" }.Any(page.Allows)) return;
         _bar = Instances.InstanceTabBarViewModel;
         _bar.PropertyChanged += BarChanged;
         Bind();
@@ -35,6 +36,7 @@ internal sealed class PageEvents(ExtensionPage page, Action<string, object?> emi
         _vm = _bar?.ActiveTab?.TaskQueueViewModel;
         if (_vm == null) return;
         _vm.PropertyChanged += VmChanged;
+        if (page.Allows("node.subscribe")) _vm.Processor.PageNode += NodeChanged;
         if (page.Allows("option.schema")) _vm.OptionsSaved += OptionsSaved;
         if (page.Allows("log.list")) _vm.LogItemViewModels.CollectionChanged += LogChanged;
         if (page.Allows("task.list") || page.Allows("option.schema")) BindRows();
@@ -70,6 +72,18 @@ internal sealed class PageEvents(ExtensionPage page, Action<string, object?> emi
             Invalidate();
         });
     }
+
+    private void NodeChanged(MaaProcessor sender, string name, string message, string? text) => OnUi(() =>
+    {
+        if (_vm?.Processor != sender || !acceptNode(name)) return;
+        var type = text != null ? "node.focus" : message switch
+        {
+            "Node.PipelineNode.Starting" => "node.started",
+            "Node.PipelineNode.Succeeded" => "node.completed",
+            _ => "node.failed"
+        };
+        emit(type, new { name, message, text });
+    });
 
     private void OptionsSaved() => OnUi(() => emit("option.changed", null));
 
@@ -142,6 +156,7 @@ internal sealed class PageEvents(ExtensionPage page, Action<string, object?> emi
     {
         if (_vm == null) return;
         _vm.PropertyChanged -= VmChanged;
+        if (page.Allows("node.subscribe")) _vm.Processor.PageNode -= NodeChanged;
         _vm.OptionsSaved -= OptionsSaved;
         _vm.LogItemViewModels.CollectionChanged -= LogChanged;
         _vm = null;

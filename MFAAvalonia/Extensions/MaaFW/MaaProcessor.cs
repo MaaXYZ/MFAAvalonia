@@ -2232,6 +2232,8 @@ public partial class MaaProcessor
         HandleCallBackCore(sender, args);
     }
 
+    internal event Action<MaaProcessor, string, string, string?>? PageNode;
+
     private void HandleCallBackCore(object? sender, MaaCallbackEventArgs args)
     {
         JObject jObject;
@@ -2249,6 +2251,8 @@ public partial class MaaProcessor
             return;
 
         var callbackName = jObject["name"]?.ToString() ?? string.Empty;
+        if (callbackName.Length != 0 && args.Message is "Node.PipelineNode.Starting" or "Node.PipelineNode.Succeeded" or "Node.PipelineNode.Failed")
+            PageNode?.Invoke(this, callbackName, args.Message, null);
         var shouldTraceNodeEvent = ShouldTraceNodeEvent(jObject, args.Message);
         if (CancellationTokenSource?.IsCancellationRequested != true
             && (shouldTraceNodeEvent || args.Message.Equals("Node.PipelineNode.Starting", StringComparison.Ordinal)))
@@ -2482,7 +2486,11 @@ public partial class MaaProcessor
 
             try
             {
-                _focusHandler.DisplayFocus(jObject, args.Message, args.Details, focusImageBuffer);
+                _focusHandler.DisplayFocus(jObject, args.Message, args.Details, focusImageBuffer, onText: text =>
+                {
+                    if (text is { Length: > 0 and <= 4096 } && !text.Contains("data:image", StringComparison.OrdinalIgnoreCase))
+                        PageNode?.Invoke(this, callbackName, args.Message, text);
+                });
             }
             finally
             {

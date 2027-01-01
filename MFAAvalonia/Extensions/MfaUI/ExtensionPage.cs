@@ -24,6 +24,7 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
     public bool IsHome { get; init; }
     public IReadOnlySet<string> Permissions { get; init; } = new HashSet<string>();
 
+    public IReadOnlyDictionary<string, string> DataRoots { get; init; } = new Dictionary<string, string>();
     public IReadOnlySet<string> RecognitionNodes { get; init; } = new HashSet<string>();
     public IReadOnlySet<string> PipelineEntries { get; init; } = new HashSet<string>();
 
@@ -41,6 +42,10 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
     // The host and the JS capability probe use the same allow-list. Never dispatch by reflection.
     internal static readonly IReadOnlyDictionary<string, string[]> Capabilities = new Dictionary<string, string[]>
     {
+        ["preset.read"] = ["preset.list", "preset.get"],
+        ["preset.apply"] = ["preset.apply"],
+        ["data.read"] = ["data.list", "data.readJson", "data.image", "data.openReport"],
+        ["node.read"] = ["node.subscribe"],
         ["task.read"] = ["status", "task.list", "task.get", "task.progress", "task.current"],
         ["task.control"] = ["task.start", "task.stop", "task.run", "task.runMany"],
         ["task.write"] = ["task.check", "task.checkAll", "task.reorder"],
@@ -61,7 +66,7 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
         ["recognition"] = ["recognition.run"],
         ["pipeline"] = ["pipeline.run"],
         ["log.read"] = ["log.list"],
-        ["navigation"] = ["tabs.list", "tabs.open", "tabs.current", "tabs.home"],
+        ["navigation"] = ["tabs.list", "tabs.open", "tabs.current", "tabs.home", "tabs.openTask"],
         ["screenshot"] = ["screenshot"],
         ["ui"] = ["ui.toast", "ui.alert", "ui.confirm"],
         ["storage"] = ["storage.get", "storage.set", "storage.remove"]
@@ -109,6 +114,10 @@ internal sealed record ExtensionPage(string Name, string? Label, string? Descrip
                         icon, type, source, item.Value<bool>("keep_alive"), fallback)
                     {
                         IsHome = type != "link" && string.Equals(home, name, StringComparison.OrdinalIgnoreCase),
+                        DataRoots = item["data_roots"] is JObject roots && !remote && type == "webview"
+                            ? roots.Properties().Where(p => p.Value.Type == JTokenType.String)
+                                .ToDictionary(p => p.Name, p => p.Value.ToString(), StringComparer.Ordinal)
+                            : new Dictionary<string, string>(),
                         RecognitionNodes = Names(item["recognition_nodes"]),
                         PipelineEntries = Names(item["pipeline_entries"]),
                         Permissions = item["permissions"] is JArray permissions && !remote && type == "webview"

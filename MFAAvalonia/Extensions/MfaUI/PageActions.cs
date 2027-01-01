@@ -4,6 +4,10 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
+using Avalonia.Controls;
+using Avalonia.Media;
+using System.Collections.Generic;
+using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
 using SukiUI.Controls;
 using SukiUI.MessageBox;
@@ -13,6 +17,8 @@ namespace MFAAvalonia.Extensions.MfaUI;
 internal sealed class PageActions(ExtensionPage page, Func<bool> active, ExtensionMenu? menu)
 {
     private static bool Chinese => LanguageHelper.CurrentLanguage.StartsWith("zh");
+    private HashSet<string>? _nodeNames = [];
+    internal bool AcceptNode(string name) => _nodeNames == null || _nodeNames.Contains(name);
     private long _lastToast;
     private object? _previewTasker;
     private long _lastFrame;
@@ -54,6 +60,11 @@ internal sealed class PageActions(ExtensionPage page, Func<bool> active, Extensi
 
     public async Task<object> ExecuteAsync(string method, string? name)
     {
+        if (method == "node.subscribe")
+        {
+            _nodeNames = JsonSerializer.Deserialize<HashSet<string>>(name ?? "null");
+            return true;
+        }
         if (method == "tabs.list") return menu?.ListTabs() ?? Array.Empty<object>();
         if (method == "tabs.current") return menu?.CurrentTab!;
         if (method is "tabs.open" or "tabs.home") return (object?)menu?.PrepareNavigation(method == "tabs.home" ? menu.HomeTab : name) ?? false;
@@ -66,8 +77,22 @@ internal sealed class PageActions(ExtensionPage page, Func<bool> active, Extensi
             return menu?.Send(page, message.GetProperty("id").GetString(), message.GetProperty("data")) ?? false;
         }
         if (method is "recognition.run" or "pipeline.run" && !page.CanInvoke(method, name)) throw new PageError("node_not_allowed");
+        if (method.StartsWith("data."))
+        {
+            var request = JsonSerializer.Deserialize<JsonElement>(name!);
+            var output = await Task.Run(() => PageData.Read(AppPaths.DataRoot, page, method, request));
+            if (!active()) throw new PageError("inactive_page");
+            if (method != "data.openReport") return output;
+            await SukiMessageBox.ShowDialog(new SukiMessageBoxHost
+            {
+                Content = new ScrollViewer { MaxHeight = 480, MaxWidth = 760,
+                    Content = new SelectableTextBlock { Text = (string)output, TextWrapping = TextWrapping.Wrap } },
+                ActionButtonsPreset = SukiMessageBoxButtons.OK
+            }, new SukiMessageBoxOptions { Title = $"[{page.Name}] {request.GetProperty("path").GetString()}" });
+            return true;
+        }
         var args = method.StartsWith("ui.") || method.StartsWith("storage.") || method.StartsWith("option.") ||
-                   method is "task.check" or "task.checkAll" or "task.runMany" or "task.reorder"
+                   method is "tabs.openTask" or "task.check" or "task.checkAll" or "task.runMany" or "task.reorder"
             ? JsonSerializer.Deserialize<JsonElement>(name ?? "null") : default;
         if (method.StartsWith("storage.")) return PageStorage.Execute(AppPaths.ConfigDirectory, page.Name, method, args);
         if (method.StartsWith("ui.")) return await ShowUi(method, args);
@@ -81,6 +106,28 @@ internal sealed class PageActions(ExtensionPage page, Func<bool> active, Extensi
         var tasker = processor.MaaTasker;
         bool Current() => active() && bar.ActiveTab == tab && tab.TaskQueueViewModel == vm;
         var tasks = vm.TaskItemViewModels.Where(PageTasks.IsTask);
+        if (method == "tabs.openTask")
+        {
+            if (!page.Allows("task.list")) throw new PageError("permission_denied");
+            var targetRow = PageTasks.Find(vm, args.GetProperty("task").GetString());
+            var key = args.TryGetProperty("option", out var field) ? field.GetString() : null;
+            if (key != null && !page.Allows("option.schema")) throw new PageError("permission_denied");
+            var option = key == null ? null : PageOptions.ActivePath(vm, targetRow, key);
+            return (object?)menu?.PrepareTask(vm, targetRow, option) ?? false;
+        }
+        MaaInterface.MaaInterfacePreset? preset = null;
+        if (method.StartsWith("preset."))
+        {
+            var presets = (vm.TaskCatalogue?.Preset ?? []).Where(p => p.Task != null && !string.IsNullOrEmpty(p.Name)
+                && p.IsApplicableTo(vm.GetCurrentControllerName(), vm.CurrentResource)).ToArray();
+            static object Describe(MaaInterface.MaaInterfacePreset p) => new { name = p.Name,
+                label = LanguageHelper.GetLocalizedDisplayName(p.Label, p.Name!), count = p.Task!.Count };
+            if (method == "preset.list") return presets.Select(Describe).ToArray();
+            preset = presets.SingleOrDefault(p => p.Name == name) ?? throw new PageError("unknown_preset");
+            if (method == "preset.get") return new { name = preset.Name,
+                label = LanguageHelper.GetLocalizedDisplayName(preset.Label, preset.Name!),
+                tasks = preset.Task!.Select(t => new { name = t.Name, enabled = t.Enabled }).ToArray() };
+        }
         switch (method)
         {
             case "tasker.current":
@@ -148,6 +195,7 @@ internal sealed class PageActions(ExtensionPage page, Func<bool> active, Extensi
         {
             "task.run" or "task.runMany" => (Chinese ? "运行任务：" : "Run: ") + string.Join(", ", rows!.Select(t => t.Name)),
             "recognition.run" => (Chinese ? "截图并分享识别结果：" : "Capture and share recognition result: ") + name,
+            "preset.apply" => (Chinese ? "应用预设并替换当前任务列表：" : "Apply preset and replace the task list: ") + preset!.Name,
             "pipeline.run" => (Chinese ? "运行自动化入口：" : "Run automation entry: ") + name,
             "preview.start" => Chinese ? "持续分享设备画面，直到停止或离开页面（页面可能联网）" : "Share live device screen until stopped or hidden (page may access network)",
             "instance.create" => Chinese ? "新建实例" : "Create instance",
@@ -204,6 +252,7 @@ internal sealed class PageActions(ExtensionPage page, Func<bool> active, Extensi
             case "recognition.run":
                 var result = await processor.RunPageNode(tasker!, name!, true);
                 return Current() && processor.MaaTasker == tasker ? result : false;
+            case "preset.apply": return vm.TaskCatalogue?.Preset?.Contains(preset!) == true && vm.TryApplyPreset(preset!);
             case "pipeline.run":
                 _ = ObservePipeline(processor.RunPageNode(tasker!, name!, false));
                 return true;

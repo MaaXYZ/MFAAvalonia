@@ -95,7 +95,7 @@
         'permissions.list', 'permissions.has', 'on', 'off']);
     const api = {
         i18n, on, off: (type, fn) => listeners.get(type)?.delete(fn),
-        sdk: {version: '1.2.0', supports: name => supported.has(name)},
+        sdk: {version: '1.3.0', supports: name => supported.has(name)},
         permissions: {list: () => [...state.permissions], has: permission => state.permissions.includes(permission)},
         app: {info: () => ({...state.app, language:state.locale}), project: () => ({...state.project})},
         event(document, type, data) {
@@ -146,6 +146,9 @@
         set: (key, value, options) => call('storage.set', {key, value, scope:options?.scope}),
         remove: (key, options) => call('storage.remove', {key, scope:options?.scope})
     });
+    api.tabs.openTask = (task, option) => call('tabs.openTask', {task, option});
+    for (const key of ['list', 'readJson', 'image', 'openReport'])
+        api.data[key] = (root, path = '') => call('data.' + key, {root, path});
     api.tabs.send = (id, data) => call('tabs.send', {id, data});
     let previewEpoch = 0;
     on('page.hide', () => { previewEpoch++; });

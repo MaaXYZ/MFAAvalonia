@@ -1,7 +1,7 @@
-﻿/** MFA Pages SDK 1.2. Include in tsconfig or use a triple-slash reference. Wait for mfa:ready. */
+﻿/** MFA Pages SDK 1.3. Include in tsconfig or use a triple-slash reference. Wait for mfa:ready. */
 declare namespace MFA {
     type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-    type Permission = 'task.read' | 'task.control' | 'task.write' | 'option.read' | 'option.write'
+    type Permission = 'preset.read' | 'preset.apply' | 'node.read' | 'data.read' | 'task.read' | 'task.control' | 'task.write' | 'option.read' | 'option.write'
         | 'controller.read' | 'controller.control' | 'resource.read' | 'resource.control'
         | 'tasker.read' | 'preview' | 'badge' | 'messaging' | 'recognition' | 'pipeline' | 'history.read'
         | 'instance.read' | 'instance.control' | 'log.read' | 'navigation' | 'screenshot' | 'ui' | 'storage';
@@ -21,10 +21,13 @@ declare namespace MFA {
     type Value = string | number | boolean | string[] | Record<string, string | number | boolean> | null;
     type Option = Entry & {
         type: 'input' | 'switch' | 'checkbox' | 'select'; value: Value; default: Value;
-        choices: Entry[] | null; fields: (Entry & { type: string | null })[] | null;
+        active: boolean; path: string; children: Option[];
+        choices: (Entry & { selected: boolean; options: string[] })[] | null; fields: (Entry & { type: string | null })[] | null;
     };
     type Message = { title?: string; message: string };
+    type NodeEvent = { name: string; message: string; text: string | null };
     type Events = {
+        'node.started': NodeEvent; 'node.completed': NodeEvent; 'node.failed': NodeEvent; 'node.focus': NodeEvent;
         'tabs.message': { from: string; data: Json }; 'preview.frame': string; 'preview.stopped': string;
         'page.show': null; 'page.hide': null; 'app.languageChanged': string; 'app.themeChanged': Theme;
         'instance.changed': string | null; 'controller.changed': string | null; 'controller.connected': null;
@@ -49,7 +52,20 @@ declare namespace MFA {
         };
         status(): Promise<{ instance: string; resource: string; controller: string | null; connected: boolean; running: boolean }>;
         screenshot(): Promise<string | false>;
+        node: { subscribe(names: string[] | null): Promise<boolean> };
+        preset: {
+            list(): Promise<(Entry & { count: number })[]>;
+            get(name: string): Promise<Entry & { tasks: { name: string; enabled: boolean | null }[] }>;
+            apply(name: string): Promise<boolean>;
+        };
+        data: {
+            list(root: string, path?: string): Promise<{ name: string; directory: boolean }[]>;
+            readJson(root: string, path: string): Promise<Json>;
+            image(root: string, path: string): Promise<string>;
+            openReport(root: string, path: string): Promise<boolean>;
+        };
         tabs: {
+            openTask(task: string, option?: string): Promise<boolean>;
             list(): Promise<{ id: string; label: string; selected: boolean }[]>; current(): Promise<string | null>;
             send(id: string, data: Json): Promise<boolean>; setBadge(count: number): Promise<boolean>;
             open(id: string): Promise<boolean>; home(): Promise<boolean>;
