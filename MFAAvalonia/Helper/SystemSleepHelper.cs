@@ -1,7 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
+using Avalonia.Threading;
 using MFAAvalonia.Configuration;
-using MFAAvalonia.Helper;
 
 namespace MFAAvalonia.Helper;
 
@@ -19,41 +19,52 @@ public static class SystemSleepHelper
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     private static extern ExecutionState SetThreadExecutionState(ExecutionState esFlags);
 
+    internal static bool PreventSleep => ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventSleep, false);
+
+    // Older profiles used one switch for both requests. Preserve their display preference.
+    internal static bool PreventDisplaySleep => ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventDisplaySleep, PreventSleep);
+
+    // SetThreadExecutionState is thread-scoped. Refresh and release on the same UI thread.
+    private static DispatcherTimer? _refreshTimer;
+
     public static void ApplyPreventSleep()
     {
         if (!OperatingSystem.IsWindows())
             return;
 
-        try
+        if (!Dispatcher.UIThread.CheckAccess())
         {
-            var prevent = GlobalConfiguration.GetValue(ConfigurationKeys.PreventSleep, "false").ToLower() == "true";
-            ApplyPreventSleep(prevent);
-        }
-        catch (Exception ex)
-        {
-            LoggerHelper.Error($"应用防休眠设置失败：原因={ex.Message}", ex);
-        }
-    }
-
-    public static void ApplyPreventSleep(bool prevent)
-    {
-        if (!OperatingSystem.IsWindows())
+            Dispatcher.UIThread.Post(ApplyPreventSleep);
             return;
+        }
 
         try
         {
-            if (prevent)
+            var state = ExecutionState.ES_CONTINUOUS;
+            if (PreventSleep)
             {
-                // Prevent system sleep, keep display on
-                SetThreadExecutionState(ExecutionState.ES_CONTINUOUS | ExecutionState.ES_SYSTEM_REQUIRED | ExecutionState.ES_DISPLAY_REQUIRED);
-                LoggerHelper.Info("已启用系统防休眠。");
+                if (_refreshTimer == null)
+                {
+                    _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+                    _refreshTimer.Tick += (_, _) => ApplyPreventSleep();
+                }
+                if (!_refreshTimer.IsEnabled)
+                    _refreshTimer.Start();
+
+                state |= ExecutionState.ES_SYSTEM_REQUIRED;
+                if (PreventDisplaySleep)
+                    state |= ExecutionState.ES_DISPLAY_REQUIRED;
             }
             else
             {
-                // Allow sleep
-                SetThreadExecutionState(ExecutionState.ES_CONTINUOUS);
-                LoggerHelper.Info("已恢复系统休眠。");
+                _refreshTimer?.Stop();
             }
+
+            var previous = SetThreadExecutionState(state);
+            if (previous == 0)
+                LoggerHelper.Error($"设置系统执行状态失败：错误码={Marshal.GetLastWin32Error()}");
+            else if (previous != state)
+                LoggerHelper.Info($"系统执行状态已更新：{state}");
         }
         catch (Exception ex)
         {

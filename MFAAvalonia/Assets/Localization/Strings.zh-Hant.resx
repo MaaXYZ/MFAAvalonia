@@ -1850,7 +1850,10 @@
         <value>啓動失敗</value>
     </data>
     <data name="PreventSleep" xml:space="preserve">
-        <value>執行時防止螢幕關閉</value>
+        <value>防止電腦休眠</value>
+    </data>
+    <data name="PreventDisplaySleep" xml:space="preserve">
+        <value>同時防止螢幕關閉</value>
     </data>
     <data name="Search" xml:space="preserve">
         <value>搜尋...</value>

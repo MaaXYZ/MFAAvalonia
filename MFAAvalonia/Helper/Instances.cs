@@ -637,9 +637,11 @@ public static partial class Instances
         // 全局配置：仅在配置档案切换时刷新（ExternalNotification、Performance、VersionUpdate 是全局的，实例切换时不变）
         await DispatcherHelper.RunOnMainThreadAsync(() =>
         {
+            SystemSleepHelper.ApplyPreventSleep();
             if (IsResolved<PerformanceUserControlModel>())
             {
                 var performance = PerformanceUserControlModel;
+                performance.RefreshSleepSettings();
                 performance.UseDirectML = ConfigurationManager.Current.GetValue(ConfigurationKeys.UseDirectML, false);
                 performance.GpuIndex = ConfigurationManager.Current.GetValue(ConfigurationKeys.GPUOption, 0);
             }

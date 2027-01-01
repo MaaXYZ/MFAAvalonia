@@ -1803,7 +1803,10 @@
         <value>프로그램 종료</value>
     </data>
     <data name="PreventSleep" xml:space="preserve">
-        <value>실행 중 화면 꺼짐 방지</value>
+        <value>컴퓨터 절전 모드 방지</value>
+    </data>
+    <data name="PreventDisplaySleep" xml:space="preserve">
+        <value>화면 꺼짐도 방지</value>
     </data>
     <data name="Search" xml:space="preserve">
         <value>검색...</value>

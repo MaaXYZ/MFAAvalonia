@@ -2031,7 +2031,10 @@
         <value>プログラムを終了する</value>
     </data>
   <data name="PreventSleep" xml:space="preserve">
-        <value>睡眠を妨げる</value>
+        <value>パソコンのスリープを防ぐ</value>
+    </data>
+  <data name="PreventDisplaySleep" xml:space="preserve">
+        <value>画面も常にオンにする</value>
     </data>
   <data name="Search" xml:space="preserve">
         <value>検索...</value>
