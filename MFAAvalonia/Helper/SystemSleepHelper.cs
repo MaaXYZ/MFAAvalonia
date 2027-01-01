@@ -19,7 +19,9 @@ public static class SystemSleepHelper
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     private static extern ExecutionState SetThreadExecutionState(ExecutionState esFlags);
 
-    internal static bool PreventSleep => ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventSleep, false);
+    internal static bool PreventSleep => ConfigurationManager.Current.ContainsKey(ConfigurationKeys.PreventSleep)
+        ? ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventSleep, false)
+        : bool.TryParse(GlobalConfiguration.GetValue(ConfigurationKeys.PreventSleep), out var legacy) && legacy;
 
     // Older profiles used one switch for both requests. Preserve their display preference.
     internal static bool PreventDisplaySleep => ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventDisplaySleep, PreventSleep);
@@ -55,15 +57,19 @@ public static class SystemSleepHelper
                 if (PreventDisplaySleep)
                     state |= ExecutionState.ES_DISPLAY_REQUIRED;
             }
-            else
-            {
-                _refreshTimer?.Stop();
-            }
 
             var previous = SetThreadExecutionState(state);
             if (previous == 0)
+            {
+                // Keep retrying if Windows failed to release a previous request.
                 LoggerHelper.Error($"设置系统执行状态失败：错误码={Marshal.GetLastWin32Error()}");
-            else if (previous != state)
+                return;
+            }
+
+            if (state == ExecutionState.ES_CONTINUOUS)
+                _refreshTimer?.Stop();
+
+            if (previous != state)
                 LoggerHelper.Info($"系统执行状态已更新：{state}");
         }
         catch (Exception ex)
