@@ -514,12 +514,29 @@ public class TaskLoader(MaaInterface? maaInterface, TaskQueueViewModel taskQueue
         DispatcherHelper.RunOnMainThread(() =>
         {
             using var publication = taskQueueViewModel.SuppressTaskStateSaving();
+            // 启动任务时会重建列表，发布前读取用户当前打开的设置项。
+            var previousItems = taskQueueViewModel.TaskItemViewModels;
+            var selected = previousItems.FirstOrDefault(item => item.EnableSetting && item.IsTaskSupported);
+
             taskQueueViewModel.Processor.TasksSource = new(newItems);
             taskQueueViewModel.TaskItemViewModels = new(finalItems);
 
             // 根据当前资源更新任务的可见性
             taskQueueViewModel.UpdateTasksForResource(currentResourceName);
+            RestoreSettingsSelection(previousItems, taskQueueViewModel.TaskItemViewModels, selected);
         });
+    }
+
+    internal static void RestoreSettingsSelection(IEnumerable<DragItemViewModel> previousItems,
+        IEnumerable<DragItemViewModel> currentItems, DragItemViewModel? selected)
+    {
+        if (selected == null) return;
+
+        var replacement = selected.IsResourceOptionItem
+            ? currentItems.FirstOrDefault(item => item.IsResourceOptionItem && item.ResourceItem?.Name == selected.ResourceItem?.Name)
+            : TaskRunSelection.Rebind(previousItems, currentItems, [selected]).FirstOrDefault();
+        if (replacement?.IsTaskSupported == true)
+            replacement.EnableSetting = true;
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Threading;
 using MFAAvalonia.Configuration;
 using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Extensions.MfaUI;
@@ -50,6 +51,47 @@ public partial class OptionControlsTests
         refresh.Invoke(view, null);
         Assert.False(empty.IsVisible);
         Assert.Equal(2, Grid.GetRowSpan(list));
+    });
+
+    [Fact]
+    public Task QueueReloadKeepsSettingsOnTheSelectedTask() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var vm = context.TaskQueue;
+
+        DragItemViewModel CreateRow(string name, string document)
+        {
+            var row = TaskEditFixture.CreateRow(new() { Name = name, Entry = name, Document = [document] });
+            row.OwnerViewModel = vm;
+            row.IsTaskSupported = true;
+            return row;
+        }
+        var second = CreateRow("B", "Second task");
+        vm.TaskItemViewModels = [CreateRow("A", "First task"), second];
+
+        Avalonia.Application.Current!.Resources["MdXamlPlugin"] = new Markdown.Avalonia.MdAvPlugins();
+        var view = new MFAAvalonia.Views.Pages.TaskQueueView { DataContext = vm };
+        var list = view.FindControl<ListBox>("TaskListBox")!;
+        var introduction = view.FindControl<Markdown.Avalonia.MarkdownScrollViewer>("Introduction")!;
+        // Exercise the real queue controls without rendering the surrounding dashboard templates.
+        view.GetType().GetMethod("UpdateViewModelSubscription", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(view, [vm]);
+        list.SelectedItem = second;
+        Assert.True(second.EnableSetting);
+        Assert.Equal("Second task", introduction.Markdown);
+
+        var previousRows = vm.TaskItemViewModels;
+        var reloaded = CreateRow("B", "Second task");
+        vm.TaskItemViewModels = [CreateRow("A", "First task"), reloaded];
+        TaskLoader.RestoreSettingsSelection(previousRows, vm.TaskItemViewModels, second);
+        view.GetType().GetMethod("ClearUnsupportedSelection", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(view, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(reloaded, list.SelectedItem);
+        Assert.True(reloaded.EnableSetting);
+        Assert.False(vm.TaskItemViewModels[0].EnableSetting);
+        Assert.Equal("Second task", introduction.Markdown);
     });
 
     [Fact]
