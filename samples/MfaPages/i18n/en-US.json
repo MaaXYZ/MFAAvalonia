@@ -42,5 +42,11 @@
   "demo.recognize": "Recognize Demo",
   "demo.pipeline": "Run Demo entry",
   "demo.history": "History",
-  "demo.message": "Send count to badge page"
+  "demo.message": "Send count to badge page",
+  "demo.presets": "Inspect preset",
+  "demo.usePreset": "Apply QuickDemo",
+  "demo.nativeTask": "Native options",
+  "demo.readData": "Read local stats",
+  "demo.report": "View report",
+  "demo.watch": "Watch Demo node"
 }

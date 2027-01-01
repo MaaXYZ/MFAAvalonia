@@ -26,9 +26,14 @@
       "label": "$demo.task",
       "entry": "Demo",
       "option": [
-        "Mode",
-        "Count"
+        "Mode"
       ]
+    }
+  ],
+  "preset": [
+    {
+      "name": "QuickDemo",
+      "task": [{ "name": "Demo", "enabled": true, "option": { "Mode": "Quick", "Count": "3" } }]
     }
   ],
   "option": {
@@ -39,7 +44,8 @@
           "name": "Standard"
         },
         {
-          "name": "Quick"
+          "name": "Quick",
+          "option": ["Count"]
         }
       ]
     },

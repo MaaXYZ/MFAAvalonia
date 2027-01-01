@@ -15,7 +15,9 @@
       "permissions": ["task.read", "task.control", "screenshot", "navigation",
         "controller.read", "controller.control", "resource.read", "resource.control",
         "task.write", "option.read", "option.write", "ui", "storage", "instance.read", "log.read",
-        "instance.control", "tasker.read", "preview", "badge", "messaging", "history.read", "recognition", "pipeline"],
+        "instance.control", "tasker.read", "preview", "badge", "messaging", "history.read", "recognition", "pipeline",
+        "preset.read", "preset.apply", "data.read", "node.read"],
+      "data_roots": { "reports": "{PROJECT_DIR}/resource/reports" },
       "recognition_nodes": ["Demo"],
       "pipeline_entries": ["Demo"],
       "keep_alive": true

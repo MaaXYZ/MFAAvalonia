@@ -150,7 +150,7 @@ Include the [TypeScript declarations](../../sdk/mfa.d.ts) in `tsconfig.json` or 
 
 Identify tasks by unique PI name or by row ID from `task.list()`. Refresh IDs after a queue reload, instance switch or device discovery. `controller.screenshot()` aliases `screenshot()` and requires the same separate permission. Device, resource, instance, task and option mutations require native confirmation. `ui.confirm()` does not grant permission. Cancellation returns `false`; rejected calls expose `error.code`. Refresh state when returning to a page or switching instances.
 
-Options support applicable top-level select, switch, checkbox and plain input definitions. Pass a case name, an array of case names or a field/value object. A single input accepts a scalar; Yes/No switches also accept booleans. `null` resets to the project default. Batch updates validate before committing. Password, file, directory, hotkey and nested options are excluded.
+Options support applicable select, switch, checkbox and plain input definitions. Pass a case name, an array of case names or a field/value object. A single input accepts a scalar; Yes/No switches also accept booleans. `null` resets to the project default. Batch updates validate before committing. Password, file, directory and hotkey options are excluded. SDK 1.3 adds nested options.
 
 `options.scope` can be `page` (default, private), `instance` (shared within an instance) or `project` (shared across the project). Each scope holds up to 256 KiB. Requests including the JSON envelope are limited to 8192 characters. Storage is plaintext; do not save secrets. Logs and device labels may include local system information.
 
@@ -221,3 +221,46 @@ Declare both permissions and exact, case-sensitive names on the local page in `m
 - `await mfa.recognition.run('ReadScore')` uses a fresh device screenshot and the resource node’s recognition settings without executing its action or successors. The result is `{name, algorithm, hit, box, detail}`. `box` is `[x,y,width,height]`; oversized raw details return `null`.
 - `await mfa.pipeline.run('Collect')` runs the full flow including successors. Pages cannot supply Pipeline overrides. `true` means submitted, not completed. Use `task.stop()` with `task.control` to stop it.
 - Both require a connected, idle instance and confirmation on each call. Cancellation returns `false`; unlisted names fail with `node_not_allowed`. The Debug sample uses `Demo` with `DirectHit` and `DoNothing` and does not click the device.
+
+## SDK 1.3: working with the native task page
+
+Add a local page under `pages` in `mfa.json`. Grant only the permissions you need. PI tasks, presets and translations still come from `interface.json`.
+
+```json
+{
+  "name": "Dashboard",
+  "source": "./pages/index.html",
+  "permissions": ["task.read", "option.read", "option.write", "navigation",
+                  "preset.read", "preset.apply", "node.read", "data.read"],
+  "data_roots": {
+    "catalog": "{PROJECT_DIR}/resource/catalog",
+    "reports": "{PI_USER_DATA_DIR}/reports"
+  }
+}
+```
+
+```js
+window.addEventListener('mfa:ready', async () => {
+  for (const event of ['node.started', 'node.completed', 'node.failed', 'node.focus'])
+    mfa.on(event, ({name, message, text}) => console.log(name, message, text));
+  await mfa.node.subscribe(['Demo']);
+  const tree = await mfa.option.schema('Demo');
+  const presets = await mfa.preset.list();
+  console.log(tree, presets);
+});
+```
+
+### Nested options and navigation
+
+`option.schema(task)` retains the root array and recursively describes applicable, safe options. `children` includes inactive branches. `choices[].options` links each case to child paths. `selected` describes the case; `active` reflects ancestor selections. Reading inactive branches does not change saved values. Cycles are truncated; the limit is 28 levels and 2,048 options.
+
+Use a unique name or the returned JSON Pointer-style `path` with `get/set/setMany/reset`. Use paths for duplicate names. `await mfa.option.setMany('Demo', { '/Mode/Count': 3, '/Mode': 'Quick' })` validates the final branch regardless of key order. Inactive children fail with `inactive_option`. Changes are saved together only after native validation.
+
+`await mfa.tabs.openTask('Demo', '/Mode/Count')` opens the native task page, selects the task and attempts to scroll to the active option. Omit the second argument to select just the task. Requires `navigation` and `task.read`, plus `option.read` for an option. A `true` reply means navigation was accepted; the source page may unload immediately.
+
+### Presets, node events and data
+
+- `preset.read`: `preset.list()` filters presets by controller and resource. `preset.get(name)` returns the name, label and ordered task summaries without raw options. With `preset.apply`, `await mfa.preset.apply('QuickDemo')` replaces the queue through the native preset flow after confirmation. It does not start tasks. Refresh task IDs afterwards.
+- `node.read`: register listeners and then call `node.subscribe(names)` to set a document-wide exact name filter. The default and `[]` disable delivery; `null` matches all. Delivery pauses while hidden. Events cover Pipeline node start, success, failure and resolved focus text. `message` is the MaaFW message name; `text` is for focus only. Embedded images, text over 4,096 characters, raw callbacks and screenshots are omitted.
+- `data.read`: restrict reads to declared `data_roots` under project resources or user data. On this host `PI_USER_DATA_DIR` maps to the project data root. Use dedicated subdirectories without sensitive files. Absolute paths, parent traversal, links and junctions are rejected. No write or execute API is provided.
+- `data.list('reports', 'daily')` returns up to 500 directories and supported files. Omit the path to list the alias root. `data.readJson('reports', 'results.json')` parses JSON. `data.image('catalog', 'item.png')` returns a PNG/JPEG/WebP data URL (4 MiB maximum). `data.openReport('reports', 'summary.txt')` displays TXT, MD or LOG as plain text in a native dialog. Reports and JSON must be UTF-8 and at most 512 KiB.

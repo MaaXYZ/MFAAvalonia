@@ -76,7 +76,20 @@ window.addEventListener('mfa:ready', () => {
         await refresh();
         return result;
     }
+    for (const event of ['node.started', 'node.completed', 'node.failed', 'node.focus'])
+        mfa.on(event, data => logEvent(event, data));
     const actions = {
+        async presets() {
+            const presets = await mfa.preset.list();
+            logEvent('preset', presets.length ? await mfa.preset.get(presets[0].name) : []);
+        },
+        usePreset: () => change(mfa.preset.apply('QuickDemo')),
+        nativeTask: () => mfa.tabs.openTask(tasks.value, 'Mode'),
+        async readData() {
+            logEvent('reports', [await mfa.data.list('reports'), await mfa.data.readJson('reports', 'results.json')]);
+        },
+        report: () => mfa.data.openReport('reports', 'summary.txt'),
+        watch: () => mfa.node.subscribe(['Demo']),
         async openTab() {
             if (!await mfa.tabs.open($('#tabs').value)) return false;
         },
@@ -112,7 +125,8 @@ window.addEventListener('mfa:ready', () => {
         async options() {
             resetFields();
             const schema = await mfa.option.schema(tasks.value);
-            for (const field of schema) {
+            function render(field, parent) {
+                const key = field.path ?? field.name;
                 const group = document.createElement('div');
                 group.textContent = field.label || field.name;
                 if (field.type === 'input') {
@@ -124,7 +138,7 @@ window.addEventListener('mfa:ready', () => {
                         group.append(input);
                         return input;
                     });
-                    readValues.set(field.name, () => Object.fromEntries(inputs.map(input => [input.name, input.value])));
+                    readValues.set(key, () => Object.fromEntries(inputs.map(input => [input.name, input.value])));
                 } else {
                     const select = document.createElement('select');
                     select.multiple = field.type === 'checkbox';
@@ -132,10 +146,27 @@ window.addEventListener('mfa:ready', () => {
                     for (const choice of field.choices ?? [])
                         select.add(new Option(choice.label || choice.name, choice.name, false, selected.includes(choice.name)));
                     group.append(select);
-                    readValues.set(field.name, () => select.multiple ? [...select.selectedOptions].map(o => o.value) : select.value);
+                    readValues.set(key, () => select.multiple ? [...select.selectedOptions].map(o => o.value) : select.value);
                 }
-                $('#fields').append(group);
+                parent.append(group);
+                if (field.children?.length) {
+                    const children = document.createElement('div');
+                    group.append(children);
+                    const update = () => {
+                        const value = readValues.get(key)();
+                        const selected = Array.isArray(value) ? value : [value];
+                        const paths = field.choices.filter(c => selected.includes(c.name)).flatMap(c => c.options);
+                        for (const child of children.children) child.hidden = !paths.includes(child.dataset.path);
+                    };
+                    for (const child of field.children) render(child, children);
+                    group.querySelector('select').onchange = update;
+                    update();
+                }
+                group.dataset.path = key;
+                const read = readValues.get(key);
+                readValues.set(key, () => group.closest('[hidden]') ? undefined : read());
             }
+            for (const field of schema) render(field, $('#fields'));
             $('#apply').hidden = !schema.length;
             logEvent('schema', schema.map(f => f.name));
         },

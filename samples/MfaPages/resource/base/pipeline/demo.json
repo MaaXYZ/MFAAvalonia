@@ -1,5 +1,6 @@
 {
   "Demo": {
-    "action": "DoNothing"
+    "action": "DoNothing",
+    "focus": { "Node.PipelineNode.Succeeded": "Demo OK" }
   }
 }
