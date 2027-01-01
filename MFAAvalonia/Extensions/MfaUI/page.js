@@ -95,7 +95,7 @@
         'permissions.list', 'permissions.has', 'on', 'off']);
     const api = {
         i18n, on, off: (type, fn) => listeners.get(type)?.delete(fn),
-        sdk: {version: '1.3.0', supports: name => supported.has(name)},
+        sdk: {version: '1.0.0', supports: name => supported.has(name)},
         permissions: {list: () => [...state.permissions], has: permission => state.permissions.includes(permission)},
         app: {info: () => ({...state.app, language:state.locale}), project: () => ({...state.project})},
         event(document, type, data) {

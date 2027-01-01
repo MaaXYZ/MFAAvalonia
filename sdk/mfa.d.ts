@@ -1,4 +1,4 @@
-﻿/** MFA Pages SDK 1.3. Include in tsconfig or use a triple-slash reference. Wait for mfa:ready. */
+﻿/** MFA Pages SDK 1.0.0. Include in tsconfig or use a triple-slash reference. Wait for mfa:ready. */
 declare namespace MFA {
     type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
     type Permission = 'preset.read' | 'preset.apply' | 'node.read' | 'data.read' | 'task.read' | 'task.control' | 'task.write' | 'option.read' | 'option.write'

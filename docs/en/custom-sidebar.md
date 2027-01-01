@@ -1,4 +1,4 @@
-# Custom sidebar pages (MFA Pages v1)
+# Custom sidebar pages (MFA Pages SDK 1.0.0)
 
 To add pages to the desktop sidebar, put `mfa.json` next to `interface.json` or `interface.jsonc`. No Project Interface (PI) changes or `__mfa_*` fields are needed. Without a manifest, the sidebar stays unchanged.
 
@@ -128,9 +128,9 @@ MFA asks for confirmation before every task control action or screenshot. Switch
 
 **Use trusted resource packages only.** Local scripts can read project translations and may access the network. Navigation restrictions are not a network sandbox. Do not load untrusted scripts in a privileged page.
 
-## SDK 1.1: custom dashboards
+## Custom dashboards
 
-Include the [TypeScript declarations](../../sdk/mfa.d.ts) in `tsconfig.json` or reference a local copy with `/// <reference path="./mfa.d.ts" />`. No extra script is needed. The manifest version remains `1`. `mfa.sdk.version` identifies the SDK. `mfa.sdk.supports(method)` checks availability, not authorization. `mfa.permissions.list()` and `.has(permission)` report known permissions declared by this page. `mfa.app.info()` and `mfa.app.project()` return host and project metadata synchronously.
+Include the [TypeScript declarations](../../sdk/mfa.d.ts) in `tsconfig.json` or reference a local copy with `/// <reference path="./mfa.d.ts" />`. No extra script is needed. `mfa.sdk.version` returns `1.0.0`. `mfa.sdk.supports(method)` checks method availability. Use `mfa.permissions.list()` or `.has(permission)` to check the known permissions declared by this page. `mfa.app.info()` and `mfa.app.project()` return host and project metadata synchronously.
 
 | Permission | Methods (omit the `mfa.` prefix here) |
 | --- | --- |
@@ -150,7 +150,7 @@ Include the [TypeScript declarations](../../sdk/mfa.d.ts) in `tsconfig.json` or 
 
 Identify tasks by unique PI name or by row ID from `task.list()`. Refresh IDs after a queue reload, instance switch or device discovery. `controller.screenshot()` aliases `screenshot()` and requires the same separate permission. Device, resource, instance, task and option mutations require native confirmation. `ui.confirm()` does not grant permission. Cancellation returns `false`; rejected calls expose `error.code`. Refresh state when returning to a page or switching instances.
 
-Options support applicable select, switch, checkbox and plain input definitions. Pass a case name, an array of case names or a field/value object. A single input accepts a scalar; Yes/No switches also accept booleans. `null` resets to the project default. Batch updates validate before committing. Password, file, directory and hotkey options are excluded. SDK 1.3 adds nested options.
+Options support applicable select, switch, checkbox and plain input definitions, including [nested options](#nested-options-and-navigation). Pass a case name, an array of case names or a field/value object. A single input accepts a scalar. Yes/No switches also accept booleans. `null` resets to the project default. Batch updates validate before committing. Password, file, directory and hotkey options are excluded.
 
 `options.scope` can be `page` (default, private), `instance` (shared within an instance) or `project` (shared across the project). Each scope holds up to 256 KiB. Requests including the JSON envelope are limited to 8192 characters. Storage is plaintext; do not save secrets. Logs and device labels may include local system information.
 
@@ -179,7 +179,7 @@ window.addEventListener('mfa:ready', () => {
 - `queue.started`, `queue.completed`, `task.changed`, `task.progress`, `task.started`, `task.completed`, `task.failed`, `task.stopped`
 - `option.changed`, `log.appended`
 
-## SDK 1.2: runtime, monitoring and page communication
+## Runtime, monitoring and page communication
 
 After `mfa:ready`, query the active instance with the following methods. They require `instance.read`, `tasker.read`, `controller.read` and `controller.read`, respectively. They return snapshots without connecting to a device or exposing native handles. `tasker.current()` returns `null` when there is no main Tasker, even if a controller is selected. `tasker.running` describes native execution; use `task.progress()` for queue state.
 
@@ -222,7 +222,7 @@ Declare both permissions and exact, case-sensitive names on the local page in `m
 - `await mfa.pipeline.run('Collect')` runs the full flow including successors. Pages cannot supply Pipeline overrides. `true` means submitted, not completed. Use `task.stop()` with `task.control` to stop it.
 - Both require a connected, idle instance and confirmation on each call. Cancellation returns `false`; unlisted names fail with `node_not_allowed`. The Debug sample uses `Demo` with `DirectHit` and `DoNothing` and does not click the device.
 
-## SDK 1.3: working with the native task page
+## Working with the native task page
 
 Add a local page under `pages` in `mfa.json`. Grant only the permissions you need. PI tasks, presets and translations still come from `interface.json`.
 
