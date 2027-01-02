@@ -469,7 +469,7 @@ public partial class TaskOptionGenerator
         var comboBox = new ComboBox
         {
             MinWidth = 120,
-            Classes = { "LimitWidth" },
+            Classes = { "LimitWidth", "OptionEditor" },
             ItemsSource = interfaceOption.Cases,
             SelectedIndex = selectionValid ? selectedIndex : -1,
             HorizontalAlignment = HorizontalAlignment.Stretch

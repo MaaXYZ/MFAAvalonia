@@ -41,11 +41,17 @@
     <Style Selector="Border.OptionDivider">
         <Setter Property="Background" Value="{DynamicResource OptionDivider}" />
     </Style>
-    <Style Selector="Border.OptionSurface TextBox">
+    <Style Selector="Border.OptionSurface TextBox, Border.OptionSurface ComboBox.OptionEditor">
         <Setter Property="Background" Value="{DynamicResource OptionEditorFill}" />
         <Setter Property="CornerRadius" Value="8" />
     </Style>
     <Style Selector="Border.OptionSurface TextBox /template/ Panel#PART_RootPanel">
         <Setter Property="Margin" Value="0" />
+    </Style>
+    <!-- Suki's ComboBox template reserves 5 DIP around the visible field for its shadow. -->
+    <Style Selector="Border.OptionSurface ComboBox.OptionEditor">
+        <Setter Property="Margin" Value="-5" />
+        <Setter Property="Height" Value="46" />
+        <Setter Property="Padding" Value="10,0,0,0" />
     </Style>
 </Styles>

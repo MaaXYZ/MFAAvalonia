@@ -41,23 +41,31 @@ public partial class TaskOptionGenerator
         DefaultResetContext context, Func<bool> canRestore, Action restore, Control? focusTarget = null)
     {
         var state = new DefaultResetButtonState();
+        var arrow = new Avalonia.Controls.Shapes.Path
+        {
+            Width = 20, Height = 20,
+            // Keep the idle arrow subtle. The button theme adds its disabled opacity.
+            Opacity = 0.55,
+            Data = Geometry.Parse("M 3,3 V 8 H 8 M 3,8 A 7,7 0 1 1 4,14"),
+            StrokeThickness = 1.75,
+            StrokeLineCap = PenLineCap.Round,
+            StrokeJoin = PenLineJoin.Round
+        };
         var button = new Button
         {
             Width = ResetSize,
             Height = ResetSize,
+            MinHeight = ResetSize,
             MinWidth = ResetSize,
             Padding = new Thickness(6),
             Margin = new Thickness(ResetGap, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Content = new FluentIcons.Avalonia.Fluent.FluentIcon
-            {
-                Icon = FluentIcons.Common.Icon.ArrowReset,
-                IconSize = FluentIcons.Common.IconSize.Size16,
-                IconVariant = FluentIcons.Common.IconVariant.Regular
-            }
+            Content = arrow
         };
+        arrow.Bind(Avalonia.Controls.Shapes.Shape.StrokeProperty,
+            new Binding(nameof(Button.Foreground)) { Source = button });
         AutomationProperties.SetAutomationId(button, automationId);
         AutomationProperties.SetName(button, $"{tooltipKey.ToLocalization()}: {targetName}");
         button.Bind(ToolTip.TipProperty, LanguageHelper.CreateI18nBinding(tooltipKey));
@@ -70,11 +78,6 @@ public partial class TaskOptionGenerator
                 new Binding(nameof(TaskQueueViewModel.Idle)) { Source = viewModel },
                 new Binding(nameof(DefaultResetButtonState.CanRestore)) { Source = state }
             }
-        });
-        button.Bind(Visual.OpacityProperty, new Binding(nameof(DefaultResetButtonState.CanRestore))
-        {
-            Source = state,
-            Converter = new FuncValueConverter<bool, double>(value => value ? 0.85 : 0)
         });
 
         void Refresh() => state.CanRestore = !context.Restoring && !context.Confirming && canRestore();

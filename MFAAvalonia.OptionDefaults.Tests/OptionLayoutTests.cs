@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -13,6 +14,59 @@ namespace MFAAvalonia.OptionDefaults.Tests;
 
 public partial class OptionControlsTests
 {
+    [Fact]
+    public Task SelectAndInputAlignVisibleFramesAndResetButtons() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var select = CreateSelectionControl(context, new() { Name = "choice" }, SelectDefinition("select", "A"));
+        var input = context.Generator.CreateInputControl(new() { Name = "note" }, new()
+        {
+            Type = "input", Name = "note", Inputs = [new() { Name = "note", Default = "Text" }]
+        });
+        var card = new Border
+        {
+            Classes = { "OptionSurface" }, Padding = new Thickness(12),
+            Child = new StackPanel { Children = { select, input } }
+        };
+        var app = new Uri("avares://MFAAvalonia.Core/");
+        card.Styles.Add(new SukiUI.SukiTheme());
+        card.Resources.MergedDictionaries.Add(new ResourceInclude(app) { Source = new Uri(app, "Assets/Theme/LightTheme.axaml") });
+        card.Styles.Add(new StyleInclude(app) { Source = new Uri(app, "Assets/Style/TaskOptions.axaml") });
+        context.Show(card);
+        var combo = select.GetVisualDescendants().OfType<ComboBox>().Single();
+        var frame = combo.GetVisualDescendants().OfType<Control>().Single(c => c.Name == "border" && c.TemplatedParent == combo);
+        var text = input.GetVisualDescendants().OfType<Panel>().Single(p => p.Name == "PART_RootPanel");
+        var choiceReset = FindReset(select, "RestoreResourceDefault:choice");
+        var noteReset = FindReset(input, "RestoreResourceDefault:note");
+        choiceReset.Transitions = noteReset.Transitions = null;
+        combo.SelectedIndex = 1;
+        foreach (var width in new[] { 640, 320 })
+        {
+            context.Window.Width = width;
+            Dispatcher.UIThread.RunJobs();
+            context.Window.UpdateLayout();
+            Assert.Equal(text.Bounds.Size, frame.Bounds.Size);
+            Assert.Equal(text.TranslatePoint(default, card)!.Value.X, frame.TranslatePoint(default, card)!.Value.X, 1);
+            Assert.Equal(noteReset.TranslatePoint(default, card)!.Value.X, choiceReset.TranslatePoint(default, card)!.Value.X, 1);
+            Assert.True(choiceReset.IsEnabled);
+            Assert.False(noteReset.IsEnabled);
+            Assert.True(choiceReset.Opacity > noteReset.Opacity);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(2);
+            using var screenshot = context.Window.CaptureRenderedFrame();
+            Assert.NotNull(screenshot);
+            foreach (var reset in new[] { choiceReset, noteReset })
+            {
+                // A missing glyph can still measure correctly. Check for ink inside the button.
+                var center = reset.TranslatePoint(new Point(reset.Bounds.Width / 2, reset.Bounds.Height / 2), context.Window)!.Value;
+                var ink = 0;
+                for (var y = -10; y < 10; y++)
+                for (var x = -10; x < 10; x++)
+                    if (ReadPixel(screenshot, (int)center.X + x, (int)center.Y + y)[1] < 225) ink++;
+                Assert.True(ink >= 20, $"Only {ink} visible pixels in reset button at {center}");
+            }
+        }
+    });
+
     [Fact]
     public Task OptionGuttersStaySymmetricWithAndWithoutScrollBar() => Run(() =>
     {
@@ -71,7 +125,8 @@ public partial class OptionControlsTests
         Assert.Equal(3, editors.Length);
         var reset = FindReset(group, "RestoreResourceDefault:file");
         reset.Transitions = null;
-        Assert.Equal(0, reset.Opacity);
+        Assert.InRange(reset.Opacity, 0.1, 0.9);
+        Assert.False(reset.IsEnabled);
         foreach (var width in new[] { 640, 320 })
         {
             context.Window.Width = width;
@@ -91,11 +146,12 @@ public partial class OptionControlsTests
         var originalWidth = file.Bounds.Width;
         file.Text = "changed.json";
         Dispatcher.UIThread.RunJobs();
-        Assert.True(reset.Opacity > 0 && reset.IsEnabled);
+        Assert.True(reset.Opacity == 1 && reset.IsEnabled);
         Assert.Equal(originalWidth, file.Bounds.Width);
         Click(reset);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(0, reset.Opacity);
+        Assert.InRange(reset.Opacity, 0.1, 0.9);
+        Assert.False(reset.IsEnabled);
         Assert.Equal(originalWidth, file.Bounds.Width);
     });
 }
