@@ -25,6 +25,8 @@ declare namespace MFA {
         choices: (Entry & { selected: boolean; options: string[] })[] | null; fields: (Entry & { type: string | null })[] | null;
     };
     type Message = { title?: string; message: string };
+    type DataEntry = { name: string; directory: boolean; size: number | null; modifiedAt: string };
+    type DirectoryPage = { items: DataEntry[]; page: number; pageSize: number; total: number; hasMore: boolean };
     type NodeEvent = { name: string; message: string; text: string | null };
     type Events = {
         'node.started': NodeEvent; 'node.completed': NodeEvent; 'node.failed': NodeEvent; 'node.focus': NodeEvent;
@@ -59,7 +61,8 @@ declare namespace MFA {
             apply(name: string): Promise<boolean>;
         };
         data: {
-            list(root: string, path?: string): Promise<{ name: string; directory: boolean }[]>;
+            list(root: string, path?: string): Promise<DataEntry[]>;
+            list(root: string, path: string, pagination: { page?: number; pageSize?: number }): Promise<DirectoryPage>;
             readJson(root: string, path: string): Promise<Json>;
             image(root: string, path: string): Promise<string>;
             openReport(root: string, path: string): Promise<boolean>;

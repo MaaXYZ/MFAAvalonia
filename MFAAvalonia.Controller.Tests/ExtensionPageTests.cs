@@ -312,6 +312,50 @@ public sealed class ExtensionPageTests : IDisposable
     }
 
     [Fact]
+    public void DataPagesKeepLegacyArraysAndExposeStableMetadata()
+    {
+        var page = Assert.Single(Load("""
+            {"version":1,"pages":[{"name":"Test","source":"a.html","permissions":["data.read"],
+             "data_roots":{"reports":"{PI_USER_DATA_DIR}/reports"}}]}
+            """));
+        var dir = Directory.CreateDirectory(Path.Combine(_root, "reports"));
+        var time = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var name in new[] { "c.htm", "b.html", "a.json" })
+        {
+            var file = Path.Combine(dir.FullName, name);
+            File.WriteAllText(file, "{}");
+            File.SetLastWriteTimeUtc(file, time);
+        }
+        File.SetLastWriteTimeUtc(Path.Combine(dir.FullName, "c.htm"), time.AddHours(1));
+        JsonElement List(int pageNo, int size) => JsonSerializer.SerializeToElement(PageData.Read(_root, page, "data.list",
+            JsonSerializer.SerializeToElement(new { root = "reports", path = "", pagination = new { page = pageNo, pageSize = size } })));
+        var first = List(1, 2);
+        Assert.Equal(3, first.GetProperty("total").GetInt32());
+        Assert.True(first.GetProperty("hasMore").GetBoolean());
+        var items = first.GetProperty("items");
+        Assert.Equal("c.htm", items[0].GetProperty("name").GetString());
+        Assert.Equal("a.json", items[1].GetProperty("name").GetString());
+        Assert.Equal(time, items[1].GetProperty("modifiedAt").GetDateTime());
+        Assert.Equal(2, items[1].GetProperty("size").GetInt64());
+        Assert.False(List(2, 2).GetProperty("hasMore").GetBoolean());
+        Assert.Equal(0, List(int.MaxValue, 500).GetProperty("items").GetArrayLength());
+        Assert.Throws<PageError>(() => List(0, 1));
+        Assert.Throws<PageError>(() => List(1, 501));
+        object Read(string method, string path) => PageData.Read(_root, page, method,
+            JsonSerializer.SerializeToElement(new { root = "reports", path }));
+        Assert.Equal(3, JsonSerializer.SerializeToElement(Read("data.list", "")).GetArrayLength());
+        Assert.IsType<PageData.HtmlReport>(Read("data.openReport", "b.html"));
+        Assert.IsType<PageData.HtmlReport>(Read("data.openReport", "c.htm"));
+        Assert.Throws<PageError>(() => Read("data.openReport", "../b.html"));
+        Assert.Throws<PageError>(() => Read("data.readJson", "b.html"));
+        var large = Path.Combine(dir.FullName, "a.json");
+        File.WriteAllText(large, "{}" + new string(' ', 8 * 1024 * 1024 - 2));
+        Assert.IsType<JsonElement>(Read("data.readJson", "a.json"));
+        File.AppendAllText(large, " ");
+        Assert.Equal("file_too_large", Assert.Throws<PageError>(() => Read("data.readJson", "a.json")).Message);
+    }
+
+    [Fact]
     public async Task NodeFilterCanNarrowOrSuspendEvents()
     {
         var page = Assert.Single(Load("""{"version":1,"pages":[{"name":"Test","source":"a.html","permissions":["node.read"]}]}"""));

@@ -83,6 +83,22 @@ internal sealed class PageActions(ExtensionPage page, Func<bool> active, Extensi
             var output = await Task.Run(() => PageData.Read(AppPaths.DataRoot, page, method, request));
             if (!active()) throw new PageError("inactive_page");
             if (method != "data.openReport") return output;
+            if (output is PageData.HtmlReport report)
+            {
+                if (Instances.TopLevel is not Window owner) throw new PageError("report_unavailable");
+                var confirmation = await SukiMessageBox.ShowDialog(new SukiMessageBoxHost
+                {
+                    Content = (Chinese ? "在独立窗口打开 HTML 报告？报告可运行脚本并访问网络。" :
+                        "Open this HTML report in a separate window? It can run scripts and access the network.")
+                        + "\n" + report.Source.LocalPath,
+                    ActionButtonsPreset = SukiMessageBoxButtons.YesNo, IconPreset = SukiMessageBoxIcons.Warning
+                }, new SukiMessageBoxOptions { Title = page.Name });
+                if (confirmation is not SukiMessageBoxResult.Yes || !active()) return false;
+                var verified = await Task.Run(() => PageData.Read(AppPaths.DataRoot, page, method, request));
+                if (!active() || !report.Equals(verified)) return false;
+                PageHost.OpenReport(owner, report);
+                return true;
+            }
             await SukiMessageBox.ShowDialog(new SukiMessageBoxHost
             {
                 Content = new ScrollViewer { MaxHeight = 480, MaxWidth = 760,

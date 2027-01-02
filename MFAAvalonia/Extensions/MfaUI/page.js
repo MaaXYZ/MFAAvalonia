@@ -147,7 +147,8 @@
         remove: (key, options) => call('storage.remove', {key, scope:options?.scope})
     });
     api.tabs.openTask = (task, option) => call('tabs.openTask', {task, option});
-    for (const key of ['list', 'readJson', 'image', 'openReport'])
+    api.data.list = (root, path = '', pagination) => call('data.list', {root, path, pagination});
+    for (const key of ['readJson', 'image', 'openReport'])
         api.data[key] = (root, path = '') => call('data.' + key, {root, path});
     api.tabs.send = (id, data) => call('tabs.send', {id, data});
     let previewEpoch = 0;

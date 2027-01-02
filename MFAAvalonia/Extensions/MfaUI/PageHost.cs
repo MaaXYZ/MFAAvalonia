@@ -188,7 +188,28 @@ internal sealed class PageHost : ContentControl
         catch (Exception ex) { Fail(ex.Message); }
     }
 
-    internal static NativeWebView CreateWebView()
+    // Reports are not PageHost documents. No bridge, initialization script or page events.
+    internal static Window OpenReport(Window owner, PageData.HtmlReport report)
+    {
+        var web = CreateWebView(reportProfile: true);
+        var window = new Window
+        {
+            Title = Path.GetFileName(report.Source.LocalPath), Content = web,
+            Width = 1000, Height = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        web.NewWindowRequested += (_, e) => e.Handled = true;
+        web.NavigationStarted += (_, e) => e.Cancel = e.Request != report.Source;
+        web.AdapterCreated += (_, _) =>
+        {
+            try { web.Navigate(report.Source); }
+            catch (Exception ex) { LoggerHelper.Warning(ex.Message); window.Close(); }
+        };
+        window.Closed += (_, _) => (web as IDisposable)?.Dispose();
+        window.Show(owner);
+        return window;
+    }
+
+    internal static NativeWebView CreateWebView(bool reportProfile = false)
     {
         var web = new NativeWebView();
         if (OperatingSystem.IsWindows())
@@ -196,7 +217,7 @@ internal sealed class PageHost : ContentControl
             // EdgeHTML (WebView1) aborts file: navigation. Do not silently fall back to it.
             web.AdapterPreference = [WebViewAdapterType.WebView2];
             var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "MFAAvalonia", "WebView2", ProjectProfileId());
+                "MFAAvalonia", reportProfile ? "ReportWebView2" : "WebView2", ProjectProfileId());
             web.EnvironmentRequested += (_, args) =>
             {
                 if (args is WindowsWebView2EnvironmentRequestedEventArgs options)
