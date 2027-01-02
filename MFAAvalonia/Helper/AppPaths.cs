@@ -47,10 +47,11 @@ public static class AppPaths
 
         DataRoot = InstallRoot;
 #if DEBUG
-        if (Environment.GetEnvironmentVariable("MFA_PAGES_SAMPLE") == "1" &&
-            File.Exists(Path.Combine(InstallRoot, "MfaPages", "interface.json")))
+        var sample = Environment.GetEnvironmentVariable("MFA_TASK_CARDS_SAMPLE") == "1" ? "TaskCards"
+            : Environment.GetEnvironmentVariable("MFA_PAGES_SAMPLE") == "1" ? "MfaPages" : null;
+        if (sample != null && File.Exists(Path.Combine(InstallRoot, sample, "interface.json")))
         {
-            DataRoot = Path.Combine(InstallRoot, "MfaPages");
+            DataRoot = Path.Combine(InstallRoot, sample);
             _configDirectory = Path.Combine(DataRoot, "config");
         }
 #endif

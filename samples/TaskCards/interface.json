@@ -1,0 +1,39 @@
+{
+  "interface_version": 2,
+  "name": "任务卡片布局测试",
+  "version": "1.0.0",
+  "controller": [{ "name": "ADB", "type": "Adb" }],
+  "resource": [{ "name": "Demo", "path": ["{PROJECT_DIR}/resource/base"] }],
+  "task": [
+    {
+      "name": "01 · 设置和说明",
+      "entry": "Preview",
+      "default_check": false,
+      "option": ["模式", "备注"],
+      "description": "### 两张卡片各占原位\\n选择 02、03 检查合并动画，返回此任务检查分隔位置是否恢复。无需连接设备。"
+    },
+    {
+      "name": "02 · 仅任务设置",
+      "entry": "Preview",
+      "default_check": false,
+      "option": ["模式", "备注", "次数", "附加选项"]
+    },
+    {
+      "name": "03 · 仅任务说明",
+      "entry": "Preview",
+      "default_check": false,
+      "description": "### 说明应占满两张卡片\\n\\n1. 在 02 和 03 之间快速切换。\\n2. 回到 01，拖动分隔线改变两张卡片的高度比例。\\n3. 将卡片移到不同列或在中间放入另一张卡片，检查 02、03 不再合并。\\n4. 恢复上下相邻且左右对齐后再次切换。"
+    },
+    {
+      "name": "04 · 设置和说明都为空",
+      "entry": "Preview",
+      "default_check": false
+    }
+  ],
+  "option": {
+    "模式": { "type": "select", "cases": [{ "name": "普通" }, { "name": "快速" }] },
+    "备注": { "type": "input", "inputs": [{ "name": "备注", "default": "切换任务观察布局变化" }] },
+    "次数": { "type": "input", "inputs": [{ "name": "次数", "default": "3", "pipeline_type": "int" }] },
+    "附加选项": { "type": "checkbox", "cases": [{ "name": "记录日志" }, { "name": "保存结果" }] }
+  }
+}
