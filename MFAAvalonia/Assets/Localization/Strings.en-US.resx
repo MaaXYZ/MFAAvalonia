@@ -1847,7 +1847,10 @@ Please do not copy only the main executable by itself.</value>
         <value>Exit Program</value>
     </data>
     <data name="PreventSleep" xml:space="preserve">
-        <value>Prevent Sleep</value>
+        <value>Prevent computer sleep</value>
+    </data>
+    <data name="PreventDisplaySleep" xml:space="preserve">
+        <value>Also keep the screen on</value>
     </data>
     <data name="Search" xml:space="preserve">
         <value>Search...</value>

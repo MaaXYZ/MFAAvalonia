@@ -122,12 +122,40 @@ public partial class PerformanceUserControlModel : ViewModelBase
 
     });
 
-    [ObservableProperty] private bool _preventSleep = ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventSleep, false);
-
-    partial void OnPreventSleepChanged(bool value) => HandlePropertyChanged(ConfigurationKeys.PreventSleep, value, (v) =>
+    public bool PreventSleep
     {
-        SystemSleepHelper.ApplyPreventSleep(v);
-    });
+        get => SystemSleepHelper.PreventSleep;
+        set
+        {
+            if (value == PreventSleep) return;
+            // Save both before the legacy fallback can change with the parent switch.
+            ConfigurationManager.Current.SetValues(new Dictionary<string, object>
+            {
+                [ConfigurationKeys.PreventSleep] = value,
+                [ConfigurationKeys.PreventDisplaySleep] = PreventDisplaySleep
+            });
+            OnPropertyChanged();
+            SystemSleepHelper.ApplyPreventSleep();
+        }
+    }
+
+    public bool PreventDisplaySleep
+    {
+        get => SystemSleepHelper.PreventDisplaySleep;
+        set
+        {
+            if (value == PreventDisplaySleep) return;
+            HandlePropertyChanged(ConfigurationKeys.PreventDisplaySleep, value);
+            OnPropertyChanged();
+            SystemSleepHelper.ApplyPreventSleep();
+        }
+    }
+
+    internal void RefreshSleepSettings()
+    {
+        OnPropertyChanged(nameof(PreventSleep));
+        OnPropertyChanged(nameof(PreventDisplaySleep));
+    }
 
     public bool IsWindows => OperatingSystem.IsWindows();
 

@@ -4507,11 +4507,20 @@ namespace MFAAvalonia.Assets.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to 运行时阻止息屏.
+        ///   Looks up a localized string similar to 防止电脑休眠.
         /// </summary>
         public static string PreventSleep {
             get {
                 return ResourceManager.GetString("PreventSleep", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 同时防止电脑息屏.
+        /// </summary>
+        public static string PreventDisplaySleep {
+            get {
+                return ResourceManager.GetString("PreventDisplaySleep", resourceCulture);
             }
         }
         

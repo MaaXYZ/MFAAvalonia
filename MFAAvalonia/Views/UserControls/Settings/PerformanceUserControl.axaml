@@ -40,18 +40,32 @@
             <CheckBox Margin="0 0 0 8" IsChecked="{Binding UseDirectML}" IsVisible="{Binding  IsDirectMLSupported}" HorizontalAlignment="Center"
                       Content="{markup:I18n {x:Static helper:LangKeys.UseDirectMLSupportedDevice}}" VerticalAlignment="Center"> 
             </CheckBox>
-            <suki:SettingsRow IsVisible="{Binding IsWindows}">
-                <ToggleSwitch HorizontalAlignment="Right"
-                    Classes="Switch"
-                    IsChecked="{Binding PreventSleep}"
-                    VerticalAlignment="Center" />
-                <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <TextBlock TextWrapping="Wrap"
-                        FontSize="15"
-                        FontWeight="SemiBold"
-                        Text="{markup:I18n {x:Static helper:LangKeys.PreventSleep}}" />
-                </StackPanel>
-            </suki:SettingsRow>
+            <StackPanel IsVisible="{Binding IsWindows}" Spacing="10">
+                <suki:SettingsRow>
+                    <ToggleSwitch HorizontalAlignment="Right"
+                        Classes="Switch"
+                        IsChecked="{Binding PreventSleep}"
+                        VerticalAlignment="Center" />
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Text="{markup:I18n {x:Static helper:LangKeys.PreventSleep}}" />
+                    </StackPanel>
+                </suki:SettingsRow>
+                <suki:SettingsRow Margin="24,0,0,0" IsVisible="{Binding PreventSleep}">
+                    <ToggleSwitch HorizontalAlignment="Right"
+                        Classes="Switch"
+                        IsChecked="{Binding PreventDisplaySleep}"
+                        VerticalAlignment="Center" />
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                        <TextBlock TextWrapping="Wrap"
+                            FontSize="15"
+                            FontWeight="SemiBold"
+                            Text="{markup:I18n {x:Static helper:LangKeys.PreventDisplaySleep}}" />
+                    </StackPanel>
+                </suki:SettingsRow>
+            </StackPanel>
         </StackPanel>
     </suki:GlassCard>
 </UserControl>
