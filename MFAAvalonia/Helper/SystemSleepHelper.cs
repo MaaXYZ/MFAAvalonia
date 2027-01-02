@@ -19,12 +19,18 @@ public static class SystemSleepHelper
     [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     private static extern ExecutionState SetThreadExecutionState(ExecutionState esFlags);
 
-    internal static bool PreventSleep => ConfigurationManager.Current.ContainsKey(ConfigurationKeys.PreventSleep)
-        ? ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventSleep, false)
-        : bool.TryParse(GlobalConfiguration.GetValue(ConfigurationKeys.PreventSleep), out var legacy) && legacy;
+    internal static (bool PreventSleep, bool PreventDisplaySleep) CurrentSettings =>
+        ReadSettings(ConfigurationManager.Current, static () =>
+            bool.TryParse(GlobalConfiguration.GetValue(ConfigurationKeys.PreventSleep), out var legacy) && legacy);
 
-    // Older profiles used one switch for both requests. Preserve their display preference.
-    internal static bool PreventDisplaySleep => ConfigurationManager.Current.GetValue(ConfigurationKeys.PreventDisplaySleep, PreventSleep);
+    internal static (bool PreventSleep, bool PreventDisplaySleep) ReadSettings(MFAConfiguration profile, Func<bool> readLegacy)
+    {
+        var preventSleep = profile.ContainsKey(ConfigurationKeys.PreventSleep)
+            ? profile.GetValue(ConfigurationKeys.PreventSleep, false)
+            : readLegacy();
+        // Older profiles used one switch for both requests. Resolve its fallback only once.
+        return (preventSleep, profile.GetValue(ConfigurationKeys.PreventDisplaySleep, preventSleep));
+    }
 
     // SetThreadExecutionState is thread-scoped. Refresh and release on the same UI thread.
     private static DispatcherTimer? _refreshTimer;
@@ -43,7 +49,8 @@ public static class SystemSleepHelper
         try
         {
             var state = ExecutionState.ES_CONTINUOUS;
-            if (PreventSleep)
+            var settings = CurrentSettings;
+            if (settings.PreventSleep)
             {
                 if (_refreshTimer == null)
                 {
@@ -54,7 +61,7 @@ public static class SystemSleepHelper
                     _refreshTimer.Start();
 
                 state |= ExecutionState.ES_SYSTEM_REQUIRED;
-                if (PreventDisplaySleep)
+                if (settings.PreventDisplaySleep)
                     state |= ExecutionState.ES_DISPLAY_REQUIRED;
             }
 

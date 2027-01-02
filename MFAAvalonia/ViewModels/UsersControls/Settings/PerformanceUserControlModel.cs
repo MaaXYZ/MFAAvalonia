@@ -124,15 +124,16 @@ public partial class PerformanceUserControlModel : ViewModelBase
 
     public bool PreventSleep
     {
-        get => SystemSleepHelper.PreventSleep;
+        get => SystemSleepHelper.CurrentSettings.PreventSleep;
         set
         {
-            if (value == PreventSleep) return;
+            var settings = SystemSleepHelper.CurrentSettings;
+            if (value == settings.PreventSleep) return;
             // Save both before the legacy fallback can change with the parent switch.
             ConfigurationManager.Current.SetValues(new Dictionary<string, object>
             {
                 [ConfigurationKeys.PreventSleep] = value,
-                [ConfigurationKeys.PreventDisplaySleep] = PreventDisplaySleep
+                [ConfigurationKeys.PreventDisplaySleep] = settings.PreventDisplaySleep
             });
             OnPropertyChanged();
             SystemSleepHelper.ApplyPreventSleep();
@@ -141,7 +142,7 @@ public partial class PerformanceUserControlModel : ViewModelBase
 
     public bool PreventDisplaySleep
     {
-        get => SystemSleepHelper.PreventDisplaySleep;
+        get => SystemSleepHelper.CurrentSettings.PreventDisplaySleep;
         set
         {
             if (value == PreventDisplaySleep) return;
