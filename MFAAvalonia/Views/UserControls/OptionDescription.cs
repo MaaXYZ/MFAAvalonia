@@ -3,9 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using MFAAvalonia.Assets.Localization;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Extensions;
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.RegularExpressions;
 
@@ -46,6 +48,12 @@ internal sealed class OptionDescription : StackPanel
         _body.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("SukiLowText"));
         _toggle.Bind(Button.ForegroundProperty, new DynamicResourceExtension("SukiPrimaryColor"));
         _toggle.Click += (_, _) => SetExpanded(_body.MaxLines != 0);
+        AttachedToVisualTree += (_, _) =>
+        {
+            UpdateToggleText();
+            LanguageHelper.LanguageChanged += OnLanguageChanged;
+        };
+        DetachedFromVisualTree += (_, _) => LanguageHelper.LanguageChanged -= OnLanguageChanged;
         Children.Add(_body);
         Children.Add(_toggle);
     }
@@ -78,7 +86,19 @@ internal sealed class OptionDescription : StackPanel
     private void SetExpanded(bool expanded)
     {
         _body.MaxLines = expanded ? 0 : 2;
-        _toggle.Content = (expanded ? LangKeys.CollapseDescription : LangKeys.ExpandDescription).ToLocalization();
+        UpdateToggleText();
+    }
+
+    private void OnLanguageChanged(object? sender, LanguageHelper.LanguageEventArgs e) => UpdateToggleText();
+
+    private void UpdateToggleText()
+    {
+        var key = _body.MaxLines == 0 ? LangKeys.CollapseDescription : LangKeys.ExpandDescription;
+        var text = key.ToLocalization();
+        // Standalone previews can render before the application registers its language plugin.
+        _toggle.Content = text == key
+            ? Strings.ResourceManager.GetString(key, CultureInfo.GetCultureInfo(LanguageHelper.CurrentLanguage))
+            : text;
     }
 
     protected override Size MeasureOverride(Size availableSize)

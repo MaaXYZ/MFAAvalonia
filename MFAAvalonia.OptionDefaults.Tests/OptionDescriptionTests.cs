@@ -52,10 +52,12 @@ public partial class OptionControlsTests
         var body = Assert.IsType<TextBlock>(view.Children[0]);
         var toggle = Assert.IsType<Button>(view.Children[1]);
         Assert.True(toggle.IsVisible);
+        Assert.NotEqual(LangKeys.ExpandDescription, Assert.IsType<string>(toggle.Content));
         Assert.Equal(2, body.TextLayout.TextLines.Count);
         Click(toggle);
         Dispatcher.UIThread.RunJobs();
         Assert.True(body.TextLayout.TextLines.Count > 2);
+        Assert.NotEqual(LangKeys.CollapseDescription, Assert.IsType<string>(toggle.Content));
         Click(toggle);
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, body.TextLayout.TextLines.Count);

@@ -7,6 +7,7 @@ using MFAAvalonia.Extensions.MaaFW;
 using MFAAvalonia.Helper;
 using MFAAvalonia.Helper.ValueType;
 using MFAAvalonia.Localization;
+using MFAAvalonia.Views.UserControls;
 using SukiUI;
 using System;
 using System.Globalization;
@@ -38,11 +39,21 @@ public partial class OptionControlsTests
         row.UnavailableReasonKey = LangKeys.TaskMissingFromResource;
         try
         {
+            using var context = new OptionControlsTestContext();
+            var description = new OptionDescription { Width = 120, Description = new string('A', 120) };
+            context.Show(description);
+            var toggle = Assert.IsType<Button>(description.Children[1]);
+            Assert.True(toggle.IsVisible);
+            var expanded = false;
             foreach (var language in new[] { "zh-CN", "zh-Hant", "en-US", "ja-JP", "ko-KR" })
             {
                 LanguageHelper.ChangeLanguage(language);
                 Dispatcher.UIThread.RunJobs();
                 var culture = new CultureInfo(language);
+                Assert.Equal(resources.GetString(expanded ? LangKeys.CollapseDescription : LangKeys.ExpandDescription, culture), toggle.Content);
+                Click(toggle);
+                expanded = !expanded;
+                Assert.Equal(resources.GetString(expanded ? LangKeys.CollapseDescription : LangKeys.ExpandDescription, culture), toggle.Content);
                 Assert.True(status.IsVisible);
                 Assert.Equal(resources.GetString(LangKeys.OptionSavedSelectionInvalid, culture), status.Text);
                 Assert.Equal(resources.GetString(LangKeys.TaskMissingFromResource, culture), row.UnavailableReason);
