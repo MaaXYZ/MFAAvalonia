@@ -192,6 +192,10 @@
             <Setter Property="Margin" Value="12" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
+        <!-- Keep empty-state text from flashing through a card as it slides closed. -->
+        <Style Selector="dashboard|DashboardCard.SharingSpace StackPanel.QueuePlaceholder">
+            <Setter Property="Opacity" Value="0" />
+        </Style>
         <Style Selector="StackPanel.QueuePlaceholder TextBlock">
             <Setter Property="TextAlignment" Value="Center" />
             <Setter Property="MaxWidth" Value="320" />
@@ -559,7 +563,7 @@
                                      Columns="12"
                                      Rows="8"
                                      CellSpacing="6">
-            <dashboard:DashboardCard x:Name="SettingCard" TitleIcon="Settings"
+            <dashboard:DashboardCard x:Name="SettingCard" ClipToBounds="True" TitleIcon="Settings"
                                      CardId="settings"
                                      GridColumn="3"
                                      GridRow="0"
@@ -941,7 +945,7 @@
                 </Grid>
             </dashboard:DashboardCard>
 
-            <dashboard:DashboardCard x:Name="IntroductionCard" TitleIcon="Document"
+            <dashboard:DashboardCard x:Name="IntroductionCard" ClipToBounds="True" TitleIcon="Document"
                                      CardId="task_desc"
                                      GridColumn="3"
                                      GridRow="5"

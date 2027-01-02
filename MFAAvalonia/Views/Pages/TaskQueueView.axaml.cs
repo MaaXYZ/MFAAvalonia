@@ -622,51 +622,19 @@ public partial class TaskQueueView : UserControl
         CommonOptionSettings?.Children.Clear();
         AdvancedOptionSettings?.Children.Clear();
         _introductionLoad.Invalidate();
-        Introduction.Markdown = "";
-        SetHiddenMode();
+        UpdateTaskCards(string.Empty);
     }
 
-    private void SetMarkDown(string markDown)
+    private void UpdateTaskCards(string description)
     {
-        Introduction.Markdown = markDown;
+        // Use the generated rows: controller/resource filters may remove every declared
+        // option, while repeatable and special tasks can add rows without PI options.
+        var hasSettings = CommonPanelCache.Values.Concat(AdvancedPanelCache.Values)
+            .Any(panel => panel is Panel { IsVisible: true, Children.Count: > 0 });
+        var hasDescription = !string.IsNullOrWhiteSpace(description);
+        Introduction.Markdown = hasDescription ? description : string.Empty;
+        TaskQueueDashboardGrid.SetContentPair(SettingCard, IntroductionCard, hasSettings, hasDescription);
     }
-
-    /// <summary>
-    /// 设置仅显示 SettingCard 的模式（折叠 IntroductionCard）
-    /// </summary>
-    private void SetSettingOnlyMode()
-    {
-        IntroductionCard.IsVisible = true;
-        if (TaskQueueDashboardGrid?.HasSavedLayout() == true)
-        {
-            return;
-        }
-        TaskListCard.GridRowSpan = 8;
-        TaskListCard.ExpandedRowSpan = 8;
-    }
-
-    /// <summary>
-    /// 设置正常模式（SettingCard 和 IntroductionCard 都显示）
-    /// </summary>
-    private void SetNormalMode()
-    {
-        IntroductionCard.IsVisible = true;
-        if (TaskQueueDashboardGrid?.HasSavedLayout() == true)
-        {
-            return;
-        }
-        TaskListCard.GridRowSpan = 8;
-        TaskListCard.ExpandedRowSpan = 8;
-    }
-
-    /// <summary>
-    /// 设置隐藏模式（IntroductionCard 折叠）
-    /// </summary>
-    private void SetHiddenMode()
-    {
-        IntroductionCard.IsVisible = true;
-    }
-
 
     public void SetOption(DragItemViewModel dragItem, bool value, bool init = false)
     {
@@ -842,6 +810,9 @@ public partial class TaskQueueView : UserControl
 
     private void HideCurrentPanel(string key)
     {
+        // A radio button can uncheck the previous row after the new row has been shown.
+        if (CommonPanelCache.GetValueOrDefault(key)?.IsVisible != true &&
+            AdvancedPanelCache.GetValueOrDefault(key)?.IsVisible != true) return;
         if (CommonPanelCache.TryGetValue(key, out var oldPanel))
         {
             oldPanel.IsVisible = false;
@@ -852,8 +823,7 @@ public partial class TaskQueueView : UserControl
         }
 
         _introductionLoad.Invalidate();
-        Introduction.Markdown = "";
-        SetHiddenMode();
+        UpdateTaskCards(string.Empty);
     }
 
     private void InvalidatePanelCache(string key)
@@ -879,7 +849,6 @@ public partial class TaskQueueView : UserControl
 
         _introductionLoad.Invalidate();
         Introduction.Markdown = "";
-        SetHiddenMode();
     }
 
 
@@ -2292,14 +2261,12 @@ public partial class TaskQueueView : UserControl
 
     private void LoadIntroduction(DragItemViewModel item)
     {
-        SetMarkDown(string.Empty);
-        SetSettingOnlyMode();
+        // Keep the last split while a file or localized description is resolving.
+        // LatestDescription discards results from an earlier selection.
         _ = _introductionLoad.LoadAsync(item.IsResourceOptionItem ? item.ResourceItem?.Description : item.InterfaceItem?.Description,
             item.IsResourceOptionItem ? null : item.InterfaceItem?.Document, text =>
             {
-                var introduction = ConvertCustomMarkup(text);
-                SetMarkDown(introduction);
-                if (!string.IsNullOrWhiteSpace(introduction)) SetNormalMode();
+                UpdateTaskCards(ConvertCustomMarkup(text));
             });
     }
 
@@ -2365,7 +2332,7 @@ public partial class TaskQueueView : UserControl
         _introductionLoad.Invalidate();
         CommonOptionSettings?.Children.Clear();
         AdvancedOptionSettings?.Children.Clear();
-        Introduction.Markdown = "";
+        UpdateTaskCards(string.Empty);
     }
 
     private void ReopenActiveTaskPanel()

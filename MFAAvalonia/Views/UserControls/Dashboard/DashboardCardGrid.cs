@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -120,6 +122,94 @@ public sealed class DashboardCardGrid : Panel
     private bool _isSplitterDragging;
     private bool _isRowSplitterDragging;
 
+    // Project two adjacent cells onto one visual area without touching persisted spans,
+    // collision detection, or the hidden-card restoration mechanism.
+    private static readonly StyledProperty<double> PairBalanceProperty =
+        AvaloniaProperty.Register<DashboardCardGrid, double>("PairBalance");
+    private DashboardCard? _first;
+    private DashboardCard? _second;
+
+    internal void SetContentPair(DashboardCard first, DashboardCard second, bool hasFirst, bool hasSecond)
+    {
+        if (_first == null)
+        {
+            _first = first;
+            _second = second;
+            Transitions ??= new Transitions();
+            Transitions.Add(new DoubleTransition
+            {
+                Property = PairBalanceProperty,
+                Duration = TimeSpan.FromMilliseconds(LayoutTransitionDurationMs),
+                Easing = new CubicEaseInOut()
+            });
+        }
+        SetValue(PairBalanceProperty, hasFirst == hasSecond ? 0d : hasFirst ? 1d : -1d);
+    }
+
+    // Freeze the original split for a gesture. The hidden card is still a real grid
+    // occupant, so both halves can be restored without reconstructing a saved layout.
+    internal sealed class CardPair(DashboardCard top, DashboardCard bottom, int minTop, int minBottom)
+    {
+        public DashboardCard Top => top;
+        public DashboardCard Bottom => bottom;
+        private readonly int _topRows = top.GridRowSpan;
+        public int Rows { get; } = top.GridRowSpan + bottom.GridRowSpan;
+        public int MinRows => minTop + minBottom;
+
+        public void Place(int column, int row, int width, int height)
+        {
+            var upper = Math.Clamp((int)Math.Round((double)_topRows * height / Rows), minTop, height - minBottom);
+            Set(top, row, upper);
+            Set(bottom, row + upper, height - upper);
+
+            void Set(DashboardCard member, int start, int span)
+            {
+                member.GridColumn = column;
+                member.GridRow = start;
+                member.GridColumnSpan = member.ExpandedColumnSpan = width;
+                member.GridRowSpan = member.ExpandedRowSpan = span;
+            }
+        }
+    }
+
+    private CardPair? _gesturePair;
+
+    internal CardPair? CapturePair(DashboardCard card)
+    {
+        if (PairBalance == 0 || (card != _first && card != _second)) return null;
+        var (top, bottom) = _first!.GridRow < _second!.GridRow ? (_first, _second) : (_second, _first);
+        var pitch = GetMetrics(Bounds.Size).CellPitchY;
+        int Minimum(DashboardCard c) => pitch <= 0 ? 1 :
+            Math.Max(1, (int)Math.Ceiling((c.MinHeight + CellSpacing) / pitch));
+        return new CardPair(top, bottom, Minimum(top), Minimum(bottom));
+    }
+
+    private double PairBalance
+    {
+        get
+        {
+            if (_first is not { IsVisible: true, IsCollapsed: false, IsMaximized: false } a ||
+                _second is not { IsVisible: true, IsCollapsed: false, IsMaximized: false } b ||
+                a.GridColumn != b.GridColumn || a.GridColumnSpan != b.GridColumnSpan ||
+                (a.GridRow + a.GridRowSpan != b.GridRow && b.GridRow + b.GridRowSpan != a.GridRow))
+                return 0;
+            var moving = _draggingCard ?? _resizingCard;
+            if ((moving == a || moving == b) && _gesturePair == null) return 0;
+            return GetValue(PairBalanceProperty);
+        }
+    }
+
+    private Rect ProjectPair(DashboardCard card, Rect rect, double pitch, double balance)
+    {
+        if (balance == 0 || (card != _first && card != _second)) return rect;
+        var other = card == _first ? _second! : _first!;
+        var growing = (card == _first) == (balance > 0);
+        var amount = Math.Abs(balance);
+        var delta = growing ? amount * other.GridRowSpan * pitch : -amount * rect.Height;
+        return new Rect(rect.X, card.GridRow < other.GridRow ? rect.Y : rect.Y - delta,
+            rect.Width, Math.Max(0, rect.Height + delta));
+    }
+
     public DashboardCardGrid()
     {
         Children.CollectionChanged += OnChildrenCollectionChanged;
@@ -149,6 +239,8 @@ public sealed class DashboardCardGrid : Panel
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        if (change.Property == PairBalanceProperty) InvalidateMeasure();
 
         if (change.Property == ColumnsProperty)
         {
@@ -366,13 +458,14 @@ public sealed class DashboardCardGrid : Panel
             return;
         }
 
+        _gesturePair = CapturePair(card);
         _draggingCard = card;
         _dragStartPosition = e.GetPosition(this);
         _dragStartCol = ClampIndex(card.GridColumn, Columns);
-        _dragStartRow = ClampIndex(card.GridRow, Rows);
+        _dragStartRow = ClampIndex(_gesturePair?.Top.GridRow ?? card.GridRow, Rows);
 
         var colSpan = Math.Max(1, card.GridColumnSpan);
-        var rowSpan = Math.Max(1, card.IsCollapsed ? 1 : card.GridRowSpan);
+        var rowSpan = _gesturePair?.Rows ?? Math.Max(1, card.IsCollapsed ? 1 : card.GridRowSpan);
         UpdateDragPreview(_dragStartCol, _dragStartRow, colSpan, rowSpan);
     }
 
@@ -401,12 +494,12 @@ public sealed class DashboardCardGrid : Panel
         var targetRow = Math.Clamp(_dragStartRow + deltaRow, 0, Rows - 1);
 
         var colSpan = Math.Max(1, _draggingCard.GridColumnSpan);
-        var rowSpan = Math.Max(1, _draggingCard.IsCollapsed ? 1 : _draggingCard.GridRowSpan);
+        var rowSpan = _gesturePair?.Rows ?? Math.Max(1, _draggingCard.IsCollapsed ? 1 : _draggingCard.GridRowSpan);
 
         targetCol = Math.Clamp(targetCol, 0, Columns - colSpan);
         targetRow = Math.Clamp(targetRow, 0, Rows - rowSpan);
 
-        if (!CanPlace(_draggingCard, targetCol, targetRow, colSpan, rowSpan))
+        if (!CanPlace(_draggingCard, targetCol, targetRow, colSpan, rowSpan, _gesturePair))
         {
             ClearDragPreview();
             return;
@@ -414,14 +507,21 @@ public sealed class DashboardCardGrid : Panel
 
         UpdateDragPreview(targetCol, targetRow, colSpan, rowSpan);
 
-        _draggingCard.GridColumn = targetCol;
-        _draggingCard.GridRow = targetRow;
+        if (_gesturePair != null)
+            _gesturePair.Place(targetCol, targetRow, colSpan, rowSpan);
+        else
+        {
+            _draggingCard.GridColumn = targetCol;
+            _draggingCard.GridRow = targetRow;
+        }
         InvalidateArrange();
     }
 
     private void OnCardDragEnded(object? sender, PointerReleasedEventArgs e)
     {
         _draggingCard = null;
+        _gesturePair = null;
+        InvalidateMeasure();
         ClearDragPreview();
         SaveLayouts();
     }
@@ -438,11 +538,12 @@ public sealed class DashboardCardGrid : Panel
             return;
         }
 
+        _gesturePair = CapturePair(card);
         _resizingCard = card;
         _resizeStartCol = ClampIndex(card.GridColumn, Columns);
-        _resizeStartRow = ClampIndex(card.GridRow, Rows);
+        _resizeStartRow = ClampIndex(_gesturePair?.Top.GridRow ?? card.GridRow, Rows);
         _resizeStartColSpan = Math.Max(1, card.GridColumnSpan);
-        _resizeStartRowSpan = Math.Max(1, card.IsCollapsed ? 1 : card.GridRowSpan);
+        _resizeStartRowSpan = _gesturePair?.Rows ?? Math.Max(1, card.IsCollapsed ? 1 : card.GridRowSpan);
         _resizeDeltaX = 0;
         _resizeDeltaY = 0;
         _isResizing = true;
@@ -481,15 +582,19 @@ public sealed class DashboardCardGrid : Panel
         if (TryBuildResizeLayout(card, e.Direction, _resizeDeltaX, _resizeDeltaY,
                 out var newCol, out var newRow, out var newColSpan, out var newRowSpan))
         {
-            card.GridColumn = newCol;
-            card.GridRow = newRow;
-            card.GridColumnSpan = newColSpan;
-            card.GridRowSpan = card.IsCollapsed ? 1 : newRowSpan;
-
-            if (!card.IsCollapsed)
+            if (_gesturePair != null)
+                _gesturePair.Place(newCol, newRow, newColSpan, newRowSpan);
+            else
             {
-                card.ExpandedColumnSpan = newColSpan;
-                card.ExpandedRowSpan = newRowSpan;
+                card.GridColumn = newCol;
+                card.GridRow = newRow;
+                card.GridColumnSpan = newColSpan;
+                card.GridRowSpan = card.IsCollapsed ? 1 : newRowSpan;
+                if (!card.IsCollapsed)
+                {
+                    card.ExpandedColumnSpan = newColSpan;
+                    card.ExpandedRowSpan = newRowSpan;
+                }
             }
 
             InvalidateMeasure();
@@ -499,6 +604,7 @@ public sealed class DashboardCardGrid : Panel
 
         _isResizing = false;
         _resizingCard = null;
+        _gesturePair = null;
         ClearDragPreview();
     }
 
@@ -599,7 +705,19 @@ public sealed class DashboardCardGrid : Panel
         newColSpan = Math.Clamp(newColSpan, 1, Columns - newCol);
         newRowSpan = Math.Clamp(newRowSpan, 1, Rows - newRow);
 
-        return CanPlace(card, newCol, newRow, newColSpan, newRowSpan);
+        if (_gesturePair is { } pair)
+        {
+            // When resizing from above keep the bottom edge anchored, even past the minimum.
+            var bottom = _resizeStartRow + _resizeStartRowSpan;
+            if (direction.StartsWith('t'))
+            {
+                if (bottom < pair.MinRows) return false;
+                newRow = Math.Min(newRow, bottom - pair.MinRows);
+                newRowSpan = bottom - newRow;
+            }
+            else newRowSpan = Math.Max(pair.MinRows, newRowSpan);
+        }
+        return CanPlace(card, newCol, newRow, newColSpan, newRowSpan, _gesturePair);
     }
 
     private Rect GetRectFromGrid(int col, int row, int colSpan, int rowSpan)
@@ -612,7 +730,7 @@ public sealed class DashboardCardGrid : Panel
         return new Rect(x, y, Math.Max(0, w), Math.Max(0, h));
     }
 
-    private bool CanPlace(DashboardCard movingCard, int col, int row, int colSpan, int rowSpan)
+    internal bool CanPlace(DashboardCard movingCard, int col, int row, int colSpan, int rowSpan, CardPair? pair = null)
     {
         if (Columns <= 0 || Rows <= 0)
         {
@@ -624,7 +742,8 @@ public sealed class DashboardCardGrid : Panel
             return false;
         }
 
-        var occupied = BuildOccupied(exclude: movingCard);
+        if (pair != null && rowSpan < pair.MinRows) return false;
+        var occupied = BuildOccupied(movingCard, pair);
 
         for (var c = col; c < col + colSpan; c++)
         {
@@ -640,7 +759,7 @@ public sealed class DashboardCardGrid : Panel
         return true;
     }
 
-    private bool[,] BuildOccupied(DashboardCard? exclude)
+    private bool[,] BuildOccupied(DashboardCard? exclude, CardPair? pair = null)
     {
         var cols = Math.Max(1, Columns);
         var rows = Math.Max(1, Rows);
@@ -649,7 +768,7 @@ public sealed class DashboardCardGrid : Panel
 
         foreach (var card in Children.OfType<DashboardCard>())
         {
-            if (ReferenceEquals(card, exclude))
+            if (ReferenceEquals(card, exclude) || card == pair?.Top || card == pair?.Bottom)
             {
                 continue;
             }
@@ -1248,6 +1367,7 @@ public sealed class DashboardCardGrid : Panel
             double.IsInfinity(availableSize.Height) ? Bounds.Height : availableSize.Height);
 
         var metrics = GetMetrics(sizeForMetrics);
+        var balance = PairBalance;
 
         foreach (var child in Children)
         {
@@ -1299,7 +1419,8 @@ public sealed class DashboardCardGrid : Panel
                 var w = colSpan * metrics.CellWidth + (colSpan - 1) * CellSpacing;
                 var h = rowSpan * metrics.CellHeight + (rowSpan - 1) * CellSpacing;
 
-                c.Measure(new Size(Math.Max(0, w), Math.Max(0, h)));
+                var measured = ProjectPair(card, new Rect(0, 0, Math.Max(0, w), Math.Max(0, h)), metrics.CellPitchY, balance);
+                c.Measure(measured.Size);
                 continue;
             }
 
@@ -1314,6 +1435,7 @@ public sealed class DashboardCardGrid : Panel
         var columns = Math.Max(1, Columns);
         var rows = Math.Max(1, Rows);
         var metrics = GetMetrics(finalSize);
+        var balance = PairBalance;
         var arrangedRects = new Dictionary<DashboardCard, Rect>();
         Rect? maximizedRect = null;
 
@@ -1340,6 +1462,13 @@ public sealed class DashboardCardGrid : Panel
                 continue;
             }
 
+            if (card == _first || card == _second)
+            {
+                var opacity = 1 - Math.Max(0, card == _first ? -balance : balance);
+                card.Classes.Set("SharingSpace", balance != 0);
+                card.Opacity = opacity;
+                card.IsHitTestVisible = opacity > 0;
+            }
             if (!card.IsVisible)
             {
                 child.Arrange(new Rect(0, 0, 0, 0));
@@ -1383,6 +1512,7 @@ public sealed class DashboardCardGrid : Panel
             card.GridRowSpan = rowSpan;
 
             var rect = new Rect(x, y, Math.Max(0, w), Math.Max(0, h));
+            rect = ProjectPair(card, rect, metrics.CellPitchY, balance);
             var arranged = _activeRectAnimations.GetValueOrDefault(card, rect);
             child.Arrange(arranged);
             UpdateLastArranged(card, rect);
@@ -2364,6 +2494,15 @@ public sealed class DashboardCardGrid : Panel
                 splitter.Tag = layout;
             }
 
+            // Do not leave an invisible resize handle across the expanded card.
+            if (!_isRowSplitterDragging && PairBalance != 0 &&
+                (layout.TopCards.Contains(_first!) || layout.TopCards.Contains(_second!)) &&
+                (layout.BottomCards.Contains(_first!) || layout.BottomCards.Contains(_second!)))
+            {
+                splitter.Arrange(default);
+                continue;
+            }
+
             var boundaryOffset = _isRowSplitterDragging && ReferenceEquals(splitter, _activeRowSplitterThumb)
                 ? _activeRowSplitterContext?.LastDelta ?? 0
                 : 0;
@@ -2413,7 +2552,7 @@ public sealed class DashboardCardGrid : Panel
         _activeRowSplitterThumb = splitter;
         splitter.ZIndex = 60;
         splitter.Opacity = 1;
-        _activeRowSplitterContext = RowSplitterDragContext.FromLayout(layout, Rows);
+        _activeRowSplitterContext = RowSplitterDragContext.FromLayout(layout, Rows, CapturePair);
         _activeRowSplitterContext.LastDelta = 0;
     }
 
@@ -2878,17 +3017,16 @@ public sealed class DashboardCardGrid : Panel
         {
             foreach (var (card, snapshot) in TopCards)
             {
-                card.GridRowSpan = snapshot.RowSpan + delta;
+                snapshot.Apply(card, snapshot.Row, snapshot.RowSpan + delta);
             }
 
             foreach (var (card, snapshot) in BottomCards)
             {
-                card.GridRow = snapshot.Row + delta;
-                card.GridRowSpan = snapshot.RowSpan - delta;
+                snapshot.Apply(card, snapshot.Row + delta, snapshot.RowSpan - delta);
             }
         }
 
-        public static RowSplitterDragContext FromLayout(RowSplitterLayout layout, int rows)
+        public static RowSplitterDragContext FromLayout(RowSplitterLayout layout, int rows, Func<DashboardCard, CardPair?> capture)
         {
             var topSnapshots = new Dictionary<DashboardCard, RowSnapshot>();
             var bottomSnapshots = new Dictionary<DashboardCard, RowSnapshot>();
@@ -2898,16 +3036,14 @@ public sealed class DashboardCardGrid : Panel
 
             foreach (var card in layout.TopCards)
             {
-                var span = Math.Max(1, card.IsCollapsed ? 1 : card.GridRowSpan);
-                topSnapshots[card] = new RowSnapshot(card.GridRow, span);
-                minDelta = Math.Max(minDelta, 1 - span);
+                var snapshot = topSnapshots[card] = new RowSnapshot(card, capture(card));
+                minDelta = Math.Max(minDelta, snapshot.Minimum - snapshot.RowSpan);
             }
 
             foreach (var card in layout.BottomCards)
             {
-                var span = Math.Max(1, card.IsCollapsed ? 1 : card.GridRowSpan);
-                bottomSnapshots[card] = new RowSnapshot(card.GridRow, span);
-                maxDelta = Math.Min(maxDelta, span - 1);
+                var snapshot = bottomSnapshots[card] = new RowSnapshot(card, capture(card));
+                maxDelta = Math.Min(maxDelta, snapshot.RowSpan - snapshot.Minimum);
             }
 
             minDelta = Math.Max(minDelta, -(layout.Boundary + 1));
@@ -2936,15 +3072,20 @@ public sealed class DashboardCardGrid : Panel
         public int ColumnSpan { get; }
     }
 
-    private sealed class RowSnapshot
+    private sealed class RowSnapshot(DashboardCard source, CardPair? pair)
     {
-        public RowSnapshot(int row, int rowSpan)
-        {
-            Row = row;
-            RowSpan = rowSpan;
-        }
+        public int Row { get; } = pair?.Top.GridRow ?? source.GridRow;
+        public int RowSpan { get; } = pair?.Rows ?? Math.Max(1, source.IsCollapsed ? 1 : source.GridRowSpan);
+        public int Minimum => pair?.MinRows ?? 1;
 
-        public int Row { get; }
-        public int RowSpan { get; }
+        public void Apply(DashboardCard card, int row, int span)
+        {
+            if (pair != null) pair.Place(card.GridColumn, row, card.GridColumnSpan, span);
+            else
+            {
+                card.GridRow = row;
+                card.GridRowSpan = span;
+            }
+        }
     }
 }
