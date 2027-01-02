@@ -903,6 +903,14 @@ public partial class MaaProcessor
         }
     }
 
+    private void MarkRegisteredViewModelDisconnected()
+    {
+        // Resource selection can request a reset before the manager has registered the queue.
+        // A connection-state notification must not initialize the manager or create another queue.
+        if (MaaProcessorManager.IsInstanceCreated)
+            MaaProcessorManager.Instance.FindRegisteredViewModel(this)?.SetConnected(false);
+    }
+
     private void SetTaskerCore(MaaTasker? maaTasker, bool requireAllStopped)
     {
         if (maaTasker == null)
@@ -915,7 +923,7 @@ public partial class MaaProcessor
             _agents.Detach();
             var screenshotTaskerStopped = DetachScreenshotTasker(requireAllStopped);
             var stopped = DrainMainSession();
-            ViewModel?.SetConnected(false);
+            MarkRegisteredViewModelDisconnected();
 
             if (requireAllStopped && (!stopped || !screenshotTaskerStopped))
                 throw new InvalidOperationException("未能停止所有 MaaTasker、截图 Tasker 或 Agent 进程。");
@@ -3598,7 +3606,7 @@ public partial class MaaProcessor
             var needsReset = await DispatcherHelper.RunOnMainThreadAsync(applyTarget);
             if (needsReset)
             {
-                await DispatcherHelper.RunOnMainThreadAsync(() => ViewModel?.SetConnected(false));
+                await DispatcherHelper.RunOnMainThreadAsync(MarkRegisteredViewModelDisconnected);
                 await Task.Run(() => SetTasker());
             }
         }

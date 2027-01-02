@@ -317,6 +317,16 @@ public sealed class MaaProcessorManager
         }
     }
 
+    internal TaskQueueViewModel? FindRegisteredViewModel(MaaProcessor processor)
+    {
+        lock (_lock)
+        {
+            return _viewModels.TryGetValue(processor.InstanceId, out var vm) && ReferenceEquals(vm.Processor, processor)
+                ? vm
+                : null;
+        }
+    }
+
     public MFAAvalonia.ViewModels.Pages.TaskQueueViewModel? GetViewModel(string instanceId)
     {
         lock (_lock)
