@@ -106,6 +106,10 @@ public static class LangKeys
 	public static readonly string DarkColor = "DarkColor";
 	public static readonly string DebugMode = "DebugMode";
 	public static readonly string DebugModeWarning = "DebugModeWarning";
+	public static readonly string DashboardManageCards = "DashboardManageCards";
+	public static readonly string DashboardHideCard = "DashboardHideCard";
+	public static readonly string DashboardShowAll = "DashboardShowAll";
+	public static readonly string DashboardNoRoom = "DashboardNoRoom";
 	public static readonly string DashboardCardMaximize = "DashboardCardMaximize";
 	public static readonly string DashboardCardRestore = "DashboardCardRestore";
 	public static readonly string Delete = "Delete";

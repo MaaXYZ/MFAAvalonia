@@ -2379,4 +2379,16 @@
     <data name="QueueEmptyHint" xml:space="preserve">
         <value>タスクを追加し、実行する項目を選択します。ドラッグで順序を変更できます。</value>
     </data>
+    <data name="DashboardManageCards" xml:space="preserve">
+        <value>カードの管理</value>
+    </data>
+    <data name="DashboardHideCard" xml:space="preserve">
+        <value>このカードを非表示</value>
+    </data>
+    <data name="DashboardShowAll" xml:space="preserve">
+        <value>すべてのカードを表示</value>
+    </data>
+    <data name="DashboardNoRoom" xml:space="preserve">
+        <value>空きがありません。他のカードを縮小するか非表示にしてください。</value>
+    </data>
 </root>

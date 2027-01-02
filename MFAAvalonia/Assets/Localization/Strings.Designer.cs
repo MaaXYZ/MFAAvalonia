@@ -1591,6 +1591,42 @@ namespace MFAAvalonia.Assets.Localization {
         }
 
         /// <summary>
+        ///   Looks up a localized string similar to 隐藏此卡片.
+        /// </summary>
+        public static string DashboardHideCard {
+            get {
+                return ResourceManager.GetString("DashboardHideCard", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 管理卡片.
+        /// </summary>
+        public static string DashboardManageCards {
+            get {
+                return ResourceManager.GetString("DashboardManageCards", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 没有可用空间，请先缩小或隐藏其他卡片。.
+        /// </summary>
+        public static string DashboardNoRoom {
+            get {
+                return ResourceManager.GetString("DashboardNoRoom", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to 显示全部卡片.
+        /// </summary>
+        public static string DashboardShowAll {
+            get {
+                return ResourceManager.GetString("DashboardShowAll", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to [调试模式].
         /// </summary>
         public static string DebugMode {

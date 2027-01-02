@@ -31,7 +31,7 @@ namespace MFAAvalonia.Views.UserControls.Dashboard;
 /// 网格化 Dashboard 容器：根据 Rows/Columns 将可用区域划分为格子，子项使用 DashboardCard 的
 /// GridRow/GridColumn/GridRowSpan/GridColumnSpan 来定位；拖拽与缩放会吸附到格子坐标。
 /// </summary>
-public sealed class DashboardCardGrid : Panel
+public sealed partial class DashboardCardGrid : Panel
 {
     public bool HasSavedLayout() => ConfigurationManager.Current.ContainsKey(GetLayoutKey());
     public static readonly StyledProperty<string> GridIdProperty =
@@ -212,6 +212,7 @@ public sealed class DashboardCardGrid : Panel
 
     public DashboardCardGrid()
     {
+        ContextRequested += OnCardMenuRequested;
         Children.CollectionChanged += OnChildrenCollectionChanged;
 
         _dragPreviewBorder = new Border
@@ -866,6 +867,8 @@ public sealed class DashboardCardGrid : Panel
         }
 
         _layoutLoaded = true;
+        // Free hidden cells before validating saved positions of the visible cards.
+        LoadHiddenCards();
 
         var defaults = GetDefaultLayouts();
         var key = GetLayoutKey();
@@ -934,7 +937,6 @@ public sealed class DashboardCardGrid : Panel
 
         ApplyLayoutMeta(layoutMeta);
         ApplyLayouts(layouts);
-        ApplyLayouts(layouts);
     }
 
     private List<DashboardCardLayout> GetDefaultLayouts()
@@ -984,6 +986,7 @@ public sealed class DashboardCardGrid : Panel
             card.ExpandedRowSpan = Math.Max(1, layout.ExpandedRowSpan);
             card.IsCollapsed = layout.IsCollapsed;
             card.GridRowSpan = layout.IsCollapsed ? 1 : Math.Max(1, layout.RowSpan);
+            if (!card.IsVisible) _hiddenCards[card] = HiddenLayout.FromCard(card);
         }
 
         _suppressLayoutSave = false;
@@ -1234,6 +1237,7 @@ public sealed class DashboardCardGrid : Panel
             card.GridRowSpan = card.IsCollapsed ? 1 : rowSpan;
             card.ExpandedColumnSpan = colSpan;
             card.ExpandedRowSpan = rowSpan;
+            if (!card.IsVisible) _hiddenCards[card] = HiddenLayout.FromCard(card);
         }
 
         _suppressLayoutSave = false;
@@ -1258,6 +1262,7 @@ public sealed class DashboardCardGrid : Panel
             var layout = BuildResourceLayout(defaults);
             var json = JsonConvert.SerializeObject(layout, Formatting.Indented);
             File.WriteAllText(layoutPath, json);
+            ConfigurationManager.Current.SetValue(GetResourceLayoutHashKey(), ComputeLayoutHash(json));
         }
         catch
         {
@@ -1592,33 +1597,10 @@ public sealed class DashboardCardGrid : Panel
             var placed = TryPlaceCard(card, col, row, colSpan, rowSpan)
                          || TryPlaceFirstAvailable(card, colSpan, rowSpan);
 
-            if (!placed)
+            if (!placed && !TryPlaceBestAvailableWithin(card, colSpan, rowSpan))
             {
-                if (IsLiveViewCard(card))
-                {
-                    placed = TryPlaceBestAvailableWithin(card, colSpan, rowSpan);
-                    if (!placed)
-                    {
-                        _hiddenCards[card] = layout;
-                        card.IsVisible = false;
-                        ToastHelper.Warn(
-                            LangKeys.Warning.ToLocalization(),
-                            "实时画面已开启，但当前布局没有可用空间，请调整主页面卡片布局。");
-                        return;
-                    }
-                }
-                else
-                {
-                    placed = TryPlaceFirstAvailable(card, 1, 1);
-                    if (!placed)
-                    {
-                        placed = TryPlaceCard(card, 0, 0, 1, 1);
-                    }
-                }
-            }
-
-            if (!placed)
-            {
+                card.IsVisible = false;
+                ToastHelper.Warn(LangKeys.Warning.ToLocalization(), LangKeys.DashboardNoRoom.ToLocalization());
                 return;
             }
 
@@ -1635,11 +1617,6 @@ public sealed class DashboardCardGrid : Panel
         {
             _restoringHiddenCards.Remove(card);
         }
-    }
-
-    private static bool IsLiveViewCard(DashboardCard card)
-    {
-        return string.Equals(card.CardId, "live_view", StringComparison.OrdinalIgnoreCase);
     }
 
     private bool TryPlaceCard(DashboardCard card, int col, int row, int colSpan, int rowSpan)
@@ -1852,7 +1829,7 @@ public sealed class DashboardCardGrid : Panel
         {
             if (!ReferenceEquals(other, card))
             {
-                other.IsVisible = true;
+                other.IsVisible = ShouldShow(other);
             }
         }
 

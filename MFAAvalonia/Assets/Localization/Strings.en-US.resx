@@ -2414,6 +2414,18 @@ Update using this archive?</value>
     <data name="QueueEmptyHint" xml:space="preserve">
         <value>Add tasks, select the ones to run, and drag to reorder them.</value>
     </data>
+    <data name="DashboardManageCards" xml:space="preserve">
+        <value>Manage cards</value>
+    </data>
+    <data name="DashboardHideCard" xml:space="preserve">
+        <value>Hide this card</value>
+    </data>
+    <data name="DashboardShowAll" xml:space="preserve">
+        <value>Show all cards</value>
+    </data>
+    <data name="DashboardNoRoom" xml:space="preserve">
+        <value>No space available. Resize or hide another card first.</value>
+    </data>
 </root>
 
 

@@ -2383,6 +2383,11 @@ public partial class TaskQueueView : UserControl
         ApplyLiveViewCardState();
     }
 
+    private void CardMenu_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button button) TaskQueueDashboardGrid.ShowCardMenu(button);
+    }
+
     private void ApplyLiveViewCardState()
     {
         if (DataContext is not TaskQueueViewModel vm || LiveViewCard == null)
@@ -2390,7 +2395,7 @@ public partial class TaskQueueView : UserControl
             return;
         }
 
-        LiveViewCard.IsVisible = vm.EnableLiveView;
+        TaskQueueDashboardGrid.SetCardAvailable(LiveViewCard, vm.EnableLiveView);
     }
 
     private void OnSetOptionRequested(DragItemViewModel item, bool value)

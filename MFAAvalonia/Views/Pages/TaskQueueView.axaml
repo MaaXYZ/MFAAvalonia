@@ -498,6 +498,15 @@
                               Stretch="Uniform"
                               Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
+                    <Button Classes="BasicTight TaskQueueBasicTight" Width="24" Height="24" Padding="0"
+                            Click="CardMenu_OnClick"
+                            AutomationProperties.Name="{markup:I18n {x:Static helper:LangKeys.DashboardManageCards}}"
+                            ToolTip.Tip="{markup:I18n {x:Static helper:LangKeys.DashboardManageCards}}">
+                        <Path Width="16" Height="16" Stretch="Uniform"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.4" StrokeJoin="Round"
+                              Data="M1,1 H7 V10 H1 Z M10,1 H16 V6 H10 Z M1,13 H7 V16 H1 Z M10,9 H16 V16 H10 Z" />
+                    </Button>
                     <Button Classes="BasicTight ConnectionSummary"
                             Click="ConnectionStatusButton_OnClick"
                             IsEnabled="{Binding Idle, Source={x:Static helper:Instances.RootViewModel}}"
@@ -558,7 +567,7 @@
         </suki:GlassCard>
 
         <dashboard:DashboardCardGrid Grid.Row="1" Margin="-5 -2 -5 -5"
-                                     x:Name="TaskQueueDashboardGrid"
+                                     x:Name="TaskQueueDashboardGrid" Background="Transparent"
                                      GridId="TaskQueueView"
                                      Columns="12"
                                      Rows="8"

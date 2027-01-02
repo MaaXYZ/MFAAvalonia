@@ -2404,6 +2404,18 @@
     <data name="QueueEmptyHint" xml:space="preserve">
         <value>新增任務後，勾選要執行的項目，拖曳即可調整順序。</value>
     </data>
+    <data name="DashboardManageCards" xml:space="preserve">
+        <value>管理卡片</value>
+    </data>
+    <data name="DashboardHideCard" xml:space="preserve">
+        <value>隱藏此卡片</value>
+    </data>
+    <data name="DashboardShowAll" xml:space="preserve">
+        <value>顯示全部卡片</value>
+    </data>
+    <data name="DashboardNoRoom" xml:space="preserve">
+        <value>沒有可用空間，請先縮小或隱藏其他卡片。</value>
+    </data>
 </root>
 
 

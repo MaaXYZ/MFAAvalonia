@@ -1,6 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using MFAAvalonia.Configuration;
+using MFAAvalonia.Helper;
 using MFAAvalonia.Views.UserControls.Dashboard;
+using Newtonsoft.Json;
+using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -8,6 +13,51 @@ namespace MFAAvalonia.OptionDefaults.Tests;
 
 public partial class OptionControlsTests
 {
+    [Fact]
+    public Task HiddenCardsSurviveReloadAndRestoreIntoFreeCells() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        var previous = ConfigurationManager.Current;
+        var file = "card-test-" + System.Guid.NewGuid().ToString("N");
+        AppPaths.Initialize();
+        var path = Path.Combine(AppPaths.ConfigDirectory, file + ".json");
+        try
+        {
+            ConfigurationManager.Current = new("Test", file, new());
+            var original = new DashboardCard { Template = null, CardId = "settings" };
+            var grid = new DashboardCardGrid { GridId = "Test", Children = { original } };
+            Assert.True(grid.SetCardShown(original, false));
+
+            void Reload() => ConfigurationManager.Current = new("Test", file,
+                JsonConvert.DeserializeObject<Dictionary<string, object>>(File.ReadAllText(path))!);
+            Reload();
+            var restored = new DashboardCard { Template = null, CardId = "settings", GridColumnSpan = 2 };
+            var other = new DashboardCard { Template = null, CardId = "log" };
+            var next = new DashboardCardGrid
+            {
+                GridId = "Test", Columns = 3, Rows = 1, Children = { restored, other }
+            };
+            next.LoadHiddenCards();
+            Assert.False(restored.IsVisible);
+            next.SetCardAvailable(restored, false);
+            next.SetCardAvailable(restored, true);
+            Assert.False(restored.IsVisible);
+            Assert.True(next.SetCardShown(restored, true));
+            Assert.True(restored.IsVisible);
+            Assert.Equal(1, restored.GridColumn);
+            Assert.Equal(2, restored.GridColumnSpan);
+            Reload();
+            var shown = new DashboardCard { Template = null, CardId = "settings" };
+            new DashboardCardGrid { GridId = "Test", Children = { shown } }.LoadHiddenCards();
+            Assert.True(shown.IsVisible);
+        }
+        finally
+        {
+            ConfigurationManager.Current = previous;
+            File.Delete(path);
+        }
+    });
+
     [Fact]
     public Task TaskCardsUseRenderedOptionsAndResolvedDescription() => Run(() =>
     {

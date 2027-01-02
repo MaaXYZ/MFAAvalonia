@@ -175,6 +175,7 @@ public partial class DashboardCard : ContentControl
     public event EventHandler<DashboardCardResizeEventArgs>? ResizeCompleted;
 
     private Border? _dragHandle;
+    internal Border? HeaderArea { get; private set; }
     private ScrollViewer? _headerActionsScrollViewer;
     private bool _isDragging;
 
@@ -207,6 +208,7 @@ public partial class DashboardCard : ContentControl
 
     private void SetupEventHandlers(TemplateAppliedEventArgs e)
     {
+        HeaderArea = e.NameScope.Find<Border>("HeaderArea");
         if (_dragHandle != null)
         {
             _dragHandle.PointerPressed -= OnHeaderPointerPressed;
