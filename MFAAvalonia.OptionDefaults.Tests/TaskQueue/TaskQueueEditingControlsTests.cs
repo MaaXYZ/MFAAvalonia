@@ -396,6 +396,33 @@ public partial class OptionControlsTests
         Assert.Equal("3", Assert.Single(saved.Tasks).Option![0].SubOptions![0].SubOptions![0].Data!["n"]);
     });
 
+    [Fact]
+    public Task PageSchemaCountsExpandedPathsNotCases() => Run(() =>
+    {
+        using var context = new OptionControlsTestContext();
+        using var fixture = new TaskEditFixture();
+        var vm = fixture.ViewModel;
+        var row = vm.TaskItemViewModels[0];
+        var defs = fixture.Catalogue.Option!;
+        defs["mode"].Cases = Enumerable.Range(0, 3727).Select(i =>
+            new MaaInterface.MaaInterfaceOptionCase { Name = $"case{i}", Option = ["shared"] }).ToList();
+        defs["shared"] = new() { Type = "input", Inputs = [new() { Name = "n" }] };
+        row.InterfaceItem!.Option = [new() { Name = "mode" }];
+        for (int i = 0; i < 708; i++)
+        {
+            var key = $"other{i}";
+            defs[key] = defs["shared"];
+            row.InterfaceItem.Option.Add(new() { Name = key });
+        }
+        JsonElement Schema() => JsonSerializer.SerializeToElement(PageOptions.Execute(vm, row, "option.schema", default));
+        var tree = Schema();
+        Assert.Equal(709, tree.GetArrayLength());
+        Assert.Equal(3727, tree[0].GetProperty("choices").GetArrayLength());
+        Assert.Equal(1, tree[0].GetProperty("children").GetArrayLength());
+        defs["other0"] = new() { Type = "select", Cases = [new() { Name = "on", Option = ["shared"] }] };
+        Assert.Equal("/other0/shared", Schema()[1].GetProperty("children")[0].GetProperty("path").GetString());
+    });
+
     private sealed class TaskEditFixture : IDisposable
     {
         private readonly string _directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(),

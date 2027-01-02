@@ -88,9 +88,11 @@ internal static class PageOptions
     private sealed record Node(Selection Item, Definition Def, string Path, Node? Parent, bool Active)
     {
         internal List<Node> Children { get; } = [];
-        internal bool Selected(string? name) => Def.IsCheckbox
-            ? name != null && OptionValues.GetSelectedCases(Def, Item).Contains(name)
-            : !Def.IsInput && name != null && Equals(Value(Def, Item), name);
+        // Resolve once per tree snapshot, not once per case (case validation scans all siblings).
+        private readonly HashSet<string> _selected = Def.IsCheckbox
+            ? new(OptionValues.GetSelectedCases(Def, Item), StringComparer.Ordinal)
+            : !Def.IsInput && Value(Def, Item) is string selected ? [selected] : [];
+        internal bool Selected(string? name) => name != null && _selected.Contains(name);
 
         internal object Describe() => new
         {
@@ -118,6 +120,7 @@ internal static class PageOptions
         void Visit(Selection item, Node? parent, bool active)
         {
             if (item.Name is not { } name || Resolve(vm, item) is not { } def || !ancestors.Add(name)) return;
+            // Count expanded option paths, not cases. A parent's cases share one child per name.
             if (nodes.Count >= 2048 || ancestors.Count > 28) throw new PageError("option_tree_too_large");
             var path = (parent?.Path ?? "") + "/" + name.Replace("~", "~0").Replace("/", "~1");
             var node = new Node(item, def, path, parent, active);
