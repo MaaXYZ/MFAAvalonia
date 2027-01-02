@@ -47,6 +47,7 @@
   "demo.usePreset": "Apply QuickDemo",
   "demo.nativeTask": "Native options",
   "demo.readData": "Read local stats",
+  "demo.replay": "Open HTML replay",
   "demo.report": "View report",
   "demo.watch": "Watch Demo node"
 }

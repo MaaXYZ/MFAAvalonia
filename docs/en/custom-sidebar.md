@@ -252,7 +252,7 @@ window.addEventListener('mfa:ready', async () => {
 
 ### Nested options and navigation
 
-`option.schema(task)` retains the root array and recursively describes applicable, safe options. `children` includes inactive branches. `choices[].options` links each case to child paths. `selected` describes the case; `active` reflects ancestor selections. Reading inactive branches does not change saved values. Cycles are truncated; the limit is 28 levels and 2,048 options.
+`option.schema(task)` retains the root array and recursively describes applicable, safe options. `children` includes inactive branches. `choices[].options` links each case to child paths. `selected` describes the case; `active` reflects ancestor selections. Reading inactive branches does not change saved values. Cycles are truncated; the limits are 28 levels and 2,048 expanded Option nodes, including inactive branches. Cases do not count. Multiple cases of one parent share a child of the same name; different parent paths count separately.
 
 Use a unique name or the returned JSON Pointer-style `path` with `get/set/setMany/reset`. Use paths for duplicate names. `await mfa.option.setMany('Demo', { '/Mode/Count': 3, '/Mode': 'Quick' })` validates the final branch regardless of key order. Inactive children fail with `inactive_option`. Changes are saved together only after native validation.
 
@@ -263,4 +263,15 @@ Use a unique name or the returned JSON Pointer-style `path` with `get/set/setMan
 - `preset.read`: `preset.list()` filters presets by controller and resource. `preset.get(name)` returns the name, label and ordered task summaries without raw options. With `preset.apply`, `await mfa.preset.apply('QuickDemo')` replaces the queue through the native preset flow after confirmation. It does not start tasks. Refresh task IDs afterwards.
 - `node.read`: register listeners and then call `node.subscribe(names)` to set a document-wide exact name filter. The default and `[]` disable delivery; `null` matches all. Delivery pauses while hidden. Events cover Pipeline node start, success, failure and resolved focus text. `message` is the MaaFW message name; `text` is for focus only. Embedded images, text over 4,096 characters, raw callbacks and screenshots are omitted.
 - `data.read`: restrict reads to declared `data_roots` under project resources or user data. On this host `PI_USER_DATA_DIR` maps to the project data root. Use dedicated subdirectories without sensitive files. Absolute paths, parent traversal, links and junctions are rejected. No write or execute API is provided.
-- `data.list('reports', 'daily')` returns up to 500 directories and supported files. Omit the path to list the alias root. `data.readJson('reports', 'results.json')` parses JSON. `data.image('catalog', 'item.png')` returns a PNG/JPEG/WebP data URL (4 MiB maximum). `data.openReport('reports', 'summary.txt')` displays TXT, MD or LOG as plain text in a native dialog. Reports and JSON must be UTF-8 and at most 512 KiB.
+- `data.readJson('reports', 'results.json')` reads UTF-8 JSON up to 8 MiB. `data.image('catalog', 'item.png')` returns a PNG/JPEG/WebP data URL (4 MiB maximum).
+- `data.openReport('reports', 'summary.txt')` displays UTF-8 TXT, MD or LOG as plain text (512 KiB maximum). On desktop, HTML and HTM reports open after confirmation in a separate WebView without SDK injection or inherited page permissions. Pop-ups and navigation to other documents are blocked. Reports can run scripts and access the network; open only trusted files.
+
+#### Browsing reports by page
+
+`data.list('reports')` and `data.list('reports', 'daily')` still return arrays of up to 500 entries. Pass a third argument for a paged result. Pages start at 1; `pageSize` accepts 1–500 (default 500). Entries sort newest first, then by ordinal name. `size` is in bytes (`null` for directories); `modifiedAt` is ISO 8601 UTC. Each call enumerates the current directory, not a frozen snapshot.
+
+```js
+const { items, total, hasMore } = await mfa.data.list('reports', '', { page: 1, pageSize: 50 });
+for (const { name, size, modifiedAt } of items) console.log(name, size, modifiedAt);
+await mfa.data.openReport('reports', 'replay.html');
+```

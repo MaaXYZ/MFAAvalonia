@@ -86,8 +86,9 @@ window.addEventListener('mfa:ready', () => {
         usePreset: () => change(mfa.preset.apply('QuickDemo')),
         nativeTask: () => mfa.tabs.openTask(tasks.value, 'Mode'),
         async readData() {
-            logEvent('reports', [await mfa.data.list('reports'), await mfa.data.readJson('reports', 'results.json')]);
+            logEvent('reports', [await mfa.data.list('reports', '', {page:1, pageSize:2}), await mfa.data.readJson('reports', 'results.json')]);
         },
+        replay: () => mfa.data.openReport('reports', 'replay.html'),
         report: () => mfa.data.openReport('reports', 'summary.txt'),
         watch: () => mfa.node.subscribe(['Demo']),
         async openTab() {

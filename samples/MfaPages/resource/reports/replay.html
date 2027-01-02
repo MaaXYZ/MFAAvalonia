@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MFA · Replay</title>
+<style>
+  body { margin: 12vh auto; padding: 24px; max-width: 640px; background: #142136; color: #edf6ff; font: 18px system-ui }
+  small { color: #82dcca; letter-spacing: .12em }
+  input { width: 100%; accent-color: #82dcca }
+  output { display: block; font-size: 2em; margin: 40px 0 16px }
+</style>
+<small>MFA PAGES / REPLAY</small>
+<h1>任务回放 · Task replay</h1>
+<output for="step"></output>
+<input id="step" aria-label="Step" type="range" min="1" max="5" value="1">
+<p id="status"></p>
+<script>
+  const slider = document.querySelector('#step');
+  function render() {
+    const step = slider.valueAsNumber;
+    document.querySelector('output').textContent = step + ' / 5 · ' +
+      (step === 3 ? '失败 Failed' : '成功 Succeeded');
+  }
+  slider.oninput = render;
+  render();
+  document.querySelector('#status').textContent = 'window.mfa: ' + typeof window.mfa;
+</script>

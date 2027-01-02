@@ -47,6 +47,7 @@
   "demo.usePreset": "应用快速预设",
   "demo.nativeTask": "原生配置",
   "demo.readData": "读取本地统计",
+  "demo.replay": "打开 HTML 回放",
   "demo.report": "查看报告",
   "demo.watch": "订阅 Demo 节点"
 }
